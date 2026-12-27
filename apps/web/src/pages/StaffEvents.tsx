@@ -374,6 +374,50 @@ function EventDetail({
 
   const active = (roster.data?.signups ?? []).filter((s) => s.status !== "cancelled");
 
+  const rosterPanel = (
+    <>
+      {roster.loading && (
+        <div className="p-4">
+          <Skeleton className="h-24 w-full" aria-label="Carregando inscritos…" />
+        </div>
+      )}
+      {roster.error && !roster.data && (
+        <p role="alert" className="px-4 py-3 text-sm text-destructive">
+          {roster.error}
+        </p>
+      )}
+
+      {roster.data && (
+        <div className="divide-y">
+          {roles.map((role) => (
+            <RoleRoster
+              key={role.slotId}
+              role={role}
+              roles={roles}
+              signups={active.filter((s) => s.slotId === role.slotId)}
+              members={roster.data!.members}
+              ownerUserId={event.ownerUserId}
+              canMove={canMove}
+              canTransfer={canTransfer}
+              onMove={move}
+              onTransfer={transferOwner}
+            />
+          ))}
+          {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">O template deste evento não tinha nenhuma role.</p>}
+          {active.length === 0 && roles.length > 0 && (
+            <p className="px-4 py-3 text-sm text-muted-foreground">
+              {event.status === "draft"
+                ? "Abra as inscrições para o pessoal entrar."
+                : event.status === "cancelled"
+                  ? "As inscrições caíram junto com o evento."
+                  : "Ninguém se inscreveu ainda."}
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+
   return (
     <Panel
       title={event.name}
@@ -469,94 +513,14 @@ function EventDetail({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="roster">
-            <>
-      {roster.loading && (
-        <div className="p-4">
-          <Skeleton className="h-24 w-full" aria-label="Carregando inscritos…" />
-        </div>
-      )}
-      {roster.error && !roster.data && (
-        <p role="alert" className="px-4 py-3 text-sm text-destructive">
-          {roster.error}
-        </p>
-      )}
-
-      {roster.data && (
-        <div className="divide-y">
-          {roles.map((role) => (
-            <RoleRoster
-              key={role.slotId}
-              role={role}
-              roles={roles}
-              signups={active.filter((s) => s.slotId === role.slotId)}
-              members={roster.data!.members}
-              ownerUserId={event.ownerUserId}
-              canMove={canMove}
-              canTransfer={canTransfer}
-              onMove={move}
-              onTransfer={transferOwner}
-            />
-          ))}
-          {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">O template deste evento não tinha nenhuma role.</p>}
-          {active.length === 0 && roles.length > 0 && (
-            <p className="px-4 py-3 text-sm text-muted-foreground">
-              {event.status === "draft"
-                ? "Abra as inscrições para o pessoal entrar."
-                : event.status === "cancelled"
-                  ? "As inscrições caíram junto com o evento."
-                  : "Ninguém se inscreveu ainda."}
-            </p>
-          )}
-        </div>
-      )}
-            </>
+            {rosterPanel}
           </TabsContent>
           <TabsContent value="settlement">
             <EventSettlement event={event} onChanged={onChanged} onDraftChange={onDraftChange} />
           </TabsContent>
         </Tabs>
       ) : (
-        <>
-      {roster.loading && (
-        <div className="p-4">
-          <Skeleton className="h-24 w-full" aria-label="Carregando inscritos…" />
-        </div>
-      )}
-      {roster.error && !roster.data && (
-        <p role="alert" className="px-4 py-3 text-sm text-destructive">
-          {roster.error}
-        </p>
-      )}
-
-      {roster.data && (
-        <div className="divide-y">
-          {roles.map((role) => (
-            <RoleRoster
-              key={role.slotId}
-              role={role}
-              roles={roles}
-              signups={active.filter((s) => s.slotId === role.slotId)}
-              members={roster.data!.members}
-              ownerUserId={event.ownerUserId}
-              canMove={canMove}
-              canTransfer={canTransfer}
-              onMove={move}
-              onTransfer={transferOwner}
-            />
-          ))}
-          {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">O template deste evento não tinha nenhuma role.</p>}
-          {active.length === 0 && roles.length > 0 && (
-            <p className="px-4 py-3 text-sm text-muted-foreground">
-              {event.status === "draft"
-                ? "Abra as inscrições para o pessoal entrar."
-                : event.status === "cancelled"
-                  ? "As inscrições caíram junto com o evento."
-                  : "Ninguém se inscreveu ainda."}
-            </p>
-          )}
-        </div>
-      )}
-        </>
+        rosterPanel
       )}
     </Panel>
   );
