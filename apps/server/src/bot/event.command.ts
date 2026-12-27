@@ -127,6 +127,7 @@ export class EventCommand {
 
     const target = resolveEventForCommand(candidates, query);
     if (target.kind === "none") return NONE[action];
+    if (target.kind === "unknown_code") return EVENT_COMMAND_REPLIES.unknownCode(target.code, EVENT_COMMAND[action].name);
     if (target.kind === "ambiguous") return EVENT_COMMAND_REPLIES.ambiguous(target.candidates);
 
     // Relê o evento antes de agir: entre listar e transicionar o owner pode ter sido transferido, e a
@@ -159,4 +160,4 @@ export class EventCommand {
   }
 }
 
-const choice = (event: EventDto): EventChoice => ({ id: event.id, name: event.name });
+const choice = (event: EventDto): EventChoice => ({ id: event.id, code: event.code, name: event.name });
