@@ -38,3 +38,18 @@ export function describeDiscordError(error: unknown): string {
   }
   return `Erro do cliente Discord: ${message}`;
 }
+
+/**
+ * Falha ao publicar a cópia do evento num canal escolhido pelo caller (TASK-062). Vai na resposta
+ * efêmera e no log, então diz o que fazer no próprio canal em vez de apontar para uma env.
+ */
+export function describeEventCopyError(error: unknown, channelId: string): string {
+  const code = typeof error === "object" && error !== null && "code" in error ? (error as { code: unknown }).code : undefined;
+  if (code === 10003 || code === "EVENT_COPY_CHANNEL_INVALID") {
+    return `Não achei o canal <#${channelId}> neste servidor, ou ele não aceita mensagens. Escolha um canal de texto ou de anúncios.`;
+  }
+  if (code === 50001 || code === 50013) {
+    return `O bot não tem permissão em <#${channelId}>. Nas permissões do canal, libere para o cargo do bot: Ver canal, Enviar mensagens e Inserir links.`;
+  }
+  return `Não consegui publicar em <#${channelId}>: ${error instanceof Error ? error.message : String(error)}`;
+}
