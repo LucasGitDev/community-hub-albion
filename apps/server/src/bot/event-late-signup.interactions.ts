@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { addLateEventSignup, findUserIdByDiscordId, listEventFreeRoleSlots, listRoles, type DbHandle } from "@albion-hub/db";
+import { findUserIdByDiscordId, listEventFreeRoleSlots, listRoles, type DbHandle } from "@albion-hub/db";
 import { asSubject, defineAbilityFor } from "@albion-hub/shared";
 import { MessageFlags } from "discord.js";
 import { Button, ComponentParam, Context } from "necord";
@@ -14,6 +14,7 @@ import {
   type LatePerson,
 } from "../domain/event-late-signup.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
+import { EventSignupsService } from "../events/event-signups.service.js";
 import { EventsService } from "../events/events.service.js";
 import { loadTimelinePeople, publishAfterCommit } from "../timeline/timeline-people.js";
 import { toMessagePayload } from "./embed-message.js";
@@ -54,6 +55,7 @@ export class EventLateSignupInteractions {
     private readonly questions: EventLateSignupService,
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
+    private readonly signups: EventSignupsService,
   ) {}
 
   @Button(EVENT_LATE_ADD_BUTTON)
@@ -135,7 +137,7 @@ export class EventLateSignupInteractions {
     // O alvo é que precisa de conta no painel: sem ela não há a quem inscrever nem de quem cobrar a taxa.
     if (!targetUserId) return `${person.displayName} ainda não tem conta no painel. Peça para usar /registrar antes de entrar no evento.`;
 
-    const result = await addLateEventSignup(this.handle.db, { eventId: ticket.eventId, userId: targetUserId, slotId, actorUserId });
+    const result = await this.signups.addLate({ eventId: ticket.eventId, userId: targetUserId, slotId, actorUserId });
     if (!result.ok) {
       if (result.reason === "already_signed_up") return EVENT_LATE_REPLIES.alreadySignedUp(person.displayName);
       if (result.reason === "unknown_role") return EVENT_LATE_REPLIES.unknownRole;

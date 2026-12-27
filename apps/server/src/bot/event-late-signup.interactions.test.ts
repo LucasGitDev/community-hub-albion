@@ -290,6 +290,20 @@ describe.skipIf(!baseUrl)("pergunta de inscrição no meio da call (TASK-086, Po
     expect(members.find((m) => m.userId === late.id)).toMatchObject({ roleName: "Tank", status: "confirmed" });
   });
 
+  it("aceitar no meio da call avisa quem acompanha a lista do evento (TASK-062)", async () => {
+    const { event, channelId } = await runningEvent("Lista publicada");
+    const late = await newMember();
+    const ticket = ticketOf((await arrive(channelId, late))!.view);
+    const changed: string[] = [];
+    const off = signups.onSignupChanged((e) => void changed.push(e.eventId));
+
+    const tank = (await events.get(event.id))!.roles.find((r) => r.name === "Tank")!;
+    await buttons.onRole([fakeClick(ownerDiscordId)], ticket, late.discordId, tank.id);
+    off();
+
+    expect(changed).toEqual([event.id]);
+  });
+
   it("AC#2: sem vaga em nenhuma role a resposta diz isso, e ninguém é inscrito", async () => {
     const { event, channelId } = await runningEvent("Sem vaga nenhuma");
     // Lota as 1 de Tank e as 3 de Healer (uma já foi no `runningEvent`).

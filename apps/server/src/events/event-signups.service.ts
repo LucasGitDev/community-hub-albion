@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
+  addLateEventSignup,
   getBanStatus,
   getEvent,
   joinEventRole,
@@ -9,6 +10,7 @@ import {
   listMemberNicks,
   listUserEventSignups,
   moveEventSignup,
+  type AddLateEventSignupResult,
   type DbHandle,
   type JoinEventRoleResult,
   type LeaveEventResult,
@@ -92,6 +94,16 @@ export class EventSignupsService {
     const result = await leaveEvent(this.handle.db, { eventId, userId });
     if (result.ok) await this.emit(eventId, "leave", result);
     if (result.ok && result.refunded) await this.publishFee("economy.entry_fee_refunded", result.signup, result.refunded, ENTRY_FEE_REFUND_REASONS.left);
+    return result;
+  }
+
+  /**
+   * Inscrição no meio da call (TASK-086, PE7/PE8). Passa pelo serviço para a lista publicada no Discord
+   * atualizar como em qualquer outra entrada; a timeline dela é de quem perguntou na call.
+   */
+  async addLate(input: { eventId: string; userId: string; slotId: string; actorUserId: string }): Promise<AddLateEventSignupResult> {
+    const result = await addLateEventSignup(this.handle.db, input);
+    if (result.ok) await this.emit(input.eventId, "join", result);
     return result;
   }
 
