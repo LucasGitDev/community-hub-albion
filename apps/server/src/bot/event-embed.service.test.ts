@@ -146,7 +146,7 @@ describe.skipIf(!baseUrl)("embed de inscrição no Discord (TASK-022, Postgres r
     expect(gateway.postEvent).toHaveBeenCalledTimes(1);
     expect((await events.get(event.id))!.discordMessageId).toBeTruthy();
     const view = lastView(gateway.postEvent);
-    expect(view?.title).toBe("Publicado ao abrir");
+    expect(view?.title).toBe(`Publicado ao abrir · #${event.code}`);
     expect(label(view, "Tank")).toBe("Tank (1/1)");
     expect(view?.buttons.some((b) => b.label === "Sair")).toBe(true);
   });

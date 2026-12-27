@@ -56,6 +56,7 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
     }
     const view = buildEventEmbed({
       eventId: event.id,
+      code: event.code,
       name: event.name,
       description: event.description,
       templateName: event.templateName,

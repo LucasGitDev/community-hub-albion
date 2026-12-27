@@ -11,6 +11,7 @@ const person = (n: number, nick: string | null = null) => ({ discordId: `4000000
 
 const input = (over: Partial<EventEmbedInput> = {}): EventEmbedInput => ({
   eventId: EVENT,
+  code: "A7K2",
   name: "Roads das 21h",
   description: "Leve capa de bandido",
   templateName: "Roads",
@@ -28,7 +29,7 @@ const field = (view: ReturnType<typeof buildEventEmbed>, name: string) => view.f
 describe("embed de inscrição do evento (TASK-022, AC#1)", () => {
   it("evento aberto: um botão por role com as vagas livres, mais o Sair, tudo clicável", () => {
     const view = buildEventEmbed(input());
-    expect(view.title).toBe("Roads das 21h");
+    expect(view.title).toBe("Roads das 21h · #A7K2");
     expect(view.description).toBe("Leve capa de bandido");
     expect(view.color).toBe(EVENT_EMBED_COLORS.open);
     expect(field(view, "Evento")).toContain("Template: Roads");
@@ -38,6 +39,15 @@ describe("embed de inscrição do evento (TASK-022, AC#1)", () => {
       { customId: eventJoinButtonId(HEALER), label: "Healer (2/2)", style: "primary", disabled: false },
       { customId: eventLeaveButtonId(EVENT), label: "Sair", style: "danger", disabled: false },
     ]);
+  });
+
+  it("o código aparece no título em todos os estados, sem passar de 256 caracteres (TASK-061, AC#4)", () => {
+    for (const status of ["open", "closed", "running", "finished", "cancelled", "archived"] as const) {
+      expect(buildEventEmbed(input({ status })).title).toBe("Roads das 21h · #A7K2");
+      const long = buildEventEmbed(input({ status, name: "x".repeat(300) })).title;
+      expect(long).toHaveLength(256);
+      expect(long.endsWith("… · #A7K2")).toBe(true);
+    }
   });
 
   it("mostra confirmados, vagas restantes e a lista de espera por role (AC#2)", () => {

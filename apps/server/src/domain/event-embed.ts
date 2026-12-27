@@ -5,6 +5,7 @@ import {
   eventLeaveButtonId,
   eventStatusLabel,
   formatAmount,
+  formatEventCode,
   freeSlots,
   insufficientEntryFeeMessage,
   MAX_EVENT_ROLE_BUTTONS,
@@ -55,6 +56,8 @@ export interface EventEmbedRole {
 
 export interface EventEmbedInput {
   eventId: string;
+  /** Código visual (TASK-061); vai no título em todos os estados. */
+  code: string;
   name: string;
   description: string | null;
   templateName: string | null;
@@ -94,6 +97,15 @@ const MAX_EMBED_FIELDS = 25;
 const ROLE_GUIDE_DESCRIPTION_MAX = 120;
 
 const truncate = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+
+/** Teto do título de um embed no Discord. */
+const EMBED_TITLE_MAX = 256;
+
+/** Nome e código no título, que é o que se lê de relance no canal; se faltar espaço, quem encolhe é o nome. */
+function eventTitle({ name, code }: EventEmbedInput): string {
+  const suffix = ` · ${formatEventCode(code)}`;
+  return `${truncate(name, EMBED_TITLE_MAX - suffix.length)}${suffix}`;
+}
 
 /**
  * "O que cada role faz" (TASK-039): um campo só, antes da lista, em vez de uma linha dentro de cada
@@ -147,7 +159,7 @@ export function buildEventEmbed(input: EventEmbedInput): EmbedView {
   fields.push({ name: "Evento", value: header.join(" · ") });
   if (cancelled)
     return {
-      title: input.name,
+      title: eventTitle(input),
       description: input.description ?? undefined,
       color: EVENT_EMBED_COLORS.cancelled,
       fields: [...fields, { name: "Situação", value: `${eventCancelledText(input.cancelReason)} Todas as inscrições foram canceladas.` }],
@@ -155,7 +167,7 @@ export function buildEventEmbed(input: EventEmbedInput): EmbedView {
     };
   if (archived)
     return {
-      title: input.name,
+      title: eventTitle(input),
       description: input.description ?? undefined,
       color: EVENT_EMBED_COLORS.archived,
       // A lista fica: o arquivamento fecha o evento, não apaga quem jogou. O que some é a ação.
@@ -175,7 +187,7 @@ export function buildEventEmbed(input: EventEmbedInput): EmbedView {
   buttons.push({ customId: eventLeaveButtonId(input.eventId), label: "Sair", style: "danger", disabled: !open });
 
   return {
-    title: input.name,
+    title: eventTitle(input),
     description: input.description ?? undefined,
     color: EVENT_EMBED_COLORS[input.status],
     fields,
