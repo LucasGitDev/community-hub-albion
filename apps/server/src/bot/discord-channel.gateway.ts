@@ -11,7 +11,7 @@ export type ChannelClientLike = { channels: { fetch(id: string): Promise<Channel
  */
 export abstract class DiscordChannelGateway implements EmbedChannelGateway {
   protected constructor(
-    private readonly client: ChannelClientLike,
+    protected readonly client: ChannelClientLike,
     private readonly channelId: string,
     /** Código do erro quando o canal não serve, para a mensagem citar a env certa. */
     private readonly notTextCode: string,
