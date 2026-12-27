@@ -42,11 +42,24 @@ export function newRunDatabase(): string {
   return `ahtest_${randomBytes(6).toString("hex")}`;
 }
 
+export interface StartTestRunOptions {
+  /** Intervalo do heartbeat da sessão de prova (default 1s). */
+  heartbeatMs?: number;
+}
+
+export interface SweepOptions {
+  /** Espera antes de confirmar que um run ausente continua ausente (default 5s). Deve ser maior que o heartbeat. */
+  confirmMs?: number;
+}
+
+const HEARTBEAT_MS = 1_000;
+const CONFIRM_MS = 5_000;
+
 /**
  * Cria o banco base de um run. A conexão de prova de vida (application_name = nome do banco base)
  * abre antes de qualquer criação: outro run que varra o servidor vê o run vivo desde o primeiro instante.
  */
-export async function startTestRun(originalUrl: string): Promise<TestRun> {
+export async function startTestRun(originalUrl: string, options: StartTestRunOptions = {}): Promise<TestRun> {
   const database = newRunDatabase();
   const proof = openConnection(originalUrl, database);
   try {
@@ -57,28 +70,65 @@ export async function startTestRun(originalUrl: string): Promise<TestRun> {
     await proof.end();
     throw error;
   }
+  // Uma sessão ociosa pode cair (queda de TCP, sleep do laptop) e o postgres.js só reconecta na próxima
+  // query: o heartbeat faz essa query. Sem ele, a sessão de prova some e outro run varre este.
+  const stopHeartbeat = startHeartbeat(proof, options.heartbeatMs ?? HEARTBEAT_MS);
   return {
     database,
     url: withDatabase(originalUrl, database),
-    close: () => closeRun(proof, database),
+    close: () => closeRun(proof, database, stopHeartbeat),
   };
+}
+
+/**
+ * Heartbeat da prova de vida: `select 1` a cada intervalo, sem sobrepor. Erro é engolido de propósito:
+ * o próximo beat reconecta (com o mesmo application_name). Timer `unref`: não segura o processo.
+ */
+function startHeartbeat(proof: Sql, everyMs: number): () => void {
+  let busy = false;
+  const beat = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await proof`select 1`;
+    } catch {
+      // A próxima batida reconecta; nada a fazer aqui, e não pode virar rejeição não tratada.
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(() => void beat(), everyMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 /**
  * Derruba os bancos de runs sem sessão viva. Um run morto (kill -9, crash) não fecha a conexão de
  * prova, então a sessão some do pg_stat_activity e a próxima varredura limpa o que ele deixou.
- * Dois runs varrendo ao mesmo tempo é normal: `if exists` tolera o banco que o outro já derrubou.
+ * Ausência na primeira checagem não basta: a sessão pode só ter caído, e o heartbeat do run a
+ * reabre. Por isso o run ausente é rechecado após `confirmMs` e só é derrubado se continuar ausente.
+ * Sem candidatos, não há espera. Dois runs varrendo ao mesmo tempo é normal: `if exists` tolera o
+ * banco que o outro já derrubou.
  */
-export async function sweepStaleRuns(sql: Sql): Promise<string[]> {
+export async function sweepStaleRuns(sql: Sql, options: SweepOptions = {}): Promise<string[]> {
   const databases = await listRunDatabases(sql);
-  const runs = [...new Set(databases.map((d) => d.run))];
-  const alive = await aliveApplicationNames(sql, runs);
-  const stale = databases.filter((d) => !alive.has(d.run));
+  const suspects = await absentRuns(sql, [...new Set(databases.map((d) => d.run))]);
+  if (suspects.length === 0) return [];
+  await new Promise((resolve) => setTimeout(resolve, options.confirmMs ?? CONFIRM_MS));
+  const dead = new Set(await absentRuns(sql, suspects));
+  const stale = databases.filter((d) => dead.has(d.run));
   for (const d of stale) await dropDatabase(sql, d.name);
   return stale.map((d) => d.name);
 }
 
-async function closeRun(proof: Sql, database: string): Promise<void> {
+async function absentRuns(sql: Sql, runs: string[]): Promise<string[]> {
+  const alive = await aliveApplicationNames(sql, runs);
+  return runs.filter((run) => !alive.has(run));
+}
+
+async function closeRun(proof: Sql, database: string, stopHeartbeat: () => void): Promise<void> {
+  // O heartbeat para antes de derrubar: um beat em voo reconectaria a sessão no meio da limpeza.
+  stopHeartbeat();
   try {
     for (const d of await listRunDatabases(proof)) {
       if (d.run === database) await dropDatabase(proof, d.name);
