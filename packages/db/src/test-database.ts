@@ -1,0 +1,131 @@
+import { randomBytes } from "node:crypto";
+import postgres from "postgres";
+
+type Sql = postgres.Sql;
+
+/**
+ * Banco base de cada run: `ahtest_<hex>`. As suites derivam `ahtest_<hex>_<sufixo>` a partir dele.
+ * O padrão é estrito de propósito: a varredura só pode tocar banco que este módulo criou. Nome de
+ * banco de dev, de outro worktree ou de run antigo sem o formato fica fora.
+ */
+const RUN_DATABASE = /^(ahtest_[0-9a-f]+)(?:_|$)/;
+
+export interface TestRun {
+  /** Banco base do run (`ahtest_<hex>`). */
+  database: string;
+  /** URL do banco base: é o que as suites recebem em TEST_DATABASE_URL. */
+  url: string;
+  /** Derruba todos os bancos do run e fecha a prova de vida. */
+  close: () => Promise<void>;
+}
+
+interface RunDatabase {
+  name: string;
+  run: string;
+}
+
+/**
+ * Conexão para o servidor. `idle_timeout` e `max_lifetime` ficam explícitos: o default do postgres.js
+ * recicla a conexão entre 30 e 60 min, e nesse intervalo o run ficaria sem prova de vida.
+ */
+export function openConnection(url: string, applicationName?: string): Sql {
+  return postgres(url, {
+    max: 1,
+    idle_timeout: 0,
+    max_lifetime: null,
+    connection: applicationName ? { application_name: applicationName } : {},
+    onnotice: () => {},
+  });
+}
+
+export function newRunDatabase(): string {
+  return `ahtest_${randomBytes(6).toString("hex")}`;
+}
+
+/**
+ * Cria o banco base de um run. A conexão de prova de vida (application_name = nome do banco base)
+ * abre antes de qualquer criação: outro run que varra o servidor vê o run vivo desde o primeiro instante.
+ */
+export async function startTestRun(originalUrl: string): Promise<TestRun> {
+  const database = newRunDatabase();
+  const proof = openConnection(originalUrl, database);
+  try {
+    await proof`select 1`;
+    await sweepStaleRuns(proof);
+    await proof.unsafe(`create database "${database}"`);
+  } catch (error) {
+    await proof.end();
+    throw error;
+  }
+  return {
+    database,
+    url: withDatabase(originalUrl, database),
+    close: () => closeRun(proof, database),
+  };
+}
+
+/**
+ * Derruba os bancos de runs sem sessão viva. Um run morto (kill -9, crash) não fecha a conexão de
+ * prova, então a sessão some do pg_stat_activity e a próxima varredura limpa o que ele deixou.
+ * Dois runs varrendo ao mesmo tempo é normal: `if exists` tolera o banco que o outro já derrubou.
+ */
+export async function sweepStaleRuns(sql: Sql): Promise<string[]> {
+  const databases = await listRunDatabases(sql);
+  const runs = [...new Set(databases.map((d) => d.run))];
+  const alive = await aliveApplicationNames(sql, runs);
+  const stale = databases.filter((d) => !alive.has(d.run));
+  for (const d of stale) await dropDatabase(sql, d.name);
+  return stale.map((d) => d.name);
+}
+
+async function closeRun(proof: Sql, database: string): Promise<void> {
+  try {
+    for (const d of await listRunDatabases(proof)) {
+      if (d.run === database) await dropDatabase(proof, d.name);
+    }
+  } finally {
+    // Se a derrubada falhar, o banco sobra mas sem sessão: a próxima varredura o recolhe.
+    await proof.end();
+  }
+}
+
+async function listRunDatabases(sql: Sql): Promise<RunDatabase[]> {
+  const rows = await sql<{ datname: string }[]>`select datname from pg_database`;
+  return rows.flatMap(({ datname }) => {
+    const run = datname.match(RUN_DATABASE)?.[1];
+    return run ? [{ name: datname, run }] : [];
+  });
+}
+
+async function aliveApplicationNames(sql: Sql, runs: string[]): Promise<Set<string>> {
+  // `::text[]` deixa o array vazio tipado; sem ele o postgres não sabe o tipo de `any`.
+  const rows = await sql<{ application_name: string }[]>`
+    select application_name from pg_stat_activity where application_name = any(${runs}::text[])`;
+  return new Set(rows.map((r) => r.application_name));
+}
+
+async function dropDatabase(sql: Sql, name: string): Promise<void> {
+  // `name` sai só do padrão estrito (hex e `_`), então não há o que escapar além das aspas.
+  // `with (force)` encerra sessões órfãs de suites que morreram junto com o run.
+  await sql.unsafe(`drop database if exists "${name}" with (force)`);
+}
+
+function withDatabase(url: string, database: string): string {
+  const target = new URL(url);
+  target.pathname = `/${database}`;
+  return target.toString();
+}
+
+/**
+ * globalSetup do vitest: roda uma vez, na main, antes de os workers subirem (eles copiam process.env
+ * nesse momento). Sem banco, não faz nada e as suites pulam como antes.
+ */
+export default async function setupTestDatabases(): Promise<(() => Promise<void>) | undefined> {
+  const originalUrl = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
+  if (!originalUrl) return undefined;
+  const run = await startTestRun(originalUrl);
+  process.env.TEST_DATABASE_URL = run.url;
+  // Só se já estava definido: assim nenhum código do run cai no banco original pelo fallback.
+  if (process.env.DATABASE_URL) process.env.DATABASE_URL = run.url;
+  return run.close;
+}
