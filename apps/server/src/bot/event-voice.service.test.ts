@@ -25,6 +25,7 @@ import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
 import { EventSummonService, SUMMON_CLOCK } from "./event-summon.service.js";
 import { EVENT_VOICE_GATEWAY, type EventVoiceGateway } from "./event-voice.gateway.js";
 import { EventVoiceService } from "./event-voice.service.js";
+import { EventEmbedService } from "./event-embed.service.js";
 import { EventCommand, type EventCommandInteraction } from "./event.command.js";
 import { TIMELINE_PUBLISHER } from "../domain/timeline.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
@@ -180,6 +181,8 @@ describe.skipIf(!baseUrl)("canal de voz do evento (TASK-024, Postgres real + Dis
         EventVoiceService,
         EventSummonService,
         EventCommand,
+        // O `/evento republicar` tem teste próprio (event-republish.test.ts).
+        { provide: EventEmbedService, useValue: {} },
         { provide: DB_HANDLE, useValue: handle },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },
         { provide: EVENT_VOICE_GATEWAY, useValue: discord.gateway },
