@@ -1,10 +1,11 @@
 ---
 id: TASK-067
 title: Motivo de destino desabilitado só existe no title
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-09-17 17:40'
-updated_date: '2026-12-27 20:43'
+updated_date: '2026-12-27 21:11'
 labels: []
 milestone: m-12
 dependencies:
@@ -40,3 +41,11 @@ Vale um padrão único para todos os destinos de role (`aria-describedby` ou too
 - [ ] #7 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #8 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Botão de destino indisponível usa aria-disabled (continua focável) e mostra o motivo no próprio rótulo, ex.: "→ Tank · lotada".
+2. Um componente único para todos os destinos de role da linha.
+3. e2e em desktop e mobile; screenshots 1440 e 390; ui-reviewer.
+<!-- SECTION:PLAN:END -->

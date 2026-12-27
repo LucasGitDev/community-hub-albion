@@ -1,10 +1,11 @@
 ---
 id: TASK-061
 title: Código visual curto e único por evento
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-09-17 17:05'
-updated_date: '2026-09-17 17:08'
+updated_date: '2026-12-27 21:11'
 labels:
   - eventos
   - discord
@@ -48,3 +49,13 @@ Pré-requisito prático da task de republicar o embed em outro canal: sem códig
 - [ ] #7 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #8 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Código de 4 caracteres letra-dígito-letra-dígito (ex.: A7K2), sem caracteres ambíguos; alternar letra e dígito impede formar palavra. Exibido com #.
+2. Coluna events.code única e obrigatória; migration preenche os eventos existentes por fórmula bijetora, sem colisão.
+3. createEvent gera o código e tenta de novo em colisão; nada depois da criação altera o código.
+4. EventDto expõe o código; embed do Discord, lista e detalhe do painel o mostram.
+5. /evento aceita o código com e sem #, sem diferenciar maiúsculas; código sem evento devolve recusa própria.
+<!-- SECTION:PLAN:END -->

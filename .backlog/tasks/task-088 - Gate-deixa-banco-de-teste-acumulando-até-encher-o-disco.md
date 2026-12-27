@@ -1,10 +1,11 @@
 ---
 id: TASK-088
 title: Gate deixa banco de teste acumulando até encher o disco
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-09-21 15:04'
-updated_date: '2026-12-27 20:43'
+updated_date: '2026-12-27 20:49'
 labels: []
 milestone: m-12
 dependencies: []
@@ -42,3 +43,13 @@ A correção é o gate (ou o helper de teste) apagar o que criou ao terminar, e 
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. globalSetup do vitest cria um banco-base exclusivo por rodada e aponta TEST_DATABASE_URL para ele; as suítes derivam os nomes dali, sem editar nenhuma.
+2. Conexão mantida aberta durante a rodada, com application_name da rodada, serve de prova de vida.
+3. Teardown apaga os bancos da rodada; o setup varre os de rodadas sem conexão viva (interrompidas).
+4. Só bancos com o prefixo e formato da rodada são candidatos: dev e outras worktrees ficam de fora.
+5. Provar com teste: limpeza normal, rodada interrompida, rodada paralela viva.
+<!-- SECTION:PLAN:END -->
