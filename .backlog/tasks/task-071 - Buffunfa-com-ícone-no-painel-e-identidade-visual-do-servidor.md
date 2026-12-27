@@ -1,11 +1,11 @@
 ---
 id: TASK-071
 title: Buffunfa com ícone no painel e identidade visual do servidor
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-09-17 19:59'
-updated_date: '2026-09-17 21:07'
+updated_date: '2026-12-27 20:44'
 labels: []
 milestone: m-12
 dependencies: []
@@ -44,9 +44,9 @@ Cuidado com o peso: 318 KB para um ícone de 16px é desperdício. Gerar versõe
 - [x] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
 - [x] #4 UI alterada: fluxo coberto por e2e e screenshots desktop 1280 e mobile 400 revisados pelo agent
 - [x] #5 Comportamento confere com decisões do doc-005 (Qs citadas) e nada fora do escopo da task
-- [ ] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
+- [x] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
 - [x] #7 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
-- [ ] #8 PR merged na main com quality gate verde; branch e worktree removidos
+- [x] #8 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -113,6 +113,8 @@ Cuidado com o peso: 318 KB para um ícone de 16px é desperdício. Gerar versõe
 3. O chip do header levou a página a 427px de largura em 400px de viewport (o estouro da F6-30). Medido contra a `origin/main` (400px). Resolvido tirando o `<Sparkles>` redundante do chip.
 
 DoD#6 não se aplica: o diff é 100% de apresentação (`apps/web` + 2 specs), não toca auth, ledger, prata nem saque — nenhuma rota, serviço ou schema mudou. DoD#8 fecha no merge.
+
+Fechamento em 2026-12-27: PR #100 mergeado em 2026-09-17 (c279cce). O quality-gate do Actions nesse commit foi cancelado; a evidência é o gate local verde registrado acima e o quality-gate verde de execuções posteriores da main, que já contêm este código. DoD#6 marcado como não aplicável (diff só de apresentação). Branch remota apagada.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
