@@ -42,7 +42,7 @@ Pré-requisito prático da task de republicar o embed em outro canal: sem códig
 <!-- DOD:BEGIN -->
 - [x] #1 pnpm quality sem falha bloqueante; resumo do gate colado nas notas
 - [x] #2 Cada AC verificado com evidência objetiva (teste, e2e, screenshot ou saída de comando), nunca só leitura de código
-- [x] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
+- [ ] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
 - [x] #4 UI alterada: fluxo coberto por e2e e screenshots desktop 1280 e mobile 400 revisados pelo agent
 - [x] #5 Comportamento confere com decisões do doc-005 (Qs citadas) e nada fora do escopo da task
 - [ ] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
@@ -64,6 +64,8 @@ Pré-requisito prático da task de republicar o embed em outro canal: sem códig
 
 <!-- SECTION:NOTES:BEGIN -->
 Merged: PR #124 em 2026-12-27, gate completo local verde (160 e2e, coverage 87,6%). Skills: emil-design-eng e frontend-design foram pedidas ao agent executor. ui-reviewer com screenshots 1440 e 390: sem crítico; destaque no detalhe e rótulo para leitor de tela corrigidos. Migration 0030 testada com 25.591 eventos sem repetição. DoD#6 não se aplica. Não verificado: embed em Discord real. Mensagem já publicada só mostra o código na próxima sincronização do evento.
+
+DoD#3 desmarcado: o relatório do executor não confirma a invocação das skills de design. A revisão visual foi feita pelo ui-reviewer.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
