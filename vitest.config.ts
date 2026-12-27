@@ -13,6 +13,8 @@ const TEST_TIMEOUT = 20_000;
 
 export default defineConfig({
   test: {
+    // Declarado na raiz, fora de `projects`: roda uma vez por run, antes dos workers de todos os projetos.
+    globalSetup: ["./packages/db/src/test-database.ts"],
     projects: [
       {
         extends: false,
