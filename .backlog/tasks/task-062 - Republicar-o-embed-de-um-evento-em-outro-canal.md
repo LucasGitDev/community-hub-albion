@@ -1,10 +1,11 @@
 ---
 id: TASK-062
 title: Republicar o embed de um evento em outro canal
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-09-17 17:05'
-updated_date: '2026-09-17 17:09'
+updated_date: '2026-12-27 21:22'
 labels:
   - eventos
   - discord
@@ -49,3 +50,14 @@ Depende do código visual do evento (TASK-061): com o mesmo evento em dois canai
 - [ ] #7 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #8 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Tabela event_publications guarda só as cópias, única por evento e canal; a original segue em events.discord_message_id.
+2. /evento republicar canal evento, para inscrições abertas, fechadas ou evento em andamento; mesma permissão de conduzir o evento.
+3. sync atualiza original e cópias; falha em uma não impede as outras.
+4. Mesmo canal edita a cópia existente; falha ao gravar apaga a mensagem recém-postada.
+5. Cópia apagada no Discord sai do banco e não é repostada.
+6. Registro na timeline após o commit.
+<!-- SECTION:PLAN:END -->
