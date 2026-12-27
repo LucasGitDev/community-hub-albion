@@ -1,4 +1,4 @@
-import { EVENT_CANCEL_REASON_MAX, eventStatusLabel, type EventStatus } from "@albion-hub/shared";
+import { EVENT_CANCEL_REASON_MAX, eventStatusLabel, formatEventCode, parseEventCode, type EventStatus } from "@albion-hub/shared";
 
 /**
  * Canal de voz do evento (TASK-024, Q28/Q29). Funções puras, sem discord.js e sem banco: o nome do
@@ -45,12 +45,14 @@ export function membersToMove(signups: readonly VoiceSignup[], presentDiscordIds
 /** Evento candidato do comando `/evento`, reduzido ao que o resolvedor precisa. */
 export interface EventChoice {
   id: string;
+  code: string;
   name: string;
 }
 
 export type ResolveEventResult =
   | { kind: "found"; event: EventChoice }
   | { kind: "none" }
+  | { kind: "unknown_code"; code: string }
   | { kind: "ambiguous"; candidates: EventChoice[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,8 +63,10 @@ const fold = (value: string) => value.trim().toLowerCase();
  * permissão de quem chamou, então aqui é só desempate por texto:
  * - sem busca: só resolve se houver exatamente um candidato;
  * - id exato ganha de tudo;
+ * - senão código igual (TASK-061), com ou sem `#`;
  * - senão nome igual; senão nome que contém o texto.
- * Empate devolve `ambiguous` com os candidatos, para a resposta efêmera listar os ids.
+ * Texto com cara de código que não bate com nada devolve `unknown_code`, para a recusa citar o código.
+ * Empate devolve `ambiguous` com os candidatos, para a resposta efêmera listar os códigos.
  */
 export function resolveEventForCommand(candidates: readonly EventChoice[], query: string | null | undefined): ResolveEventResult {
   const search = query ? fold(query) : "";
@@ -74,9 +78,12 @@ export function resolveEventForCommand(candidates: readonly EventChoice[], query
     const byId = candidates.find((c) => fold(c.id) === search);
     return byId ? { kind: "found", event: byId } : { kind: "none" };
   }
+  const code = parseEventCode(search);
+  const byCode = candidates.find((c) => c.code === code);
+  if (byCode) return { kind: "found", event: byCode };
   const exact = candidates.filter((c) => fold(c.name) === search);
   const matches = exact.length > 0 ? exact : candidates.filter((c) => fold(c.name).includes(search));
-  if (matches.length === 0) return { kind: "none" };
+  if (matches.length === 0) return code ? { kind: "unknown_code", code } : { kind: "none" };
   if (matches.length === 1) return { kind: "found", event: matches[0]! };
   return { kind: "ambiguous", candidates: matches };
 }
@@ -92,11 +99,11 @@ export const EVENT_COMMAND = {
   finish: { name: "encerrar", description: "Devolve todo mundo para Aguardando Evento e apaga o canal do evento" },
   cancel: { name: "cancelar", description: "Cancela o evento, avisa os inscritos e desfaz o canal de voz se já tiver começado" },
   archive: { name: "arquivar", description: "Fecha o evento de vez: depois disso nem os dados, nem a taxa, nem os splits mudam" },
-  option: { name: "evento", description: "Nome ou id do evento; deixe em branco se só houver um", maxLength: 120 },
+  option: { name: "evento", description: "Código (#A7K2), nome ou id do evento; deixe em branco se só houver um", maxLength: 120 },
   reason: { name: "motivo", description: "O que os inscritos vão ler no aviso de cancelamento", maxLength: EVENT_CANCEL_REASON_MAX },
 } as const;
 
-const list = (candidates: readonly EventChoice[]) => candidates.map((c) => `• **${c.name}** — \`${c.id}\``).join("\n");
+const list = (candidates: readonly EventChoice[]) => candidates.map((c) => `• **${c.name}** — \`${formatEventCode(c.code)}\``).join("\n");
 
 /** Respostas efêmeras do comando (PT-BR). Só falam de eventos que quem chamou já podia ver. */
 export const EVENT_COMMAND_REPLIES = {
@@ -106,7 +113,10 @@ export const EVENT_COMMAND_REPLIES = {
   noneToFinish: "Não achei nenhum evento seu em andamento para encerrar.",
   noneToCancel: "Não achei nenhum evento seu para cancelar. Evento já finalizado ou já cancelado não volta atrás.",
   noneToArchive: "Não achei nenhum evento seu finalizado para arquivar. Só dá para arquivar depois de encerrar o evento.",
-  ambiguous: (candidates: readonly EventChoice[]) => `Tem mais de um evento nesse estado. Repita o comando com o nome exato ou o id:\n${list(candidates)}`,
+  ambiguous: (candidates: readonly EventChoice[]) => `Tem mais de um evento nesse estado. Repita o comando com o código ou o nome exato:\n${list(candidates)}`,
+  /** Uma resposta só para código inexistente, estado errado e falta de permissão: não revela evento alheio. */
+  unknownCode: (code: string, action: string) =>
+    `Não achei nenhum evento com o código ${formatEventCode(code)} que você possa ${action} agora. Confira o código no embed.`,
   invalidState: (from: EventStatus, message: string) => `${message} (o evento está ${eventStatusLabel(from)}).`,
   started: (name: string) => `Evento **${name}** iniciado. Estou criando o canal de voz e puxando os confirmados que estão em Aguardando Evento.`,
   finished: (name: string) => `Evento **${name}** encerrado. Estou devolvendo a galera para Aguardando Evento e apagando o canal.`,

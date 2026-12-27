@@ -590,6 +590,34 @@ describe.skipIf(!baseUrl)("canal de voz do evento (TASK-024, Postgres real + Dis
       expect(await reload(event).then((e) => e.status)).toBe("finished");
     });
 
+    it("aceita o código com # e em minúsculas, e o UUID segue valendo (TASK-061, AC#5)", async () => {
+      const { event } = await openEvent("Pelo código");
+      const interaction = fakeInteraction(ownerDiscordId);
+      await command.onStart([interaction], { evento: `#${event.code.toLowerCase()}` });
+
+      expect(answer(interaction)).toBe(EVENT_COMMAND_REPLIES.started("Pelo código"));
+      expect(await reload(event).then((e) => e.status)).toBe("running");
+    });
+
+    it("código inexistente, de outro estado ou de evento alheio recebem a mesma recusa (TASK-061, AC#6)", async () => {
+      const { event } = await openEvent("Código alheio");
+      const estranho = await newMember();
+      const unused = event.code === "A2A2" ? "A3A3" : "A2A2";
+
+      const inexistente = fakeInteraction(ownerDiscordId);
+      await command.onStart([inexistente], { evento: `#${unused}` });
+      expect(answer(inexistente)).toBe(EVENT_COMMAND_REPLIES.unknownCode(unused, "iniciar"));
+
+      const semPermissao = fakeInteraction(estranho.discordId);
+      await command.onStart([semPermissao], { evento: event.code });
+      expect(answer(semPermissao)).toBe(EVENT_COMMAND_REPLIES.unknownCode(event.code, "iniciar"));
+
+      const outroEstado = fakeInteraction(ownerDiscordId);
+      await command.onFinish([outroEstado], { evento: event.code });
+      expect(answer(outroEstado)).toBe(EVENT_COMMAND_REPLIES.unknownCode(event.code, "encerrar"));
+      expect(await reload(event).then((e) => e.status)).toBe("open");
+    });
+
     it("recusa quem não é owner nem staff, sem revelar o evento", async () => {
       const { event } = await openEvent("Só do owner");
       const estranho = await newMember();
