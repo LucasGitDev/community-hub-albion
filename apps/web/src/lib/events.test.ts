@@ -19,6 +19,7 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 
 const event = (id: string, status: EventStatus, ownerUserId = CALLER): EventDto => ({
   id,
+  code: "A7K2",
   templateId: "t1",
   templateName: "DG de grupo",
   name: `Evento ${id}`,

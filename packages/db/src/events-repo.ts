@@ -1,6 +1,10 @@
+import { randomInt } from "node:crypto";
 import {
   canTransition,
   ENTRY_FEE_REFUND_REASONS,
+  EVENT_CODE_DENYLIST,
+  EVENT_CODE_SPACE,
+  eventCodeFromIndex,
   type EventDto,
   type EventListQuery,
   type EventOwnerChangeDto,
@@ -38,6 +42,21 @@ export interface CreateEventInput {
   /** Quem vira owner (Q21) — normalmente o caller que criou. */
   ownerUserId: string;
   createdBy: string;
+}
+
+/** Sorteios antes de desistir: com 25.600 códigos, esgotar isso significa que o espaço está no fim. */
+export const EVENT_CODE_ATTEMPTS = 20;
+
+export interface CreateEventOptions {
+  /** Injetável para os testes forçarem colisão. */
+  generateCode?: () => string;
+}
+
+function randomEventCode(): string {
+  let code: string;
+  do code = eventCodeFromIndex(randomInt(EVENT_CODE_SPACE));
+  while (EVENT_CODE_DENYLIST.includes(code));
+  return code;
 }
 
 export type CreateEventResult = { ok: true; event: EventDto } | { ok: false; reason: "unknown_template" | "inactive_template" };
@@ -105,6 +124,7 @@ async function loadEvents(db: Database, ids?: string[], filters: EventListQuery 
       }));
     return {
       id: e.id,
+      code: e.code,
       templateId: e.templateId,
       templateName,
       name: e.name,
@@ -164,7 +184,8 @@ export function listEvents(db: Database, filters: EventListQuery = {}): Promise<
  * Cria o evento em `draft` copiando roles e vagas do template (snapshot, AC#1) e grava a primeira
  * linha do histórico de owner. Template inativo é recusado: não dá para abrir evento de conteúdo aposentado.
  */
-export async function createEvent(db: Database, input: CreateEventInput): Promise<CreateEventResult> {
+export async function createEvent(db: Database, input: CreateEventInput, options: CreateEventOptions = {}): Promise<CreateEventResult> {
+  const generateCode = options.generateCode ?? randomEventCode;
   const { templateId, ownerUserId, createdBy, ...fields } = input;
   const created = await db.transaction(async (tx) => {
     const [template] = await tx
@@ -187,13 +208,20 @@ export async function createEvent(db: Database, input: CreateEventInput): Promis
       .orderBy(asc(eventTemplateRoles.sortOrder));
     // Taxa herdada do template (TASK-027): é uma **cópia**, não uma referência. Mexer no default do
     // template depois não muda a taxa de um evento já criado — o caller combinou uma taxa com a galera.
-    const [row] = await tx
-      .insert(events)
-      // A taxa de entrada também é **cópia** (TASK-058): o template só dá o ponto de partida, e daí
-      // em diante quem mexe nela é o caller deste evento, até as inscrições fecharem.
-      .values({ ...fields, templateId, ownerUserId, createdBy, feeType: template.feeType, feeValue: template.feeValue, entryFee: template.entryFee })
-      .returning({ id: events.id });
-    const eventId = row!.id;
+    // A taxa de entrada também é **cópia** (TASK-058): o template só dá o ponto de partida, e daí em
+    // diante quem mexe nela é o caller deste evento, até as inscrições fecharem.
+    const values = { ...fields, templateId, ownerUserId, createdBy, feeType: template.feeType, feeValue: template.feeValue, entryFee: template.entryFee };
+    // Código repetido não vira erro (`do nothing`), então a transação segue viva para o próximo sorteio.
+    let eventId: string | undefined;
+    for (let attempt = 0; !eventId && attempt < EVENT_CODE_ATTEMPTS; attempt += 1) {
+      const [row] = await tx
+        .insert(events)
+        .values({ ...values, code: generateCode() })
+        .onConflictDoNothing({ target: events.code })
+        .returning({ id: events.id });
+      eventId = row?.id;
+    }
+    if (!eventId) throw new Error(`Não consegui sortear um código livre para o evento em ${EVENT_CODE_ATTEMPTS} tentativas.`);
     if (templateRoles.length > 0)
       await tx.insert(eventRoleSlots).values(
         // A faixa de Buffunfa é copiada junto com as vagas, e o valor nasce no **mínimo** dela

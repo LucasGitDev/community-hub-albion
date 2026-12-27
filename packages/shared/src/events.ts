@@ -246,6 +246,8 @@ export interface EventRoleSlotDto {
 
 export interface EventDto {
   id: string;
+  /** Código visual (TASK-061), sem o `#`: nasce na criação e nunca muda. */
+  code: string;
   templateId: string;
   templateName: string | null;
   name: string;

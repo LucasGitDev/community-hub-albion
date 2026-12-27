@@ -1,4 +1,4 @@
-import { BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
+import { BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_CODE_PATTERN, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
@@ -294,6 +294,8 @@ export const events = pgTable(
   "events",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Código visual (TASK-061), sem `#`: gravado na criação e nunca mais atualizado. */
+    code: text("code").notNull().unique("events_code_unique"),
     templateId: uuid("template_id")
       .notNull()
       .references(() => eventTemplates.id, { onDelete: "restrict" }),
@@ -357,6 +359,7 @@ export const events = pgTable(
     // Fechamento automático varre só os abertos com prazo (AC#5).
     index("events_signups_close_idx").on(t.signupsCloseAt).where(sql`${t.status} = 'open'`),
     check("events_name_not_blank", sql`length(trim(${t.name})) > 0`),
+    check("events_code_format", sql`${t.code} ~ ${sql.raw(`'${EVENT_CODE_PATTERN}'`)}`),
     check("events_fee_not_negative", sql`${t.feeValue} >= 0`),
     check("events_entry_fee_not_negative", sql`${t.entryFee} >= 0`),
     // Estado e carimbo andam juntos: running só existe com started_at, finished/archived com finished_at,
