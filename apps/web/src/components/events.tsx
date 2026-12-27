@@ -1,4 +1,4 @@
-import { eventCancelledText, NO_ENTRY_FEE, type EventDto, type EventStatus } from "@albion-hub/shared";
+import { eventCancelledText, formatEventCode, NO_ENTRY_FEE, type EventDto, type EventStatus } from "@albion-hub/shared";
 import { Archive, CalendarClock, CheckCircle2, CircleDot, DoorOpen, FileEdit, Lock, Ticket, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Amount, Pill, type Tone } from "@/components/display";
@@ -81,10 +81,11 @@ export function EntryFeePill({ entryFee, className }: { entryFee: bigint; classN
   );
 }
 
-/** Linha de contexto do evento: template, quem manda e quando começa. */
+/** Linha de contexto do evento: código (TASK-061), template, quem manda e quando começa. */
 export function EventMeta({ event, className }: { event: EventDto; className?: string }) {
   return (
     <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground", className)}>
+      <span className="num font-medium">{formatEventCode(event.code)}</span>
       <span className="truncate">{event.templateName ?? "Template removido"}</span>
       <span className="truncate">
         caller <span className="font-medium text-foreground">{event.ownerNick ?? "—"}</span>
