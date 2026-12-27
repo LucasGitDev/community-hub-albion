@@ -105,10 +105,29 @@ test("caller manda o confirmado para a espera e devolve para a mesma vaga antes 
   await selectEvent(page, eventName);
   const detail2 = page.getByRole("region", { name: eventName });
   const tankSection2 = detail2.getByRole("region", { name: "Role Tank" });
-  const blocked = tankSection2.getByRole("button", { name: "→ Tank" });
-  await expect(blocked).toBeDisabled();
-  await expect(blocked).toHaveAttribute("title", "Tank está lotada");
+  /**
+   * TASK-067: o destino lotado segue focável (`aria-disabled`, não `disabled`) e o motivo está no
+   * nome acessível e no texto visível — sem hover, leitor de tela e toque leem o mesmo rótulo.
+   * Clique, toque, Enter e Espaço não mandam nada: toda PATCH de inscrito fica registrada.
+   */
+  const sent: unknown[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "PATCH" && req.url().includes("/signups/")) sent.push(req.postDataJSON());
+  });
+  const blocked = tankSection2.getByRole("button", { name: "→ Tank · lotada", exact: true });
+  await expect(blocked).toHaveText("→ Tank · lotada");
+  await expect(blocked).toHaveAttribute("aria-disabled", "true");
+  await expect(blocked).not.toHaveAttribute("title", /.*/);
+  await blocked.focus();
+  await expect(blocked).toBeFocused();
   await snap(page, `espera-com-role-lotada-${tag()}`);
+  // `force`: o Playwright trata `aria-disabled` como indisponível e recusaria o clique; aqui o clique é
+  // justamente o que queremos provar que não faz nada.
+  if (tag() === "M") await blocked.tap({ force: true });
+  else await blocked.click({ force: true });
+  await blocked.press("Enter");
+  await blocked.press("Space");
+  await expect(tankSection2.getByText("1/1")).toBeVisible();
 
   /**
    * AC#4: aqui a vaga liberada tem fila, então o primeiro da espera sobe sozinho — quem desceu é o
@@ -118,9 +137,14 @@ test("caller manda o confirmado para a espera e devolve para a mesma vaga antes 
   await expect(page.getByText(/foi para a lista de espera/)).toBeVisible();
   await expect(tankSection2.getByText("1/1")).toBeVisible();
   await expect(tankSection2.getByText("esperaW", { exact: false })).toBeVisible();
+  // Só o clique em "↓ espera" saiu: o destino bloqueado não mandou nada, nem com Enter e Espaço.
+  expect(sent).toEqual([{ target: "waitlist" }]);
   const waiting = tankSection2.getByRole("listitem").filter({ hasText: membro });
   await expect(waiting.getByText("1º")).toBeVisible();
-  await expect(waiting.getByRole("button", { name: "→ Tank" })).toBeDisabled();
+  const waitingBlocked = waiting.getByRole("button", { name: "→ Tank · lotada", exact: true });
+  await expect(waitingBlocked).toHaveAttribute("aria-disabled", "true");
+  await waitingBlocked.focus();
+  await expect(waitingBlocked).toBeFocused();
 
   // Com Tank lotada, o caminho de volta é a outra role: o destino livre continua clicável.
   await waiting.getByRole("button", { name: "→ Healer" }).click();
