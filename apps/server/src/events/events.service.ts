@@ -13,6 +13,7 @@ import {
   updateEventDetails,
   type CreateEventResult,
   type DbHandle,
+  type EntryFeeRefund,
   type EventTransitionPrecondition,
   type EventTransitionResult,
   type TransferEventOwnerResult,
@@ -48,6 +49,8 @@ export interface EventTransitionEvent {
   actorUserId: string | null;
   /** Motivo escrito no cancelamento (TASK-025); null nas outras transições. */
   reason?: string | null;
+  /** Taxa devolvida em lote por esta transição (TASK-078); vazia quando não houve devolução. */
+  refunds: EntryFeeRefund[];
 }
 
 export type EventTransitionListener = (event: EventTransitionEvent) => void | Promise<void>;
@@ -150,7 +153,7 @@ export class EventsService {
         const people = await loadTimelinePeople(this.handle.db, [actorUserId]);
         return this.transitionEntry(result.event, result.from, to, people.actor(actorUserId));
       });
-      await this.listeners.emit({ event: result.event, from: result.from, to, transition, actorUserId, reason: result.event.cancelReason }, `evento ${id}`);
+      await this.listeners.emit({ event: result.event, from: result.from, to, transition, actorUserId, reason: result.event.cancelReason, refunds: result.refunds }, `evento ${id}`);
     }
     return result;
   }
@@ -164,7 +167,7 @@ export class EventsService {
     const closed = await closeDueEvents(this.handle.db, now);
     for (const event of closed) {
       await publishAfterCommit(this.timeline, this.logger, () => this.transitionEntry(event, "open", "closed", AUTO_CLOSE_ACTOR));
-      await this.listeners.emit({ event, from: "open", to: "closed", transition: "auto-close", actorUserId: null }, `evento ${event.id}`);
+      await this.listeners.emit({ event, from: "open", to: "closed", transition: "auto-close", actorUserId: null, refunds: [] }, `evento ${event.id}`);
     }
     return closed;
   }
