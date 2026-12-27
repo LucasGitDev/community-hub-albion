@@ -3,7 +3,6 @@ import {
   entryFeeSchema,
   eventCreateSchema,
   eventSummonSummary,
-  formatEventCode,
   EVENT_CANCEL_REASON_MAX,
   EVENT_TEMPLATE_NAME_MAX,
   firstIssue,
@@ -19,7 +18,7 @@ import { toast } from "sonner";
 import * as api from "@/api/events";
 import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
-import { EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
+import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canSettle, showsSettlement, toSettle } from "@/lib/settlement";
@@ -287,7 +286,7 @@ function EventListItem({
           </span>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <span className="num text-sm font-medium text-muted-foreground">{formatEventCode(event.code)}</span>
+          <EventCode code={event.code} className="text-sm text-muted-foreground" />
           <EventStatusPill status={event.status} />
           {event.ownerUserId === userId && (
             <Pill tone="neutral" icon={<Crown aria-hidden />}>

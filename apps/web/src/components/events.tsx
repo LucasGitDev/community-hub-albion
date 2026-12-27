@@ -81,11 +81,21 @@ export function EntryFeePill({ entryFee, className }: { entryFee: bigint; classN
   );
 }
 
+/** Código do evento (TASK-061). O rótulo oculto existe porque "#H6Q2" sozinho não diz a quem ouve o que ele é. */
+export function EventCode({ code, className }: { code: string; className?: string }) {
+  return (
+    <span className={cn("num font-medium", className)}>
+      <span className="sr-only">código </span>
+      {formatEventCode(code)}
+    </span>
+  );
+}
+
 /** Linha de contexto do evento: código (TASK-061), template, quem manda e quando começa. */
 export function EventMeta({ event, className }: { event: EventDto; className?: string }) {
   return (
     <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground", className)}>
-      <span className="num font-medium">{formatEventCode(event.code)}</span>
+      <EventCode code={event.code} className="font-semibold text-foreground" />
       <span className="truncate">{event.templateName ?? "Template removido"}</span>
       <span className="truncate">
         caller <span className="font-medium text-foreground">{event.ownerNick ?? "—"}</span>
