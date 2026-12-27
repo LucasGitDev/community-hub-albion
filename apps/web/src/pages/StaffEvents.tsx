@@ -20,6 +20,7 @@ import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
+import { RoleTargetButton } from "@/components/role-target-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canSettle, showsSettlement, toSettle } from "@/lib/settlement";
 import { EmptyState, PageHeader, Panel, Pill, StatCard } from "@/components/display";
@@ -711,16 +712,12 @@ function SignupRow({
             </Button>
           )}
           {targets.map((role) => (
-            <Button
+            <RoleTargetButton
               key={role.slotId}
-              variant="outline"
-              size="xs"
-              disabled={role.full}
-              title={role.full ? `${role.name} está lotada` : undefined}
-              onClick={() => void onMove(signup, { target: "role", slotId: role.slotId }, role.name)}
-            >
-              → {role.name}
-            </Button>
+              role={role}
+              unavailableReason={role.full ? "lotada" : undefined}
+              onMove={() => void onMove(signup, { target: "role", slotId: role.slotId }, role.name)}
+            />
           ))}
           {canTransfer && !isOwner && (
             <Button variant="ghost" size="xs" onClick={() => void onTransfer(signup)}>
