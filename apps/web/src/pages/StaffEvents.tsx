@@ -3,6 +3,7 @@ import {
   entryFeeSchema,
   eventCreateSchema,
   eventSummonSummary,
+  formatEventCode,
   EVENT_CANCEL_REASON_MAX,
   EVENT_TEMPLATE_NAME_MAX,
   firstIssue,
@@ -256,7 +257,7 @@ export function StaffEvents() {
   );
 }
 
-/** Linha da lista de eventos: nome, ocupação e o que ele é agora. */
+/** Linha da lista de eventos: nome, ocupação, código e o que ele é agora. */
 function EventListItem({
   event,
   board,
@@ -286,6 +287,7 @@ function EventListItem({
           </span>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
+          <span className="num text-sm font-medium text-muted-foreground">{formatEventCode(event.code)}</span>
           <EventStatusPill status={event.status} />
           {event.ownerUserId === userId && (
             <Pill tone="neutral" icon={<Crown aria-hidden />}>

@@ -64,6 +64,13 @@ test("caller cria evento, abre inscrições, membro entra, role lotada vira espe
   await selectEvent(page, eventName);
   const detail = page.getByRole("region", { name: eventName });
   await expect(detail.getByText("Rascunho")).toBeVisible();
+
+  // TASK-061, AC#4: o mesmo código na lista e no detalhe da central.
+  const { events } = (await (await page.request.get("/api/events")).json()) as { events: { name: string; code: string }[] };
+  const code = `#${events.find((e) => e.name === eventName)!.code}`;
+  expect(code).toMatch(/^#[A-Z][2-9][A-Z][2-9]$/);
+  await expect(page.getByRole("region", { name: "Eventos", exact: true }).getByRole("button", { name: new RegExp(eventName) }).getByText(code)).toBeVisible();
+  await expect(detail.getByText(code)).toBeVisible();
   await snap(page, `eventos-staff-rascunho-${tag()}`);
 
   // AC#2/AC#3: em rascunho só existe abrir e cancelar (Q26).
@@ -77,6 +84,7 @@ test("caller cria evento, abre inscrições, membro entra, role lotada vira espe
   await page.goto("/eventos");
   const card = page.getByRole("listitem").filter({ hasText: eventName }).first();
   await expect(card.getByText("0/2 vagas preenchidas")).toBeVisible();
+  await expect(card.getByText(code)).toBeVisible();
   await snap(page, `eventos-membro-aberto-${tag()}`);
   const tank = card.getByRole("button", { name: /^Tank, 0 de 1/ });
   await expect(tank).toBeEnabled();
