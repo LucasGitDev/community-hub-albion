@@ -11,7 +11,7 @@ import {
 import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
-import { refundEventEntryFees } from "./entry-fee-repo.js";
+import { refundEventEntryFees, type EntryFeeRefund } from "./entry-fee-repo.js";
 import { memberNick } from "./member-nick.js";
 import { eventOwnerHistory, eventRoleSlots, eventSignups, eventTemplateRoles, eventTemplates, eventRoles as eventRolesCatalog, events, users } from "./schema.js";
 
@@ -42,7 +42,8 @@ export interface CreateEventInput {
 
 export type CreateEventResult = { ok: true; event: EventDto } | { ok: false; reason: "unknown_template" | "inactive_template" };
 export type EventTransitionResult =
-  | { ok: true; event: EventDto; from: EventStatus }
+  /** `refunds`: a taxa devolvida em lote por esta transição (cancelar ou iniciar); vazia nas outras. */
+  | { ok: true; event: EventDto; from: EventStatus; refunds: EntryFeeRefund[] }
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "invalid"; from: EventStatus }
   /** Uma precondição de negócio recusou a transição; `message` é a frase PT-BR que o usuário lê. */
@@ -253,11 +254,13 @@ export async function applyEventTransition(db: Database, id: string, to: EventSt
         ...(to === "cancelled" ? { cancelReason: reason } : {}),
       })
       .where(eq(events.id, id));
+    // Estornos desta transição: saem na resposta para quem publica o lote depois do commit, sem reler o ledger.
+    let refunds: EntryFeeRefund[] = [];
     if (to === "cancelled") {
       // Devolve a taxa de entrada a **todos** os inscritos (F6-14) antes de derrubar a lista: depois do
       // update as inscrições viram `cancelled` e não dá mais para saber quem estava dentro. Estorno
       // apontando para a cobrança original, na mesma transação do cancelamento.
-      await refundEventEntryFees(tx, id, ["confirmed", "waitlist"], ENTRY_FEE_REFUND_REASONS.cancelled);
+      refunds = (await refundEventEntryFees(tx, id, ["confirmed", "waitlist"], ENTRY_FEE_REFUND_REASONS.cancelled)).refunds;
       await tx
         .update(eventSignups)
         .set({ status: "cancelled", position: 0, updatedAt: at })
@@ -266,11 +269,11 @@ export async function applyEventTransition(db: Database, id: string, to: EventSt
     // O evento começou: quem ficou na espera não jogou, e cobrar por uma vaga que nunca existiu seria
     // punir quem se inscreveu cedo. Confirmado que desistiu tarde demais **não** recebe nada: era a
     // vaga dele (F6-13). Decisão da TASK-058 além do doc-005.
-    if (to === "running") await refundEventEntryFees(tx, id, ["waitlist"], ENTRY_FEE_REFUND_REASONS.waitlisted);
-    return { ok: true as const, from };
+    if (to === "running") refunds = (await refundEventEntryFees(tx, id, ["waitlist"], ENTRY_FEE_REFUND_REASONS.waitlisted)).refunds;
+    return { ok: true as const, from, refunds };
   });
   if (!result.ok) return result;
-  return { ok: true, event: (await getEvent(db, id))!, from: result.from };
+  return { ok: true, event: (await getEvent(db, id))!, from: result.from, refunds: result.refunds };
 }
 
 /**

@@ -27,28 +27,34 @@ export async function refundEntryFee(tx: EventTx, feeEntryId: string | null, rea
   return result.ok ? result.entry.amount : null;
 }
 
+/** Um estorno gravado em lote: quem recebeu de volta e quanto. Quem publica o lote usa isto, não o memo. */
+export interface EntryFeeRefund {
+  userId: string;
+  amount: bigint;
+}
+
 /**
  * Estorna a taxa de todo mundo nos estados pedidos de um evento — o cancelamento devolve a todos (F6-14),
- * e o start devolve a quem ficou na espera (ver `applyEventTransition`). Devolve o total devolvido e a
- * quantas pessoas, para quem chamou conseguir contar o que aconteceu sem uma segunda leitura.
+ * e o start devolve a quem ficou na espera (ver `applyEventTransition`). Devolve o total devolvido, a
+ * quantas pessoas e cada estorno gravado, para quem chamou publicar o lote sem uma segunda leitura.
  */
 export async function refundEventEntryFees(
   tx: EventTx,
   eventId: string,
   statuses: readonly EventSignupStatus[],
   reason: string,
-): Promise<{ total: bigint; people: number }> {
+): Promise<{ total: bigint; people: number; refunds: EntryFeeRefund[] }> {
   const rows = await tx
-    .select({ feeEntryId: eventSignups.feeEntryId })
+    .select({ userId: eventSignups.userId, feeEntryId: eventSignups.feeEntryId })
     .from(eventSignups)
     .where(and(eq(eventSignups.eventId, eventId), inArray(eventSignups.status, [...statuses]), isNotNull(eventSignups.feeEntryId)));
   let total = NO_ENTRY_FEE;
-  let people = 0;
+  const refunds: EntryFeeRefund[] = [];
   for (const row of rows) {
     const refunded = await refundEntryFee(tx, row.feeEntryId, reason);
     if (refunded === null) continue;
     total += refunded;
-    people += 1;
+    refunds.push({ userId: row.userId, amount: refunded });
   }
-  return { total, people };
+  return { total, people: refunds.length, refunds };
 }
