@@ -211,6 +211,13 @@
       "when": 1790003247947,
       "tag": "0029_chemical_drax",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798406001381,
+      "tag": "0030_dazzling_demogoblin",
+      "breakpoints": true
     }
   ]
 }
