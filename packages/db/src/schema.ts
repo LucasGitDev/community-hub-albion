@@ -381,6 +381,28 @@ export const events = pgTable(
 );
 
 /**
+ * Cópias do embed de um evento em outros canais (TASK-062). Só as **extras**: a original continua em
+ * `events.discord_message_id`. Uma por canal (unique), e é o banco que decide quando dois comandos
+ * chegam juntos. A linha sai quando alguém apaga a mensagem ou o canal no Discord.
+ */
+export const eventPublications = pgTable(
+  "event_publications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    channelId: text("channel_id").notNull(),
+    messageId: text("message_id").notNull(),
+    publishedBy: uuid("published_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("event_publications_event_channel_unique").on(t.eventId, t.channelId)],
+);
+
+/**
  * Cópia das roles e vagas do template no instante da criação (TASK-021 AC#1). É snapshot de propósito:
  * editar o template depois (staff mexe no catálogo a qualquer hora, TASK-020) não pode mudar as vagas de
  * um evento já publicado, senão inscrito perderia lugar sem ninguém tocar no evento. `name` é copiado pelo

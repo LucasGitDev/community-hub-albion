@@ -121,6 +121,15 @@ export {
   type TransferEventOwnerResult,
 } from "./events-repo.js";
 export { refundEntryFee, refundEventEntryFees, type EntryFeeRefund } from "./entry-fee-repo.js";
+export {
+  deleteEventPublication,
+  findEventPublication,
+  insertEventPublication,
+  listEventPublications,
+  replaceEventPublicationMessage,
+  type EventPublication,
+  type InsertEventPublicationInput,
+} from "./event-publications-repo.js";
 export { claimEventSummons, findEventSummon } from "./event-summons-repo.js";
 export {
   addLateEventSignup,
