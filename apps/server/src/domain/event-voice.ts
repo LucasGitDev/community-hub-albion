@@ -88,8 +88,13 @@ export function resolveEventForCommand(candidates: readonly EventChoice[], query
   return { kind: "ambiguous", candidates: matches };
 }
 
+/** Estados em que o evento pode ganhar cópia do embed em outro canal (TASK-062): publicado e ainda vivo. */
+export const REPUBLISHABLE_STATUSES = ["open", "closed", "running"] as const satisfies readonly EventStatus[];
+
+export const isRepublishable = (status: EventStatus): boolean => (REPUBLISHABLE_STATUSES as readonly EventStatus[]).includes(status);
+
 /**
- * Slash command `/evento iniciar|encerrar|cancelar|arquivar` (TASK-024 AC#4, TASK-025, TASK-044). Mesmo serviço do painel,
+ * Slash command `/evento iniciar|encerrar|cancelar|arquivar|republicar` (TASK-024 AC#4, TASK-025, TASK-044). Mesmo serviço do painel,
  * outra porta: o comando nunca aplica regra própria, só resolve de qual evento a pessoa está falando.
  */
 export const EVENT_COMMAND = {
@@ -99,6 +104,8 @@ export const EVENT_COMMAND = {
   finish: { name: "encerrar", description: "Devolve todo mundo para Aguardando Evento e apaga o canal do evento" },
   cancel: { name: "cancelar", description: "Cancela o evento, avisa os inscritos e desfaz o canal de voz se já tiver começado" },
   archive: { name: "arquivar", description: "Fecha o evento de vez: depois disso nem os dados, nem a taxa, nem os splits mudam" },
+  republish: { name: "republicar", description: "Publica o evento em outro canal, com os botões funcionando" },
+  channel: { name: "canal", description: "Canal de texto ou de anúncios que vai receber o evento" },
   option: { name: "evento", description: "Código (#A7K2), nome ou id do evento; deixe em branco se só houver um", maxLength: 120 },
   reason: { name: "motivo", description: "O que os inscritos vão ler no aviso de cancelamento", maxLength: EVENT_CANCEL_REASON_MAX },
 } as const;
@@ -113,6 +120,16 @@ export const EVENT_COMMAND_REPLIES = {
   noneToFinish: "Não achei nenhum evento seu em andamento para encerrar.",
   noneToCancel: "Não achei nenhum evento seu para cancelar. Evento já finalizado ou já cancelado não volta atrás.",
   noneToArchive: "Não achei nenhum evento seu finalizado para arquivar. Só dá para arquivar depois de encerrar o evento.",
+  noneToRepublish:
+    "Não achei nenhum evento seu para republicar. Ele precisa estar com as inscrições abertas ou fechadas, ou em andamento, e você precisa ser o owner (ou staff).",
+  notRepublishable: (status: EventStatus) =>
+    `Só dá para republicar evento com as inscrições abertas ou fechadas, ou em andamento (este está ${eventStatusLabel(status)}).`,
+  republished: (name: string, channelId: string) =>
+    `Evento **${name}** publicado em <#${channelId}>. Os botões funcionam lá, e a lista atualiza junto com a original.`,
+  republishUpdated: (name: string, channelId: string) => `O evento **${name}** já estava em <#${channelId}>: atualizei a mensagem de lá, sem criar outra.`,
+  republishMain: (name: string, channelId: string) => `<#${channelId}> é o canal de eventos: a mensagem do evento **${name}** lá está atualizada, sem criar outra.`,
+  republishMainUnpublished: (name: string, channelId: string) =>
+    `O evento **${name}** não tem mensagem em <#${channelId}>, o canal de eventos, e ela só é criada com as inscrições abertas.`,
   ambiguous: (candidates: readonly EventChoice[]) => `Tem mais de um evento nesse estado. Repita o comando com o código ou o nome exato:\n${list(candidates)}`,
   /** Uma resposta só para código inexistente, estado errado e falta de permissão: não revela evento alheio. */
   unknownCode: (code: string, action: string) =>
