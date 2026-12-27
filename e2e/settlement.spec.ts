@@ -88,6 +88,12 @@ test("caller acerta o evento finalizado: dados, taxa, split e confirmação (AC#
   await expect(painel.getByRole("tab", { name: "Acerto" })).toHaveAttribute("data-state", "active");
   await snap(page, `acerto-fila-${tag()}`);
 
+  // Aba Inscritos do finalizado: o roster tem que aparecer dentro das abas (mesmo bloco do evento em andamento).
+  await painel.getByRole("tab", { name: "Inscritos" }).click();
+  await expect(painel.getByRole("region", { name: "Role Tank" }).getByText(/jogadorAc/)).toBeVisible();
+  await painel.getByRole("tab", { name: "Acerto" }).click();
+  await expect(painel.getByRole("tab", { name: "Acerto" })).toHaveAttribute("data-state", "active");
+
   // AC#4/AC#6: sem rascunho a tela já mostra quem esteve na call — não há tela vazia esperando o total.
   const acerto = painel.getByRole("region", { name: "Loot split" });
   // Em 1280 o tempo é uma coluna; em 400 ele desce para baixo do nome, mas está nos dois.
