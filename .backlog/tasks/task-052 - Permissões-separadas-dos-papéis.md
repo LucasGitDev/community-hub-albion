@@ -4,14 +4,14 @@ title: Permissões separadas dos papéis
 status: To Do
 assignee: []
 created_date: '2026-09-17 02:20'
-updated_date: '2026-09-17 17:08'
+updated_date: '2026-12-27 20:44'
 labels:
   - rbac
   - backend
 milestone: m-7
 dependencies: []
 priority: low
-ordinal: 8000
+ordinal: 5000
 ---
 
 ## Description

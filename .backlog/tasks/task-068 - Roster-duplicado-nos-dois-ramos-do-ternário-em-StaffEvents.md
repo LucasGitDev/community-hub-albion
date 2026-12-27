@@ -4,12 +4,13 @@ title: Roster duplicado nos dois ramos do ternário em StaffEvents
 status: To Do
 assignee: []
 created_date: '2026-09-17 17:40'
+updated_date: '2026-12-27 20:43'
 labels: []
 milestone: m-12
 dependencies: []
-priority: low
+priority: medium
 type: chore
-ordinal: 7080
+ordinal: 2100
 ---
 
 ## Description

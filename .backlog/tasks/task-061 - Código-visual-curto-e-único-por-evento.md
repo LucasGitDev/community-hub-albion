@@ -14,7 +14,7 @@ documentation:
   - .backlog/docs/doc-005 - Decisões-v1.md
 priority: medium
 type: feature
-ordinal: 7200
+ordinal: 3000
 ---
 
 ## Description

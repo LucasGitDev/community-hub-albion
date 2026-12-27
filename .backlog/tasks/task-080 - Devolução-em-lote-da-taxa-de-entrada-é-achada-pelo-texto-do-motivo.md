@@ -4,12 +4,13 @@ title: Devolução em lote da taxa de entrada é achada pelo texto do motivo
 status: To Do
 assignee: []
 created_date: '2026-09-18 03:52'
+updated_date: '2026-12-27 20:43'
 labels: []
 milestone: m-12
 dependencies: []
-priority: low
+priority: medium
 type: chore
-ordinal: 7097
+ordinal: 2000
 ---
 
 ## Description

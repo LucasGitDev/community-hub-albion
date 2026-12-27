@@ -3,15 +3,42 @@ id: doc-008
 title: Roadmap pós-v1
 type: other
 created_date: '2026-09-17 14:25'
-updated_date: '2026-09-17 22:17'
+updated_date: '2026-12-27 20:43'
 ---
-
-Status: **rascunho para debate** (2026-09-17). Sucede o doc "Roadmap", cuja v1 (F0–F5) está
+Status: **em execução**; ordem revista em 2026-12-27. Sucede o doc "Roadmap", cuja v1 (F0–F5) está
 entregue e no ar. Aqui ficam as features já desejadas no doc "Contexto do Produto" que a
 primeira fase deixou de fora, organizadas em fases com ordem defendida.
 
 Critério de corte que vale de novo: **cada fase entrega algo que a guilda usa sozinha**. Fase
 que só existe para habilitar a próxima não entra sozinha no board — entra colada na que a usa.
+
+---
+
+## Ordem de execução (2026-12-27)
+
+Primeiro o que já tem escopo fechado, em ondas; depois as fases, uma por vez. Tasks na mesma onda
+podem rodar em paralelo, cada uma no seu worktree.
+
+| Onda | Task | Por que aqui |
+|---|---|---|
+| 1 | TASK-088 limpeza dos bancos de teste | O acúmulo já encheu o disco e reprovou o gate; piora com worktrees em paralelo |
+| 2 | TASK-080 devolução sem depender do texto do motivo | Servidor; mexe em cancelar/iniciar evento |
+| 2 | TASK-068 roster sem duplicação | Painel; limpa `StaffEvents.tsx` antes das próximas mudanças na tela |
+| 3 | TASK-061 código curto do evento | Pré-requisito da 062 |
+| 3 | TASK-067 motivo do destino desabilitado | Usa o roster já unificado pela 068 |
+| 4 | TASK-062 republicar embed em outro canal | Depende da 061 |
+
+| Ordem | Fase | O que falta para começar |
+|---|---|---|
+| 5 | F7 Permissões (TASK-052) | Grelhar o desenho e escrever os critérios de aceite; dá para fazer durante as ondas 1 a 4 |
+| 6 | Role e build por conteúdo (TASK-064) | Responder as perguntas do doc-010. Vem antes da F8 porque a P7 decide se "tipo de conteúdo" existe como entidade, e o cargo de ping é por tipo de conteúdo |
+| 7 | F8 Cargos de ping | Grelhar |
+| 8 | F9 Streak | Grelhar; conta "conteúdo pingado", então vem depois da F8 |
+| 9 | F10 Ranking mensal | Grelhar |
+| 10 | F11 Giveaway | Grelhar; a indicação já saiu |
+
+**Sem posição na fila:** canal de voz temporário (encaixa em qualquer intervalo) e punições com multa
+e recurso (previstas no doc-001; só depois da F7, porque multar é permissão nova).
 
 ---
 
@@ -90,6 +117,8 @@ Depende de F6 (prêmio em moeda) e se apoia nas voice sessions da F3, que já me
 ---
 
 ## F11 — Giveaway e indicação
+
+**Indicação entregue** (TASK-074 e TASK-075). Falta o giveaway.
 
 Duas features pequenas que fecham o ciclo da moeda, e que juntas dão uma leva só.
 

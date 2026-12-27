@@ -4,12 +4,13 @@ title: Gate deixa banco de teste acumulando até encher o disco
 status: To Do
 assignee: []
 created_date: '2026-09-21 15:04'
+updated_date: '2026-12-27 20:43'
 labels: []
 milestone: m-12
 dependencies: []
-priority: medium
+priority: high
 type: chore
-ordinal: 7085
+ordinal: 1000
 ---
 
 ## Description

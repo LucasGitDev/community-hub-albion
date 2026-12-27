@@ -4,12 +4,14 @@ title: Motivo de destino desabilitado só existe no title
 status: To Do
 assignee: []
 created_date: '2026-09-17 17:40'
+updated_date: '2026-12-27 20:43'
 labels: []
 milestone: m-12
-dependencies: []
-priority: low
+dependencies:
+  - TASK-068
+priority: medium
 type: enhancement
-ordinal: 7070
+ordinal: 3100
 ---
 
 ## Description

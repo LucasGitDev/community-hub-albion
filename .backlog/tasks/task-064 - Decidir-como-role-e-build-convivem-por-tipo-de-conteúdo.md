@@ -4,7 +4,7 @@ title: Decidir como role e build convivem por tipo de conteúdo
 status: To Do
 assignee: []
 created_date: '2026-09-17 17:06'
-updated_date: '2026-09-17 17:53'
+updated_date: '2026-12-27 20:44'
 labels:
   - congelada
   - eventos
@@ -14,7 +14,7 @@ documentation:
   - .backlog/docs/doc-005 - Decisões-v1.md
 priority: low
 type: spike
-ordinal: 7100
+ordinal: 6000
 ---
 
 ## Description
@@ -80,4 +80,6 @@ Descartadas: catálogo por conteúdo (`content_type_id`) destrói o agrupamento 
 Sete perguntas abertas para o usuário no §5 do doc-010 (P1 a P7), incluindo se a faixa de Buffunfa da F6-8 é por role ou por build, o que decidiria se a TASK-057 passa a depender desta decisão.
 
 Mais um sintoma registrado na TASK-065: `event-templates-repo.ts:99-110` entrega no `EventTemplateRoleDto` a descrição **do catálogo global**, apresentada na tela como se fosse do template. A correção da 065 tornou isso mais honesto (o texto realmente é global agora), mas a leitura continua ambígua enquanto a descrição por par não existir. É mais um argumento para a Opção B do doc-010.
+
+2026-12-27: posicionada antes da F8 no doc-008, porque a P7 (tipo de conteúdo como entidade) define a base dos cargos de ping. Continua congelada até as perguntas do doc-010 serem respondidas.
 <!-- SECTION:NOTES:END -->
