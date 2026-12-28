@@ -7,6 +7,7 @@ import { BOT_BANNED_REPLY } from "../auth/bot-actor.js";
 import { EVENT_LATE_REPLIES } from "../domain/event-late-signup.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 import { EventCallInteractions } from "./event-call.interactions.js";
+import { DEFAULT_EVENT_CALL_TIMING, EventCallLockService } from "./event-call-lock.service.js";
 import { EventCommand } from "./event.command.js";
 import { EventLateSignupInteractions } from "./event-late-signup.interactions.js";
 import { EventSignupInteractions } from "./event-signup.interactions.js";
@@ -273,6 +274,8 @@ describe.skipIf(!baseUrl)("banido não age pelo bot (TASK-112)", () => {
   });
 
   // ---- botões da call (finalizar, chamar, fechar, abrir) ----
+  /** Serviço de fechar e abrir com o mesmo Discord falso: a asserção continua sobre `setChannelConnectLock`. */
+  const callLockOf = (fx: ReturnType<typeof fakeEffects>) => new EventCallLockService(fx.events as never, {} as never, handle, fx.gateway as never, fx.timeline, DEFAULT_EVENT_CALL_TIMING);
 
   it.each([
     ["finalizar", "onFinish"],
@@ -283,7 +286,7 @@ describe.skipIf(!baseUrl)("banido não age pelo bot (TASK-112)", () => {
     const actor = await userWith("member", "caller");
     const fx = fakeEffects(actor.id);
     await ban(actor.id);
-    const calls = new EventCallInteractions(fx.events as never, handle, fx.gateway as never, fx.timeline, fx.summons as never);
+    const calls = new EventCallInteractions(fx.events as never, handle, callLockOf(fx), fx.timeline, fx.summons as never);
     const { interaction, replies } = fakeInteraction(actor.discordId);
     await calls[method]([interaction as never], EVENT_ID);
     expect(fx.events.transition).not.toHaveBeenCalled();
@@ -297,7 +300,7 @@ describe.skipIf(!baseUrl)("banido não age pelo bot (TASK-112)", () => {
     const actor = await userWith("member", "staff");
     const fx = fakeEffects(actor.id);
     await ban(actor.id);
-    const calls = new EventCallInteractions(fx.events as never, handle, fx.gateway as never, fx.timeline, fx.summons as never);
+    const calls = new EventCallInteractions(fx.events as never, handle, callLockOf(fx), fx.timeline, fx.summons as never);
     const { interaction, replies } = fakeInteraction(actor.discordId);
     await calls.onLock([interaction as never], EVENT_ID);
     expect(fx.gateway.setChannelConnectLock).not.toHaveBeenCalled();
@@ -310,7 +313,7 @@ describe.skipIf(!baseUrl)("banido não age pelo bot (TASK-112)", () => {
     const fx = fakeEffects(actor.id);
     await ban(actor.id);
     await unbanUser(handle.db, actor.id);
-    const calls = new EventCallInteractions(fx.events as never, handle, fx.gateway as never, fx.timeline, fx.summons as never);
+    const calls = new EventCallInteractions(fx.events as never, handle, callLockOf(fx), fx.timeline, fx.summons as never);
     const { interaction } = fakeInteraction(actor.discordId);
     await calls.onLock([interaction as never], EVENT_ID);
     expect(fx.gateway.setChannelConnectLock).toHaveBeenCalledTimes(1);

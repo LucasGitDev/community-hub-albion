@@ -20,6 +20,7 @@ import { EventSignupsService } from "../events/event-signups.service.js";
 import { EventsService } from "../events/events.service.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 import { EventCallInteractions, type CallMenuInteraction } from "./event-call.interactions.js";
+import { DEFAULT_EVENT_CALL_TIMING, EVENT_CALL_TIMING, EventCallLockService } from "./event-call-lock.service.js";
 import { EventSummonService, SUMMON_CLOCK } from "./event-summon.service.js";
 import { EVENT_SUMMONER } from "../events/event-summoner.token.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
@@ -164,6 +165,8 @@ describe.skipIf(!baseUrl)("menu de gestão da call (TASK-085, Postgres real + Di
         EventVoiceService,
         EventSummonService,
         { provide: EVENT_SUMMONER, useExisting: EventSummonService },
+        EventCallLockService,
+        { provide: EVENT_CALL_TIMING, useValue: DEFAULT_EVENT_CALL_TIMING },
         EventCallInteractions,
         { provide: DB_HANDLE, useValue: handle },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },

@@ -53,15 +53,18 @@ export function eventCallMenuView(event: { id: string; name: string }): EmbedVie
 export interface CallSignup {
   discordId: string | null;
   status: "confirmed" | "waitlist";
+  /** Conta banida: a inscrição pode continuar na lista, mas a pessoa não ganha liberação (TASK-111, item 8). */
+  banned?: boolean;
 }
 
 /**
- * Quem continua podendo entrar com a call fechada (PE10): **todo inscrito ativo**, confirmado ou na
- * espera. A espera entra porque a call fechada não é a lista do evento — é a porta: quem está na
- * espera pode virar confirmado no meio e não pode ficar trancado do lado de fora.
+ * Quem pode entrar com a call fechada (PE10, TASK-111): **todo inscrito ativo**, confirmado ou na espera,
+ * menos quem está banido. A espera entra porque a call fechada não é a lista do evento — é a porta: quem
+ * está na espera pode virar confirmado no meio e não pode ficar trancado do lado de fora. Esta função é a
+ * única regra de quem entra; quem muda a lista só reaplica o resultado dela.
  */
 export function callAllowedDiscordIds(signups: readonly CallSignup[]): string[] {
-  return [...new Set(signups.map((s) => s.discordId).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  return [...new Set(signups.filter((s) => !s.banned).map((s) => s.discordId).filter((id): id is string => typeof id === "string" && id.length > 0))];
 }
 
 /** Respostas efêmeras do menu (PT-BR). */
