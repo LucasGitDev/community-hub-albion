@@ -120,9 +120,13 @@ describe.skipIf(!baseUrl)("banimento com remoção de cargos pela API (TASK-113)
       ]),
     );
     expect(discord.removed.sort()).toEqual(["r-diretoria", "r-membro"]);
-    // A timeline sai depois da passada, não na resposta; o registro traz os dois lados.
-    await vi.waitFor(() => expect(timeline.ofAction("account.banned")).toHaveLength(1));
-    expect(timeline.only("account.banned").details).toEqual(expect.arrayContaining([{ name: "Cargos removidos", value: "Diretoria, Membro" }]));
+    // Duas linhas (ajuste 1): a do banimento sai no commit; a dos cargos sai quando a passada termina.
+    expect(timeline.only("account.banned").details).toEqual([
+      { name: "Motivo", value: "roubou o loot do split" },
+      { name: "Sessões revogadas", value: expect.any(String) },
+    ]);
+    await vi.waitFor(() => expect(timeline.ofAction("account.ban_roles_removed")).toHaveLength(1));
+    expect(timeline.only("account.ban_roles_removed").details).toEqual(expect.arrayContaining([{ name: "Cargos removidos", value: "Diretoria, Membro" }]));
   });
 
   it("cargo que falhou fica como não removido; a nova tentativa, com o Discord arrumado, tira e o desbanir devolve a lista", async () => {
