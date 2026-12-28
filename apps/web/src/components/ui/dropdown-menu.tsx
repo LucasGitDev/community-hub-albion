@@ -60,7 +60,7 @@ function DropdownMenuItem({
       data-variant={variant}
       className={cn(
         "relative flex cursor-default items-center gap-2 rounded-md px-2 py-2 text-sm outline-none select-none",
-        "transition-colors duration-100 focus:bg-accent focus:text-accent-foreground",
+        "transition-colors duration-100 focus:bg-accent focus:text-accent-foreground focus:ring-1 focus:ring-inset focus:ring-ring",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
         variant === "destructive" && "text-destructive focus:bg-destructive/10 focus:text-destructive [&_svg]:text-destructive",
