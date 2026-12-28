@@ -32,11 +32,27 @@ const silverBalance = async (page: Page): Promise<bigint> => {
   return BigInt(((await res.json()) as { balance: { balance: string } }).balance.balance);
 };
 
-/** Tira foto no tamanho pedido (1440 ou 390) e guarda no diretório de screenshots, se houver. */
-async function shot(page: Page, name: string, width: number) {
+/** Espera as animações da página (abertura do diálogo incluída) acabarem, para a foto não sair translúcida. */
+// Animações infinitas (spinner, skeleton) nunca acabam, e as canceladas rejeitam `finished`: só espera as finitas.
+const settle = (page: Page) =>
+  page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+
+/**
+ * Tira foto no tamanho pedido (1440 ou 390) e guarda no diretório de screenshots, se houver. Por padrão só a área
+ * visível; `fullPage` fica para a leva estornada, que não tem overlay.
+ */
+async function shot(page: Page, name: string, width: number, { fullPage = false } = {}) {
   const before = page.viewportSize()!;
   await page.setViewportSize({ width, height: 900 });
-  if (shotsDir) await page.screenshot({ path: join(shotsDir, `${name}-${width}.png`), fullPage: true });
+  await settle(page);
+  if (shotsDir) await page.screenshot({ path: join(shotsDir, `${name}-${width}.png`), fullPage });
   await page.setViewportSize(before);
 }
 
@@ -136,19 +152,47 @@ test("staff estorna a leva: paga no jogo, carteira e quem já sacou; aviso de qu
   await as.bia();
   const saldoBia = await silverBalance(page);
   expect(saldoBia).toBeGreaterThan(0n);
+  // A Bia pede a prata toda da leva e o pedido fica na fila (pending): reserva, mas nada saiu da carteira ainda.
+  await post(page, "/api/me/withdrawals", { amount: saldoBia.toString() });
 
   // A staff abre o acerto e estorna pelo painel. A prévia mostra cada um, e a Cida aparece como devedora.
   await as.staff();
   const split = await openAcerto(page, eventName);
   await expect(split.getByRole("region", { name: "Quem recebeu na leva 1" })).toBeVisible();
-  await split.getByRole("button", { name: "Estornar leva" }).click();
+  // A prévia falha na primeira vez: aparece o erro com "Tentar de novo", e nada é estornado nem liberado.
+  let previewHits = 0;
+  await page.route("**/reversal-preview", async (route) => {
+    previewHits += 1;
+    if (previewHits === 1) {
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Prévia indisponível de propósito" }) });
+      return;
+    }
+    await route.continue();
+  });
+  await split.getByRole("button", { name: "Estornar leva inteira" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Estornar a leva 1?" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Estornar a leva 1 inteira?" })).toBeVisible();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+  // Sem prévia não há o que confirmar: o botão de estornar segue desligado.
+  await expect(dialog.getByRole("button", { name: "Estornar leva" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Tentar de novo" }).click();
   await expect(dialog.getByText("Calculando quem perde o quê…")).toBeHidden();
+  expect(previewHits).toBe(2);
   await expect(dialog.getByText("3 pessoas")).toBeVisible();
-  await expect(dialog.getByRole("note")).toContainText("fica devendo");
-  await expect(dialog.getByRole("note")).toContainText(cida);
-  await expect(dialog.getByRole("note")).toContainText("já sacou esta prata");
+  // Resumo: o líquido que sai das carteiras (3.000.000 menos 1.000.200 que volta do pago no jogo) é o número principal.
+  await expect(dialog.locator("p", { hasText: "perdem" })).toContainText("1.999.800");
+  await expect(dialog.getByText("Leva de 3.000.000; 1.000.200 tinham sido pagos no jogo e também são desfeitos.")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+  // Quem fica devendo (Cida já sacou tudo) e quem tem saque na fila (Bia) aparecem em avisos separados.
+  await expect(dialog.getByRole("note").filter({ hasText: "fica devendo" })).toContainText(cida);
+  await expect(dialog.getByRole("note").filter({ hasText: "fica devendo" })).toContainText("o saldo não cobre esta leva");
+  await expect(dialog.getByRole("note").filter({ hasText: "fica devendo" })).not.toContainText("já sacou");
+  await expect(dialog.getByRole("note").filter({ hasText: "na fila" })).toContainText("Recuse o pedido, senão a prata sai sem saldo.");
+  await expect(dialog.getByRole("note").filter({ hasText: "na fila" })).toContainText(bia);
+  await expect(dialog.getByRole("note").filter({ hasText: "na fila" })).not.toContainText(cida);
+  await expect(dialog.getByRole("note").filter({ hasText: "fica devendo" })).not.toContainText(bia);
   await expect(dialog.getByText("A leva deixa de valer. A prata sai da carteira de todos, nada é apagado, e dá para montar outra leva.")).toBeVisible();
   // Em 390px o diálogo cabe, com o nick longo quebrado e sem rolar para o lado.
   await expectFits(page, dialog);
@@ -167,16 +211,19 @@ test("staff estorna a leva: paga no jogo, carteira e quem já sacou; aviso de qu
   await expect(split.getByText("Estornada", { exact: true })).toBeVisible();
   await expect(split.getByText(/Estornada em/)).toContainText("loot contado errado");
   await expect(split.getByText(/Estornada em/)).toContainText("por " + staff);
-  await expect(split.getByRole("button", { name: "Estornar leva" })).toHaveCount(0);
+  await expect(split.getByRole("button", { name: "Estornar leva inteira" })).toHaveCount(0);
   await expect(split.getByText("Leva estornada: os valores abaixo não valem mais.")).toBeVisible();
-  await shot(page, `estorno-estornada-${tag()}`, 1440);
-  await shot(page, `estorno-estornada-${tag()}`, 390);
+  await shot(page, `estorno-estornada-${tag()}`, 1440, { fullPage: true });
+  await shot(page, `estorno-estornada-${tag()}`, 390, { fullPage: true });
 
   // Os saldos batem com a prévia: Ana e Bia a zero, Cida fica devendo o que sacou.
   await as.ana();
   expect(await silverBalance(page)).toBe(0n);
   await as.bia();
   expect(await silverBalance(page)).toBe(0n);
+  // O pedido da Bia continua na fila: o estorno não cancela nem aprova nada (a staff decide).
+  const filaBia = (await (await page.request.get("/api/me/withdrawals")).json()) as { withdrawals: { status: string }[] };
+  expect(filaBia.withdrawals.map((w) => w.status)).toEqual(["pending"]);
   await as.cida();
   expect(await silverBalance(page)).toBe(-saldoCida);
   // A linha de extrato da leva fica, e o estorno aparece como lançamento novo.
@@ -191,4 +238,45 @@ test("staff estorna a leva: paga no jogo, carteira e quem já sacou; aviso de qu
   const acerto = await openAcerto(page, eventName);
   await expect(acerto.getByRole("region", { name: "Quem recebeu na leva 2" })).toBeVisible();
   await expect(acerto.getByText("Estornada", { exact: true })).toHaveCount(1);
+
+  // Com 20 devedoras a prévia não empurra o motivo nem o botão para fora: o título abre à vista, e o botão chega com rolagem.
+  await page.unroute("**/reversal-preview");
+  await page.route("**/reversal-preview", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { people: Record<string, string>[] };
+    const base = body.people[0]!;
+    body.people = Array.from({ length: 20 }, (_, i) => ({
+      ...base,
+      userId: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      nick: `Devedora${i + 1} ${run}`,
+      creditSilver: "100",
+      paidInGameSilver: "0",
+      balanceSilver: "0",
+      balanceAfterSilver: "-100",
+      pendingWithdrawalSilver: "0",
+    }));
+    await route.fulfill({ response: res, json: body });
+  });
+  const vazio = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await acerto.getByRole("button", { name: "Estornar leva inteira" }).click();
+  const grande = page.getByRole("dialog");
+  const titulo = grande.getByRole("heading", { name: "Estornar a leva 2 inteira?" });
+  await expect(titulo).toBeVisible();
+  await expect(titulo).toBeInViewport();
+  const devem = grande.getByRole("note").filter({ hasText: "fica devendo" });
+  await expect(devem).toBeVisible();
+  // O aviso tem altura máxima e rola por dentro: a caixa fica baixa e o conteúdo passa da caixa.
+  const caixa = (await devem.boundingBox())!;
+  expect(caixa.height).toBeLessThanOrEqual(170);
+  expect(await devem.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expectFits(page, grande);
+  await grande.getByLabel("Motivo (obrigatório)").fill("teste de layout com muitas devedoras");
+  const confirmar = grande.getByRole("button", { name: "Estornar leva" });
+  await confirmar.scrollIntoViewIfNeeded();
+  await expect(confirmar).toBeInViewport();
+  await expect(confirmar).toBeEnabled();
+  await grande.getByRole("button", { name: "Voltar" }).click();
+  await expect(grande).toBeHidden();
+  await page.setViewportSize(vazio);
 });
