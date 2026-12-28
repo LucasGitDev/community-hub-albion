@@ -132,6 +132,7 @@ const memberName = (member: AdminMember) => member.gameNick || member.displayNam
 
 /** Ação primeiro no DOM: acima de "Voltar" ou "Fechar" no celular, e à direita no desktop, como no resto do painel. */
 const FOOTER = "flex-col sm:flex-row-reverse sm:justify-start";
+/** A lista é `relative` para prender o texto só de leitor de tela: solto, ele estica a altura do diálogo. */
 /** Sombra fixa embaixo da lista que rola: sinal de que há mais itens, com o token de borda do tema. */
 const LIST_MORE = "shadow-[inset_0_-12px_12px_-12px_var(--border)]";
 
@@ -544,7 +545,7 @@ function RoleReport({ roles }: { roles: BanRoleView[] }) {
   return (
     <div className="space-y-2">
       <p className="num text-xs text-muted-foreground">{banRoleSummary(roles)}</p>
-      <ul ref={ref} aria-label="Cargos do banido" tabIndex={overflows ? 0 : undefined} className={`max-h-56 divide-y overflow-y-auto rounded-md border text-sm ${overflows ? LIST_MORE : ""}`}>
+      <ul ref={ref} aria-label="Cargos do banido" tabIndex={overflows ? 0 : undefined} className={`relative max-h-56 divide-y overflow-y-auto rounded-md border text-sm ${overflows ? LIST_MORE : ""}`}>
         {ordered.map((role) => {
           const pending = role.status === "not_removed" && role.reason === BAN_ROLE_PENDING_REASON;
           const kept = role.status === "not_removed" && !pending;
@@ -586,7 +587,7 @@ function RoleList({ title, roles }: { title: string; roles: BanRoleView[] }) {
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">{title}</p>
-      <ul ref={ref} aria-label={title} tabIndex={overflows ? 0 : undefined} className={`max-h-56 divide-y overflow-y-auto rounded-md border text-sm ${overflows ? LIST_MORE : ""}`}>
+      <ul ref={ref} aria-label={title} tabIndex={overflows ? 0 : undefined} className={`relative max-h-56 divide-y overflow-y-auto rounded-md border text-sm ${overflows ? LIST_MORE : ""}`}>
         {roles.map((role) => (
           <li key={role.roleId} className="flex min-w-0 items-start gap-2 px-3 py-2">
             <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
