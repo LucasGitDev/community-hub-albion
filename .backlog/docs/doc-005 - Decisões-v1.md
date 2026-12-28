@@ -3,7 +3,7 @@ id: doc-005
 title: Decisões v1
 type: specification
 created_date: '2026-09-15 03:22'
-updated_date: '2026-12-28 13:33'
+updated_date: '2026-12-28 16:31'
 ---
 Resultado do grill (R1–R3, 2026-09-15). Referência pra specs e tasks.
 
@@ -360,3 +360,18 @@ O usuário decidiu seguir o modelo da albion-tesouraria e aprovou o desenho PF1 
 | PF9 | Só admin bane admin ou quem tem alguma capacidade fora do conjunto Caller. Mantém a trava atual, que protege a staff. |
 | PF10 | Marcar split como pago no jogo (SP5) vira capacidade própria. Entra nos dois conjuntos, então nada muda para quem já faz. |
 | PF11 | Toda concessão e remoção publica na timeline quem mudou, de quem, e o que entrou e saiu. |
+
+## Banimento e blacklist (2026-12-28)
+
+Pedido do usuário: banir remove todos os cargos do Discord e coloca na blacklist; blacklist parecida com a da tesouraria, com mural num canal do Discord. BL1, BL2 e o mural da BL6 são do usuário; o resto é desenho proposto a partir da tesouraria, aberto a correção até a entrega.
+
+| # | Decisão |
+|---|---|
+| BL1 | **Banir remove todos os cargos do Discord**, não só o Membro (substitui essa parte da G9). O Discord não deixa o bot tirar cargo igual ou acima do dele, cargo de integração, nem mexer no dono do servidor: o que não saiu é mostrado a quem baniu. Continua sem expulsar. O resto da G9 vale: saldo congelado, nick ocupado, motivo e autor. |
+| BL2 | **Banir coloca a pessoa na blacklist**, com o motivo e os identificadores conhecidos. Quem já estava banido entra também. |
+| BL3 | Desbanir tira da blacklist a entrada criada pelo banimento. Os cargos **não** voltam sozinhos: a tela lista os que foram removidos, para alguém devolver conscientemente. |
+| BL4 | Uma entrada é uma pessoa com vários identificadores: nick do jogo, outro nick, id do Discord, @ do Discord e id do jogador no Albion. Serve também para quem nunca teve conta. Um id que diverge impede a coincidência por nome. |
+| BL5 | Blacklist sozinha **avisa e não bloqueia**, como na tesouraria. Quem bloqueia é o banimento. O aviso sai no canal da staff quando alguém da lista entra no servidor, registra nick ou se inscreve em evento, no máximo um por dia para a mesma pessoa e o mesmo tipo. |
+| BL6 | **Mural**: um canal do Discord mostra a lista atual, uma mensagem por pessoa, editada quando a entrada muda e apagada quando sai. O usuário cria o canal e define quem vê; sem canal configurado, o mural fica desligado e o resto funciona. |
+| BL7 | O motivo tem duas partes: o **texto do mural**, visível a quem vê o canal, e a **nota interna**, só no painel. O motivo do banimento entra como nota interna; quem bane escolhe o que vai ao mural. |
+| BL8 | Adicionar, editar e tirar é de staff e admin, pelo painel e por comando no Discord, com registro na timeline. Tirar não apaga o histórico. |
