@@ -1,6 +1,6 @@
-import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import type { Database } from "./client.js";
-import { lockActorUser, applyBanToBlacklist, removeBanEntries, type BanBlacklistOutcome, type EntryRow } from "./blacklist-repo.js";
+import { applyBanToBlacklist, removeBanEntries, type BanBlacklistOutcome, type BlacklistTx, type EntryRow } from "./blacklist-repo.js";
 import { sessions, userRoles, users } from "./schema.js";
 
 /**
@@ -40,50 +40,25 @@ export async function banUser(db: Database, input: BanUserInput): Promise<BanUse
   // Auto-banimento é sempre engano ou pegadinha: quem quer sair não precisa se banir.
   if (userId === actorId) return { ok: false, reason: "self" };
   return db.transaction(async (tx) => {
-    // Ordem de travas (ver blacklist-repo.ts): o ator antes do alvo, e os dois antes de qualquer chave da blacklist.
-    await lockActorUser(tx, actorId);
-    const [target] = await tx
-      .select({
-        id: users.id,
-        discordId: users.discordId,
-        discordUsername: users.discordUsername,
-        gameNick: users.gameNick,
-        albionPlayerId: users.albionPlayerId,
-        bannedAt: users.bannedAt,
-      })
-      .from(users)
-      .where(eq(users.id, userId))
-      .for("update");
+    // Ordem de travas (ver blacklist-repo.ts): ator, alvo e todos os admins numa consulta só, em ordem de id.
+    const { rows, adminIds } = await lockUsersForModeration(tx, [actorId, userId]);
+    const target = rows.get(userId);
     if (!target) return { ok: false, reason: "not_found" };
     if (target.bannedAt) return { ok: false, reason: "already_banned" };
 
     /**
-     * Admins ativos (não banidos) que existiriam depois deste banimento.
-     *
-     * O `for("update")` **sem** `of:` é deliberado: o predicado que precisa ser protegido é
-     * `users.banned_at`, então é a linha de `users` que tem de ser travada. Travar só `user_roles`
-     * não bastaria — um banimento concorrente nunca altera aquela linha, a trava sairia sem recheck
-     * e as duas transações veriam duas admins ativas onde já só há uma. Dois banimentos simultâneos
-     * de admins diferentes podem virar deadlock; o Postgres aborta um, que é a falha segura.
+     * Admins ativos (não banidos), lidos depois de travados. Como todo admin está travado, dois banimentos
+     * simultâneos se enxergam e o último admin nunca some por corrida.
      */
-    const admins = await tx
-      .select({ userId: userRoles.userId })
-      .from(userRoles)
-      .innerJoin(users, eq(users.id, userRoles.userId))
-      .where(and(eq(userRoles.role, "admin"), isNull(users.bannedAt)))
-      .for("update");
-    if (admins.some((a) => a.userId === userId) && admins.length <= 1) return { ok: false, reason: "last_admin" };
+    const activeAdmins = [...adminIds].filter((id) => rows.get(id)?.bannedAt === null);
+    if (activeAdmins.includes(userId) && activeAdmins.length <= 1) return { ok: false, reason: "last_admin" };
 
     /**
      * Hierarquia: staff bane membro e caller, mas não bane staff nem admin — só admin faz isso.
      * Sem esta trava, uma conta de staff comprometida derrubaria toda a linha de comando da
      * comunidade (cada banimento já corta o acesso e bloqueia o login de quem poderia reagir).
      */
-    const [actorIsAdmin] = await tx
-      .select({ userId: userRoles.userId })
-      .from(userRoles)
-      .where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "admin")));
-    if (!actorIsAdmin) {
+    if (!adminIds.has(actorId)) {
       const targetRoles = await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId));
       if (targetRoles.some((r) => r.role === "staff" || r.role === "admin")) return { ok: false, reason: "protected_target" };
     }
@@ -116,8 +91,8 @@ export type UnbanUserResult =
  */
 export async function unbanUser(db: Database, userId: string, actorId: string | null = null): Promise<UnbanUserResult> {
   return db.transaction(async (tx) => {
-    await lockActorUser(tx, actorId);
-    const [target] = await tx.select({ id: users.id, discordId: users.discordId, bannedAt: users.bannedAt }).from(users).where(eq(users.id, userId)).for("update");
+    const { rows } = await lockUsersForModeration(tx, actorId ? [actorId, userId] : [userId]);
+    const target = rows.get(userId);
     if (!target) return { ok: false, reason: "not_found" };
     if (!target.bannedAt) return { ok: false, reason: "not_banned" };
     await tx.update(users).set({ bannedAt: null, bannedBy: null, banReason: null, updatedAt: new Date() }).where(and(eq(users.id, userId), isNotNull(users.bannedAt)));
@@ -165,4 +140,42 @@ export async function countOtherActiveAdmins(db: Database, userId: string): Prom
     .innerJoin(users, eq(users.id, userRoles.userId))
     .where(and(eq(userRoles.role, "admin"), isNull(users.bannedAt), ne(userRoles.userId, userId)));
   return rows.length;
+}
+
+/** Linha de `users` travada por `lockUsersForModeration`. */
+export interface LockedUser {
+  id: string;
+  discordId: string;
+  discordUsername: string;
+  gameNick: string | null;
+  albionPlayerId: string | null;
+  bannedAt: Date | null;
+}
+
+/**
+ * Trava, numa consulta só e em ordem de id, as linhas de `users` pedidas **e todos os admins** (TASK-114.01,
+ * correção de deadlock). Os admins entram sempre: um banimento lê a lista de admins, então ela tem de estar
+ * travada inteira, senão dois banimentos de admins se cruzam. Depois de travar, os papéis são lidos de novo: se
+ * apareceu admin que não estava travado, a trava recomeça com ele incluído. Toda transação que trava usuários
+ * usa esta função, então a ordem é sempre a mesma e não há ciclo (A segura A e quer B, B segura B e quer A).
+ */
+export async function lockUsersForModeration(tx: BlacklistTx, ids: readonly string[]): Promise<{ rows: Map<string, LockedUser>; adminIds: Set<string> }> {
+  const columns = {
+    id: users.id,
+    discordId: users.discordId,
+    discordUsername: users.discordUsername,
+    gameNick: users.gameNick,
+    albionPlayerId: users.albionPlayerId,
+    bannedAt: users.bannedAt,
+  };
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const adminsBefore = await tx.select({ userId: userRoles.userId }).from(userRoles).where(eq(userRoles.role, "admin"));
+    const wanted = [...new Set([...ids, ...adminsBefore.map((a) => a.userId)])];
+    const locked = await tx.select(columns).from(users).where(inArray(users.id, wanted)).orderBy(asc(users.id)).for("update");
+    const adminsNow = await tx.select({ userId: userRoles.userId }).from(userRoles).where(eq(userRoles.role, "admin"));
+    if (adminsNow.every((a) => wanted.includes(a.userId))) {
+      return { rows: new Map(locked.map((r) => [r.id, r])), adminIds: new Set(adminsNow.map((a) => a.userId)) };
+    }
+  }
+  throw new Error("admins mudaram sem parar durante a trava de usuários");
 }

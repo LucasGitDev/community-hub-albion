@@ -6,7 +6,7 @@ import {
   type BlacklistMatchBy,
   type BlacklistOrigin,
 } from "@albion-hub/shared";
-import { and, asc, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import type { Database } from "./client.js";
@@ -264,8 +264,11 @@ export async function removeEntry(db: Database, input: { entryId: string; actorI
         const targetRoles = await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, locked.linkedUserId));
         if (targetRoles.some((r) => r.role === "staff" || r.role === "admin")) return { ok: false, reason: "protected_target" };
       }
+    }
+    // Entrada vinculada a alguém banido agora, de qualquer origem, não sai: a pessoa sairia da lista ainda banida.
+    if (locked.linkedUserId) {
       const [linked] = await tx.select({ bannedAt: users.bannedAt }).from(users).where(eq(users.id, locked.linkedUserId));
-      if (linked?.bannedAt && locked.banEpisodeAt && linked.bannedAt.getTime() === locked.banEpisodeAt.getTime()) return { ok: false, reason: "still_banned" };
+      if (linked?.bannedAt) return { ok: false, reason: "still_banned" };
     }
     const [row] = await tx
       .update(blacklistEntries)
@@ -280,13 +283,13 @@ export interface ListBlacklistQuery {
   /** Texto de busca: nome (sem caixa nem acento) ou qualquer identificador. */
   q?: string;
   status: "active" | "removed" | "all";
-  /** Cursor da página anterior (`createdAt|id`). */
-  cursor?: { createdAt: Date; id: string };
+  /** Id da última linha da página anterior. A comparação é feita no banco, pela tupla (created_at, id) dessa linha. */
+  cursor?: string;
   limit: number;
 }
 
 /** Lista paginada, mais recentes primeiro. Busca por nome ou por qualquer identificador (ativo ou tirado). */
-export async function listBlacklistEntries(db: Database, query: ListBlacklistQuery): Promise<{ entries: EntryRow[]; nextCursor: { createdAt: Date; id: string } | null }> {
+export async function listBlacklistEntries(db: Database, query: ListBlacklistQuery): Promise<{ entries: EntryRow[]; nextCursor: string | null }> {
   const conditions: (SQL | undefined)[] = [];
   if (query.status === "active") conditions.push(eq(blacklistEntries.active, true));
   if (query.status === "removed") conditions.push(eq(blacklistEntries.active, false));
@@ -301,8 +304,8 @@ export async function listBlacklistEntries(db: Database, query: ListBlacklistQue
     );
   }
   if (query.cursor) {
-    const { createdAt, id } = query.cursor;
-    conditions.push(or(lt(blacklistEntries.createdAt, createdAt), and(eq(blacklistEntries.createdAt, createdAt), lt(blacklistEntries.id, id))));
+    // Precisão de microssegundo do banco: o cursor é só o id, e a comparação com a linha dele é feita aqui.
+    conditions.push(sql`(${blacklistEntries.createdAt}, ${blacklistEntries.id}) < (select c.created_at, c.id from blacklist_entries c where c.id = ${query.cursor})`);
   }
   const rows = await db
     .select()
@@ -314,7 +317,7 @@ export async function listBlacklistEntries(db: Database, query: ListBlacklistQue
   const last = page.at(-1);
   return {
     entries: await loadEntriesWith(db, page),
-    nextCursor: rows.length > query.limit && last ? { createdAt: last.createdAt, id: last.id } : null,
+    nextCursor: rows.length > query.limit && last ? last.id : null,
   };
 }
 
@@ -407,6 +410,14 @@ export interface BanBlacklistOutcome {
   leftOut: string[];
 }
 
+/** Nome de exibição do banimento: o primeiro valor não vazio depois de trim (nick, @ do Discord, id). Nunca vazio. */
+export function banDisplayName(identity: BanIdentity): string {
+  const handle = identity.discordUsername.trim().replace(/^@+/, "").trim();
+  const candidates = [identity.gameNick?.trim() ?? "", handle ? `@${handle}` : "", identity.discordId.trim()];
+  const first = candidates.find((c) => c !== "") ?? identity.discordId;
+  return first.slice(0, 100);
+}
+
 function banIdentifiers(identity: BanIdentity): IdentifierKey[] {
   const raw: { kind: BlacklistIdentifierKind; value: string | null }[] = [
     { kind: "player_id", value: identity.albionPlayerId },
@@ -480,13 +491,17 @@ export async function applyBanToBlacklist(tx: BlacklistTx, input: ApplyBanInput)
     if (toAdd.length > 0) {
       await tx.insert(blacklistIdentifiers).values(toAdd.map((k) => ({ entryId: chosen.id, active: true, kind: k.kind, value: k.value, normalizedValue: k.normalizedValue })));
     }
-    const note = [chosen.internalNote, `Banido em ${input.bannedAt.toISOString()}. Motivo: ${input.reason}`, ...(leftOut.length ? [`Ficou de fora deste banimento:\n${leftOut.map((l) => `- ${l}`).join("\n")}`] : [])]
-      .filter((p): p is string => typeof p === "string" && p !== "")
-      .join("\n\n");
-    const patch: Partial<EntryRecord> = { internalNote: note, updatedAt: new Date(), updatedByUserId: input.actorId };
+    // Vínculo e mural são decididos antes da nota, para que tudo que ficou de fora entre nela.
+    const patch: Partial<EntryRecord> = { updatedAt: new Date(), updatedByUserId: input.actorId };
     if (chosen.linkedUserId === null) patch.linkedUserId = input.userId;
     else if (chosen.linkedUserId !== input.userId) leftOut.push(`entrada já vinculada a outro usuário do painel; o vínculo não foi trocado`);
     if (chosen.publicText === null && input.publicText) patch.publicText = input.publicText;
+    else if (input.publicText && input.publicText !== chosen.publicText)
+      leftOut.push(`texto do mural informado no banimento não foi aplicado, porque a entrada já tem outro texto: "${input.publicText}"`);
+    // A nota é montada por último: ela carrega tudo que ficou de fora deste banimento.
+    patch.internalNote = [chosen.internalNote, `Banido em ${input.bannedAt.toISOString()}. Motivo: ${input.reason}`, ...(leftOut.length ? [`Ficou de fora deste banimento:\n${leftOut.map((l) => `- ${l}`).join("\n")}`] : [])]
+      .filter((p): p is string => typeof p === "string" && p !== "")
+      .join("\n\n");
     await tx.update(blacklistEntries).set(patch).where(eq(blacklistEntries.id, chosen.id));
     return { action: "completed", entryId: chosen.id, displayName: chosen.displayName, leftOut };
   }
@@ -497,7 +512,7 @@ export async function applyBanToBlacklist(tx: BlacklistTx, input: ApplyBanInput)
     return !other;
   });
   if (free.length === 0) return { action: "none", entryId: null, displayName: null, leftOut };
-  const displayName = input.identity.gameNick ?? input.identity.discordUsername;
+  const displayName = banDisplayName(input.identity);
   const note = [`Banido. Motivo: ${input.reason}`, ...(leftOut.length ? [`Ficou de fora deste banimento:\n${leftOut.map((l) => `- ${l}`).join("\n")}`] : [])].join("\n\n");
   const [created] = await tx
     .insert(blacklistEntries)

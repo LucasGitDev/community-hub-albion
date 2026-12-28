@@ -357,4 +357,105 @@ describe.skipIf(!baseUrl)("blacklist de pessoas (TASK-114.01, Postgres real)", (
       }
     });
   });
+
+  describe("correções de revisão", () => {
+    /** Deixa só os admins novos ativos: cada rodada começa com o mesmo estado, então o último admin é testável. */
+    async function freshAdmins(n: number) {
+      await handle.db.execute(sql`update users set banned_at = now(), ban_reason = 'reset' where banned_at is null and id in (select user_id from user_roles where role = 'admin')`);
+      const out: { id: string; discordId: string; discordUsername: string }[] = [];
+      for (let i = 0; i < n; i++) out.push(await person({ roles: ["admin"] }));
+      return out;
+    }
+    const activeAdmins = async () =>
+      Number((await handle.db.execute(sql`select count(*)::int as n from user_roles r join users u on u.id = r.user_id where r.role = 'admin' and u.banned_at is null`))[0]!.n);
+    const failures = (results: PromiseSettledResult<unknown>[]) => results.filter((r) => r.status === "rejected").map((r) => (r as PromiseRejectedResult).reason);
+
+    it("A bane B enquanto B bane A: 20 rodadas sem 40P01, exatamente um banimento vale e sempre sobra admin", async () => {
+      for (let round = 0; round < 20; round++) {
+        const [a, b] = await freshAdmins(2);
+        const results = await Promise.allSettled([
+          banUser(handle.db, { userId: b!.id, actorId: a!.id, reason: "cruzado" }),
+          banUser(handle.db, { userId: a!.id, actorId: b!.id, reason: "cruzado" }),
+        ]);
+        expect(failures(results), `rodada ${round}`).toEqual([]);
+        const oks = results.filter((r) => r.status === "fulfilled" && r.value.ok);
+        expect(oks, `rodada ${round}`).toHaveLength(1);
+        expect(await activeAdmins(), `rodada ${round}`).toBeGreaterThanOrEqual(1);
+      }
+    }, 120_000);
+
+    it("A1 bane A2 enquanto A3 bane A4: 20 rodadas sem 40P01, os dois banimentos valem", async () => {
+      for (let round = 0; round < 20; round++) {
+        const [a1, a2, a3, a4] = await freshAdmins(4);
+        const results = await Promise.allSettled([
+          banUser(handle.db, { userId: a2!.id, actorId: a1!.id, reason: "par 1" }),
+          banUser(handle.db, { userId: a4!.id, actorId: a3!.id, reason: "par 2" }),
+        ]);
+        expect(failures(results), `rodada ${round}`).toEqual([]);
+        expect(results.every((r) => r.status === "fulfilled" && r.value.ok), `rodada ${round}`).toBe(true);
+        expect(await activeAdmins(), `rodada ${round}`).toBeGreaterThanOrEqual(2);
+      }
+    }, 120_000);
+
+    it("tirar entrada manual completada pelo banimento é recusado com a pessoa banida, de qualquer origem", async () => {
+      const actor = await person({ roles: ["admin"] });
+      const alvo = await person({ gameNick: "Manual Banida", albionPlayerId: "albion-manual-banida" });
+      const manual = await createManualEntry(handle.db, { actorId: actor.id, displayName: "Manual", publicText: null, internalNote: null, identifiers: ids(["player_id", "albion-manual-banida"]) });
+      if (!manual.ok) throw new Error("setup");
+      const ban = await banUser(handle.db, { userId: alvo.id, actorId: actor.id, reason: "completa" });
+      if (!ban.ok) throw new Error("ban");
+      expect(ban.blacklist).toMatchObject({ action: "completed", entryId: manual.entry.id });
+      expect(await removeEntry(handle.db, { entryId: manual.entry.id, actorId: actor.id })).toMatchObject({ ok: false, reason: "still_banned" });
+      await unbanUser(handle.db, alvo.id, actor.id);
+      expect(await removeEntry(handle.db, { entryId: manual.entry.id, actorId: actor.id })).toMatchObject({ ok: true });
+    });
+
+    it("banir sem nick nem @ válido usa o id do Discord como nome, e não derruba o banimento", async () => {
+      const actor = await person({ roles: ["admin"] });
+      const alvo = await person({ discordUsername: "@@" });
+      await handle.db.execute(sql`update users set game_nick = '   ' where id = ${alvo.id}`);
+      const ban = await banUser(handle.db, { userId: alvo.id, actorId: actor.id, reason: "nome vazio" });
+      expect(ban.ok).toBe(true);
+      if (ban.ok) expect(ban.blacklist).toMatchObject({ action: "created", displayName: alvo.discordId });
+    });
+
+    it("mural já existente vence e o texto que quem bane mandou vai para leftOut; o vínculo de outro usuário também entra na nota", async () => {
+      const actor = await person({ roles: ["admin"] });
+      const outro = await person({ roles: ["member"] });
+      const alvo = await person({ gameNick: "Mural Ignorado", albionPlayerId: "albion-mural-1" });
+      const manual = await createManualEntry(handle.db, { actorId: actor.id, displayName: "Com mural", publicText: "Texto antigo", internalNote: null, identifiers: ids(["player_id", "albion-mural-1"]) });
+      if (!manual.ok) throw new Error("setup");
+      await handle.db.execute(sql`update blacklist_entries set linked_user_id = ${outro.id} where id = ${manual.entry.id}`);
+      const ban = await banUser(handle.db, { userId: alvo.id, actorId: actor.id, reason: "motivo final", publicText: "Texto novo" });
+      if (!ban.ok) throw new Error("ban");
+      expect(ban.blacklist.action).toBe("completed");
+      expect(ban.blacklist.leftOut.join(" | ")).toContain("Texto novo");
+      expect(ban.blacklist.leftOut.join(" | ")).toContain("vínculo não foi trocado");
+      const [after] = await handle.db.select().from(blacklistEntries).where(eq(blacklistEntries.id, manual.entry.id));
+      expect(after!.publicText).toBe("Texto antigo");
+      expect(after!.internalNote).toContain("motivo final");
+      expect(after!.internalNote).toContain("vínculo não foi trocado");
+    });
+
+    it("cursor: três linhas no mesmo milissegundo saem todas, uma vez cada, em páginas de uma", async () => {
+      const ids3: string[] = [];
+      for (const [i, micro] of ["100100", "100200", "100300"].entries()) {
+        const [row] = await handle.db.execute<{ id: string }>(
+          sql`insert into blacklist_entries (display_name, origin, active, created_at, updated_at) values (${`Cursor Ms ${i}`}, 'manual', true, ${`2026-01-01 00:00:00.${micro}+00`}::timestamptz, now()) returning id`,
+        );
+        ids3.push(row!.id);
+      }
+      const seen: string[] = [];
+      let cursor: unknown = undefined;
+      for (let page = 0; page < 10; page++) {
+        const result = await listBlacklistEntries(handle.db, { q: "Cursor MS", status: "active", limit: 1, cursor: cursor as never });
+        seen.push(...result.entries.map((e) => e.id));
+        if (!result.nextCursor) break;
+        cursor = result.nextCursor;
+      }
+      expect(seen.filter((id) => ids3.includes(id))).toHaveLength(3);
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(ids3.every((id) => seen.includes(id))).toBe(true);
+    });
+  });
 });
