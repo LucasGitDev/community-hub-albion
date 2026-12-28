@@ -4,6 +4,7 @@ title: Gerir inscritos com o evento em andamento
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:25'
+updated_date: '2026-12-28 14:56'
 labels: []
 milestone: m-12
 dependencies:
@@ -13,9 +14,9 @@ references:
   - apps/web/src/pages/StaffEvents.tsx
 documentation:
   - doc-005
-priority: medium
+priority: high
 type: feature
-ordinal: 12100
+ordinal: 1300
 ---
 
 ## Description

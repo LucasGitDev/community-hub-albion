@@ -15,7 +15,7 @@ references:
   - apps/server/src/bot/voice-heartbeat.service.ts
 priority: medium
 type: chore
-ordinal: 1500
+ordinal: 1050
 ---
 
 ## Description

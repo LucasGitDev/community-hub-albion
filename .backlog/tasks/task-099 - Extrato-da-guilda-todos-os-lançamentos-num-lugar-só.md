@@ -17,7 +17,7 @@ documentation:
   - doc-005
 priority: high
 type: feature
-ordinal: 1200
+ordinal: 1000
 ---
 
 ## Description

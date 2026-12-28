@@ -14,7 +14,7 @@ documentation:
   - .backlog/docs/doc-005 - Decisões-v1.md
 priority: low
 type: spike
-ordinal: 6000
+ordinal: 9000
 ---
 
 ## Description

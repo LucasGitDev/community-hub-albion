@@ -12,7 +12,7 @@ references:
   - apps/server/src/bot/event.command.ts
 priority: medium
 type: enhancement
-ordinal: 2000
+ordinal: 2200
 ---
 
 ## Description
