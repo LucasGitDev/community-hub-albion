@@ -13,7 +13,7 @@ import {
   type EventTemplateDto,
   type EventTransition,
 } from "@albion-hub/shared";
-import { Archive, CalendarPlus, CircleDot, Coins, Crown, DoorOpen, Flag, ListOrdered, Lock, Megaphone, Play, Users, X } from "lucide-react";
+import { Archive, CalendarPlus, CalendarSearch, CircleDot, Coins, Crown, DoorOpen, Flag, ListOrdered, Lock, Megaphone, Play, Users, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -233,7 +233,7 @@ export function StaffEvents() {
               <Panel title="Evento não encontrado" titleId="staff-events-detail">
                 <div className="p-4">
                   <EmptyState
-                    icon={<Users />}
+                    icon={<CalendarSearch />}
                     title="Este evento não está na lista."
                     description="Ele pode estar arquivado ou ser antigo demais para aparecer aqui. Escolha outro evento na lista ao lado."
                   />
