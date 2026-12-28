@@ -4,7 +4,7 @@ title: 'Polimento da Central de eventos: celular, leitor de tela e avisos'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:30'
-updated_date: '2026-12-28 13:50'
+updated_date: '2026-12-28 15:21'
 labels: []
 milestone: m-12
 dependencies: []
@@ -52,3 +52,9 @@ Defeitos antigos encontrados pelas revisões de UI das TASK-061, 067 e 068, todo
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Visto na TASK-091: os botões de mover inscrito (espera e outra role) têm cerca de 24 px de altura no celular, abaixo dos 44 px; e o aviso (toast) cobre parte do roster em 390 px.
+<!-- SECTION:NOTES:END -->

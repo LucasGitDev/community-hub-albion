@@ -4,7 +4,7 @@ title: Gerir inscritos com o evento em andamento
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:25'
-updated_date: '2026-12-28 14:56'
+updated_date: '2026-12-28 15:21'
 labels: []
 milestone: m-12
 dependencies:
@@ -51,3 +51,9 @@ Decisões ME1, ME5 e ME8 no doc-005, junto de PE8, PE17 e F6-42. Hoje mover insc
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Ponto de partida depois da TASK-091: a vaga aberta em andamento fica livre e aparece na pergunta da call, mas quem já estava na espera quando o evento começou continua como waitlist, com a taxa devolvida, e não tem caminho para entrar. É o AC2 desta task.
+<!-- SECTION:NOTES:END -->
