@@ -1,4 +1,5 @@
 import {
+  canMarkPaidInGame,
   EVENT_TEMPLATE_NAME_MAX,
   feeBreakdown,
   feeFromDto,
@@ -19,6 +20,7 @@ import { toast } from "sonner";
 import * as eventsApi from "@/api/events";
 import { errorText } from "@/api/http";
 import * as splitsApi from "@/api/splits";
+import { useCurrentUser } from "@/auth/AuthProvider";
 import { EventBuffunfaStep } from "@/components/EventBuffunfa";
 import { Amount } from "@/components/display";
 import { Step } from "@/components/settlement-step";
@@ -581,6 +583,7 @@ function DraftEditor({
   const [totalText, setTotalText] = useState(() => formatAmount(BigInt(split.totalSilver), "silver"));
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const { ability } = useCurrentUser();
 
   const total = parseAmount(totalText, "silver") ?? 0n;
   const distributable = feeBreakdown(total, fee).distributable;
@@ -699,6 +702,7 @@ function DraftEditor({
           fee={fee}
           ownerNick={event.ownerNick}
           busy={busy}
+          canPayInGame={canMarkPaidInGame(ability, event.ownerUserId)}
           onClose={() => setConfirming(false)}
           onConfirm={(ids) => void confirm(ids)}
         />
@@ -932,6 +936,7 @@ function ConfirmSplitDialog({
   fee,
   ownerNick,
   busy,
+  canPayInGame,
   onClose,
   onConfirm,
 }: {
@@ -940,12 +945,14 @@ function ConfirmSplitDialog({
   fee: EventFee;
   ownerNick: string | null;
   busy: boolean;
+  /** Sem a permissão (PF10) não há marcação nenhuma: tudo, inclusive taxa e sobra, vai para a carteira. */
+  canPayInGame: boolean;
   onClose: () => void;
   onConfirm: (paidInGameLineIds: string[]) => void;
 }) {
   const paid = rows.filter((r) => r.amount > 0n);
   // SP2: todo mundo começa marcado como pago no jogo — o caller costuma dividir na hora. Desmarca quem não recebeu.
-  const payable = paid.filter((r) => r.hasAccount && r.lineId);
+  const payable = canPayInGame ? paid.filter((r) => r.hasAccount && r.lineId) : [];
   const [marked, setMarked] = useState<Set<string>>(() => new Set(payable.map((r) => r.lineId!)));
   const toggle = (lineId: string) =>
     setMarked((m) => {
@@ -987,7 +994,12 @@ function ConfirmSplitDialog({
           </dd>
         </dl>
 
-        <fieldset className="space-y-2">
+        {!canPayInGame && (
+          <p className="text-sm text-muted-foreground">
+            A prata vai para a carteira de cada um, inclusive a taxa e a sobra. Seu acesso não permite marcar quem já recebeu no jogo.
+          </p>
+        )}
+        <fieldset className="space-y-2" hidden={!canPayInGame}>
           <legend className="text-sm font-medium">Quem já recebeu no jogo?</legend>
           <p className="text-xs text-muted-foreground">
             Marcado: a prata entra e sai do extrato como já sacada, sem passar pela fila. Desmarque quem não recebeu — fica na carteira para pedir saque. Isso só pode ser

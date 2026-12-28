@@ -480,6 +480,14 @@ describe.skipIf(!baseUrl)("loot split HTTP (TASK-027)", () => {
         expect(await settledOf(membroId, split.id)).toEqual([]);
       });
 
+      it("caller e staff sem marcar ninguém seguem com a taxa e a sobra pagas no jogo (SP3, TASK-052.01)", async () => {
+        for (const cookie of [caller, staff]) {
+          const { event, split } = await drafted("1000000", { type: "percent", value: "1000" });
+          expect((await confirm(cookie, event.id, split.id)).status).toBe(200);
+          expect((await settledOf(callerId, split.id)).map((w) => w.amount)).toEqual(["100000"]);
+        }
+      });
+
       it("membro comum e caller de outro evento não confirmam marcando pago; nada nasce (AC#7)", async () => {
         const { event, split } = await drafted("1000");
         expect((await confirmPaid(member, event.id, split.id, [split.lines[0]!.id])).status).toBe(403);

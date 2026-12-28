@@ -479,7 +479,8 @@ export type LootSplitReversalInput = z.output<typeof lootSplitReversalSchema>;
 /**
  * Corpo da confirmação (TASK-081, SP1/SP2): as linhas que o caller ou a staff marcou como **pagas no
  * jogo**. Cada uma ganha, junto do crédito, um saque já liquidado do mesmo valor. Ausente ou vazia =
- * ninguém foi pago no jogo; a taxa e a sobra do dono entram pagas de qualquer jeito (SP3). É o único
+ * ninguém foi pago no jogo; a taxa e a sobra do dono entram pagas mesmo assim (SP3), desde que quem confirma
+ * possa marcar (`canMarkPaidInGame`, PF10). É o único
  * lugar do sistema que marca prata como paga sem a fila da staff, e só vale enquanto o split é rascunho (SP4).
  */
 export const lootSplitConfirmSchema = z.object({
