@@ -123,7 +123,9 @@ export class BotModule {
       ],
       // DISCORD_GUILD_MEMBERS_GATEWAY sai daqui para a limpeza diária (TASK-049) ler a guild com o mesmo cliente.
       // EVENT_SUMMONER sai daqui para o endpoint do painel (TASK-087) chamar o mesmo serviço do menu da call.
-      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, BuffunfaEmojiService, EVENT_SUMMONER],
+      // DISCORD_GUILD_GATEWAY sai daqui para o banimento (TASK-113) tirar cargos. Antes ele não era exportado:
+      // o AuthModule recebia null em silêncio e o cargo Membro nunca saía em produção.
+      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, BuffunfaEmojiService, EVENT_SUMMONER],
     };
   }
 }
