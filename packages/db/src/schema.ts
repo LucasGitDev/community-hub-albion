@@ -771,6 +771,14 @@ export const lootSplits = pgTable(
     /** Quem confirmou e quando (TASK-028). Null enquanto o split é rascunho. */
     confirmedBy: uuid("confirmed_by").references(() => users.id, { onDelete: "set null" }),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /**
+     * Estorno da leva (TASK-098). O status continua `confirmed`: a leva aconteceu, e o que mudou é que ela
+     * deixou de valer. Nulo enquanto não foi estornada. `reversed_by` pode ser nulo mesmo estornada: o
+     * estorno de job não tem ator.
+     */
+    reversedAt: timestamp("reversed_at", { withTimezone: true }),
+    reversedBy: uuid("reversed_by").references(() => users.id, { onDelete: "restrict" }),
+    reversalReason: text("reversal_reason"),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -782,6 +790,11 @@ export const lootSplits = pgTable(
     check("loot_splits_residual_not_negative", sql`${t.residualSilver} >= 0`),
     // Confirmado tem carimbo, rascunho não tem: não existe split "confirmado por ninguém".
     check("loot_splits_confirmed_consistent", sql`(${t.status} = 'confirmed') = (${t.confirmedAt} is not null)`),
+    // Estorno tem data e motivo, e só existe em leva confirmada; sem estorno, nenhuma das três colunas.
+    check(
+      "loot_splits_reversal_consistent",
+      sql`(${t.reversedAt} is null and ${t.reversedBy} is null and ${t.reversalReason} is null) or (${t.status} = 'confirmed' and ${t.reversedAt} is not null and ${t.reversalReason} is not null and length(btrim(${t.reversalReason})) > 0)`,
+    ),
   ],
 );
 
