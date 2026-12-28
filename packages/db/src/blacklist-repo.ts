@@ -17,9 +17,11 @@ import { blacklistEntries, blacklistIdentifiers, userRoles, users } from "./sche
  * Blacklist de pessoas (TASK-114.01). Acesso a dados e as travas; as regras de validação e de coincidência
  * moram no shared, e quem chama com permissão e com a resposta HTTP é o serviço.
  *
- * ORDEM DE TRAVAS (sempre nesta ordem, para não criar deadlock; é a mesma do banimento e da aprovação de nick):
- *   1. `users` (o alvo do banimento ou desbanimento, FOR UPDATE; o ator, FOR KEY SHARE, porque `created_by` e
- *      `removed_by` são FK para `users`);
+ * ORDEM DE TRAVAS (sempre nesta ordem, para não criar deadlock):
+ *   1. `users`: banir e desbanir travam ator, alvo e **todos os admins** numa consulta só, em ordem de id
+ *      (`lockUsersForModeration`, em bans-repo.ts). Sem isso, dois banimentos de admins se cruzam (A segura A e
+ *      quer B, B segura B e quer A). Os outros caminhos desta blacklist travam só o ator (`lockActorUser`): o ator
+ *      pega FOR UPDATE se for admin, FOR KEY SHARE se não, porque `created_by` e `removed_by` são FK para `users`;
  *   2. chaves consultivas de identificador (`pg_advisory_xact_lock`), em ordem fixa (chave textual ordenada);
  *   3. linhas de `blacklist_entries`, em ordem de id, FOR UPDATE;
  *   4. linhas de `blacklist_identifiers` (efeito das escritas acima).
@@ -71,7 +73,8 @@ export interface IdentifierConflict {
 const keyText = (kind: string, normalizedValue: string) => `blacklist:${kind}:${normalizedValue}`;
 
 /**
- * Trava o ator antes de qualquer outra trava desta transação (ver a ordem acima). Admin pega FOR UPDATE, porque o
+ * Trava só o ator (caminhos de cadastro e edição, que não mexem em outros usuários). Banir e desbanir não usam
+ * esta função: travam o conjunto de admins com `lockUsersForModeration`. Admin pega FOR UPDATE, porque o
  * banimento trava os admins com FOR UPDATE: um KEY SHARE seguido de FOR UPDATE na mesma linha, em duas transações,
  * vira deadlock de atualização. Os demais pegam KEY SHARE, que só barra quem quer mudar a linha.
  */

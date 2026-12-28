@@ -156,8 +156,8 @@ export interface LockedUser {
  * Trava, numa consulta só e em ordem de id, as linhas de `users` pedidas **e todos os admins** (TASK-114.01,
  * correção de deadlock). Os admins entram sempre: um banimento lê a lista de admins, então ela tem de estar
  * travada inteira, senão dois banimentos de admins se cruzam. Depois de travar, os papéis são lidos de novo: se
- * apareceu admin que não estava travado, a trava recomeça com ele incluído. Toda transação que trava usuários
- * usa esta função, então a ordem é sempre a mesma e não há ciclo (A segura A e quer B, B segura B e quer A).
+ * apareceu admin que não estava travado, a trava recomeça com ele incluído. Banir e desbanir usam esta função,
+ * então a ordem entre eles é sempre a mesma e não há ciclo (A segura A e quer B, B segura B e quer A).
  */
 export async function lockUsersForModeration(tx: BlacklistTx, ids: readonly string[]): Promise<{ rows: Map<string, LockedUser>; adminIds: Set<string> }> {
   const columns = {
