@@ -14,7 +14,7 @@ import {
   type LootSplitDto,
   type SplitPresenceDto,
 } from "@albion-hub/shared";
-import { AlertTriangle, Archive, Calculator, Check, Coins, Crown, Lock, Pencil, RotateCcw, Save, Timer, Users } from "lucide-react";
+import { AlertTriangle, Archive, Calculator, Check, ChevronRight, Coins, Crown, Lock, Pencil, RotateCcw, Save, Timer, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import * as eventsApi from "@/api/events";
@@ -24,6 +24,7 @@ import { useCurrentUser } from "@/auth/AuthProvider";
 import { EventBuffunfaStep } from "@/components/EventBuffunfa";
 import { Amount } from "@/components/display";
 import { Step } from "@/components/settlement-step";
+import { SplitPayments } from "@/components/SplitPayments";
 import { Pill } from "@/components/display";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -383,7 +384,7 @@ function SplitStep({
     >
       <div className="space-y-6">
         {confirmed.map((split, i) => (
-          <ConfirmedSplit key={split.id} split={split} index={i + 1} ownerNick={event.ownerNick} />
+          <ConfirmedSplit key={split.id} eventId={event.id} split={split} index={i + 1} ownerNick={event.ownerNick} onChanged={onChanged} />
         ))}
         {draft ? (
           <DraftEditor
@@ -631,7 +632,7 @@ function DraftEditor({
       toast.success("Split confirmado", {
         description:
           paid > 0
-            ? `${paid === 1 ? "1 pessoa ficou" : `${paid} pessoas ficaram`} registrada${paid === 1 ? "" : "s"} como paga${paid === 1 ? "" : "s"} no jogo. O resto caiu na carteira. Correção, agora, só por estorno.`
+            ? `${paid === 1 ? "1 pessoa ficou" : `${paid} pessoas ficaram`} registrada${paid === 1 ? "" : "s"} como paga${paid === 1 ? "" : "s"} no jogo. O resto caiu na carteira. Marcou errado? A staff desfaz na leva.`
             : "A prata caiu na carteira de quem participou. Correção, agora, só por estorno.",
       });
       setConfirming(false);
@@ -729,7 +730,19 @@ function PresenceFooter({ sum }: { sum: ReturnType<typeof presenceSum> }) {
 
 /* ------------------------------------------------------------ confirmado */
 
-function ConfirmedSplit({ split, index, ownerNick }: { split: LootSplitDto; index: number; ownerNick: string | null }) {
+function ConfirmedSplit({
+  eventId,
+  split,
+  index,
+  ownerNick,
+  onChanged,
+}: {
+  eventId: string;
+  split: LootSplitDto;
+  index: number;
+  ownerNick: string | null;
+  onChanged: () => void;
+}) {
   const fee = feeFromDto(split.fee);
   const rows = rowsFromSplit(split);
   const totals = {
@@ -752,9 +765,19 @@ function ConfirmedSplit({ split, index, ownerNick }: { split: LootSplitDto; inde
         </p>
         <Amount currency="silver" value={totals.total} className="text-lg font-semibold" />
       </div>
-      <div className="px-2 pb-3 sm:px-3">
-        <SettlementTable rows={rows} totals={totals} fee={fee} ownerNick={ownerNick} caption={`Leva ${index}: o que cada um recebeu`} />
-        <p className="mt-3 flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
+      <div className="space-y-3 p-2 sm:p-3">
+        <SplitPayments eventId={eventId} split={split} index={index} onChanged={onChanged} />
+        {/* A conta (presença, taxa, sobra) é conferência: fica a um clique, para quem recebeu vir primeiro. */}
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-1 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 group-open:rotate-90" aria-hidden />
+            Ver a conta da divisão
+          </summary>
+          <div className="mt-2">
+            <SettlementTable rows={rows} totals={totals} fee={fee} ownerNick={ownerNick} caption={`Leva ${index}: o que cada um recebeu`} />
+          </div>
+        </details>
+        <p className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
           <RotateCcw className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span>
             Lançamentos no ledger são definitivos. Para corrigir esta leva, a staff estorna os lançamentos e você monta uma nova — nada aqui é reescrito.
