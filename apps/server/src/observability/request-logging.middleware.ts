@@ -1,11 +1,8 @@
 import { Logger } from "@nestjs/common";
 import type { NextFunction, Request, Response } from "express";
 import { isApiPath } from "../web/spa.js";
-import { rotaDe } from "./all-exceptions.filter.js";
+import { pathWithoutQuery, routeOf } from "./request-route.js";
 import { newRequestId } from "./request-id.js";
-
-/** Caminho sem query string, para decidir se a requisição é da API. */
-const caminhoDe = (req: Request): string => (req.originalUrl ?? req.url).split("?")[0] ?? "";
 
 /**
  * Uma linha por requisição da API: método, rota (sem query), status, duração e identificador. Nada de
@@ -17,19 +14,19 @@ const caminhoDe = (req: Request): string => (req.originalUrl ?? req.url).split("
 export function requestLogging() {
   const logger = new Logger("Request");
   return (req: Request, res: Response, next: NextFunction): void => {
-    const caminho = caminhoDe(req);
-    if (!isApiPath(caminho)) return next();
+    const urlPath = pathWithoutQuery(req.originalUrl ?? req.url);
+    if (!isApiPath(urlPath)) return next();
 
     const id = newRequestId();
     res.locals.requestId = id;
-    const start = process.hrtime.bigint();
+    const startedAt = process.hrtime.bigint();
     res.once("finish", () => {
-      if (caminho === "/api/health" && res.statusCode < 400) return;
-      const duracaoMs = Number(process.hrtime.bigint() - start) / 1e6;
-      const linha = `${req.method} ${rotaDe(req)} ${res.statusCode} ${duracaoMs.toFixed(1)}ms id=${id}`;
-      if (res.statusCode >= 500) logger.error(linha);
-      else if (res.statusCode >= 400) logger.warn(linha);
-      else logger.log(linha);
+      if (urlPath === "/api/health" && res.statusCode < 400) return;
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+      const line = `${req.method} ${routeOf(req)} ${res.statusCode} ${durationMs.toFixed(1)}ms id=${id}`;
+      if (res.statusCode >= 500) logger.error(line);
+      else if (res.statusCode >= 400) logger.warn(line);
+      else logger.log(line);
     });
     next();
   };
