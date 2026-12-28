@@ -341,6 +341,8 @@ export interface EventSignupMember {
   roleName: string;
   status: "confirmed" | "waitlist";
   position: number;
+  /** Conta banida (TASK-111): banir não tira a inscrição, então quem chama decide o que fazer com ela. */
+  banned: boolean;
 }
 
 /** Inscritos ativos do evento, confirmados primeiro e a espera na ordem. Canceladas ficam de fora: o embed mostra a lista de agora. */
@@ -354,6 +356,7 @@ export async function listEventSignupMembers(db: Database, eventId: string): Pro
       roleName: eventSignups.roleName,
       status: eventSignups.status,
       position: eventSignups.position,
+      banned: sql<boolean>`${users.bannedAt} is not null`,
     })
     .from(eventSignups)
     .innerJoin(users, eq(users.id, eventSignups.userId))
