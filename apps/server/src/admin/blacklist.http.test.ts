@@ -196,4 +196,19 @@ describe.skipIf(!baseUrl)("blacklist de pessoas pela API (TASK-114.01)", () => {
     expect((await http().get("/api/admin/blacklist/00000000-0000-4000-8000-000000000000").set("Cookie", staff.cookie)).status).toBe(404);
     expect((await http().get("/api/admin/blacklist/nao-uuid").set("Cookie", staff.cookie)).status).toBe(400);
   });
+
+  it("entrada vinculada a staff: staff recebe 403 com frase clara ao editar a nota e ao tirar; admin pode", async () => {
+    const admin = await session("800000000000000030", "bl-admin-hier", ["admin"]);
+    const staffOther = await session("800000000000000031", "bl-staff-hier", ["staff"]);
+    const linked = await session("800000000000000032", "bl-linked-hier", ["staff"]);
+    const made = await create(admin.cookie, oneEntry([{ kind: "player_id", value: "albion-http-hier" }], { displayName: "De staff", internalNote: "nota" }));
+    expect(made.status).toBe(201);
+    await handle.db.execute(sql`update blacklist_entries set linked_user_id = ${linked.id} where id = ${made.body.entry.id}`);
+    const id = made.body.entry.id as string;
+    const byStaff = await edit(staffOther.cookie, id, { internalNote: "apagada" });
+    expect(byStaff.status).toBe(403);
+    expect(byStaff.body.message).toContain("Só um admin");
+    expect((await remove(staffOther.cookie, id)).status).toBe(403);
+    expect((await edit(admin.cookie, id, { internalNote: "nota do admin" })).status).toBe(200);
+  });
 });
