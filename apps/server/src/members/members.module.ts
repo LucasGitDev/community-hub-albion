@@ -13,6 +13,7 @@ import { NickRegistrationService } from "./nick-registration.service.js";
 import { NickRequestService } from "./nick-request.service.js";
 import { ReferralService } from "./referral.service.js";
 import { StaffNickRequestsController } from "./staff-nick-requests.controller.js";
+import { StaffNickSyncController } from "./staff-nick-sync.controller.js";
 
 /** Entrada de membros pela staff (TASK-013). Exporta os serviços de pedido/decisão (com hooks) para bot/embed (TASK-014/015). */
 @Module({})
@@ -21,7 +22,7 @@ export class MembersModule {
     return {
       module: MembersModule,
       global: true,
-      controllers: [StaffNickRequestsController],
+      controllers: [StaffNickRequestsController, StaffNickSyncController],
       providers: [{ provide: AUTH_ENV, useValue: env }, SessionService, AuthorizeGuard, SameOriginGuard,
         AccountService,
         AlbionCheckService,
