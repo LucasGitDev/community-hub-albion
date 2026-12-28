@@ -28,6 +28,14 @@ describe("neutralização de fórmula (TASK-099)", () => {
     ["   =cmd", "'   =cmd"],
     ["\u0001=x", "'\u0001=x"],
     ["\t=x", "'\t=x"],
+    ["\u200B=x", "'\u200B=x"],
+    ["\u200D+1", "'\u200D+1"],
+    ["\u2060-soma", "'\u2060-soma"],
+    ["\uFEFF@ola", "'\uFEFF@ola"],
+    ["\uFF1D1+1", "'\uFF1D1+1"],
+    ["\uFF0B1", "'\uFF0B1"],
+    ["\uFF0D1", "'\uFF0D1"],
+    ["\uFF20ola", "'\uFF20ola"],
   ])("prefixa %j", (input, expected) => {
     expect(csvText(input)).toBe(expected);
   });
