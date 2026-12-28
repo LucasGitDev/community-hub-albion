@@ -125,6 +125,6 @@ function parseListQuery(query: Record<string, unknown>): { q?: string; status: (
 
 function conflict(conflicts: ConflictDetail[]): ConflictException {
   const first = conflicts[0]!;
-  const message = `Este identificador já está na blacklist, em "${first.entry.displayName}" (${first.entry.id}).`;
+  const message = `Este identificador já está na blacklist, em "${first.entry.displayName}".`;
   return new ConflictException({ statusCode: 409, message, conflicts });
 }
