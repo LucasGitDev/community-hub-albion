@@ -10,6 +10,7 @@ import {
   listMemberNicks,
   listUserEventSignups,
   listAddCandidates,
+  listRoles,
   listWaitlistAcceptCharges,
   moveEventSignup,
   removeEventSignup,
@@ -21,7 +22,7 @@ import {
   type RemoveEventSignupResult,
   type SignupPrevious,
 } from "@albion-hub/db";
-import { ENTRY_FEE_REFUND_REASONS, formatAmount, type EventMemberDto, type EventOccupancyDto, type EventSignupCandidateDto, type EventSignupDto } from "@albion-hub/shared";
+import { canManageAnyEvent, defineAbilityFor, ENTRY_FEE_REFUND_REASONS, formatAmount, type EventMemberDto, type EventOccupancyDto, type EventSignupCandidateDto, type EventSignupDto } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { loadTimelinePeople, publishAfterCommit, TIMELINE_LOGGER } from "../timeline/timeline-people.js";
@@ -115,7 +116,9 @@ export class EventSignupsService {
   async addLate(input: { eventId: string; userId: string; slotId: string; actorUserId: string }): Promise<LateSignupResult> {
     const ban = await getBanStatus(this.handle.db, input.userId);
     if (ban) return { ok: false, reason: "banned", banReason: ban.banReason };
-    const result = await addLateEventSignup(this.handle.db, input);
+    // Quem só conduz os próprios eventos só adiciona quem está na call agora (TASK-093). Staff e admin, não.
+    const requiredCallChannelId = (await this.mayAddAnyone(input.actorUserId)) ? undefined : await this.callChannelOf(input.eventId);
+    const result = await addLateEventSignup(this.handle.db, { ...input, requiredCallChannelId });
     if (!result.ok) return result;
     await this.emit(input.eventId, "join", result);
     await publishAfterCommit(this.timeline, this.logger, async () => {
@@ -185,8 +188,22 @@ export class EventSignupsService {
   }
 
   /** Quem o caller pode aceitar agora, pela busca do painel (TASK-093). Quem chama já checou dono/staff e o estado. */
-  addCandidates(eventId: string, search: string): Promise<EventSignupCandidateDto[]> {
-    return listAddCandidates(this.handle.db, { eventId, search });
+  async addCandidates(eventId: string, search: string, actorUserId: string): Promise<EventSignupCandidateDto[]> {
+    const callChannelId = (await this.mayAddAnyone(actorUserId)) ? undefined : await this.callChannelOf(eventId);
+    return listAddCandidates(this.handle.db, { eventId, search, callChannelId });
+  }
+
+  /**
+   * Gere qualquer evento (staff e admin)? Só esses adicionam quem não está na call (TASK-093). A permissão
+   * vem do papel, pela mesma pergunta que o resto do servidor usa, nunca do nome do papel.
+   */
+  private async mayAddAnyone(actorUserId: string): Promise<boolean> {
+    return canManageAnyEvent(defineAbilityFor({ id: actorUserId, roles: await listRoles(this.handle.db, actorUserId) }));
+  }
+
+  /** Canal de voz do evento: é onde "estar na call" é conferido. `null` quando o evento ainda não tem canal. */
+  private async callChannelOf(eventId: string): Promise<string | null> {
+    return (await getEvent(this.handle.db, eventId))?.voiceChannelId ?? null;
   }
 
   /** Ids da espera que aceitar agora cobraria taxa. Quem chama só pode ser quem edita o evento (o controller decide). */

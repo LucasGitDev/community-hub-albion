@@ -147,6 +147,7 @@ export class EventLateSignupInteractions {
       if (result.reason === "not_running") return EVENT_LATE_REPLIES.notRunning(result.status);
       if (result.reason === "insufficient_funds") return EVENT_LATE_REPLIES.insufficientFunds(person.displayName, result.fee);
       if (result.reason === "banned") return EVENT_LATE_REPLIES.banned(person.displayName);
+      if (result.reason === "not_in_call") return EVENT_LATE_REPLIES.notInCall(person.displayName);
       if (result.reason === "role_full") {
         const free = await listEventFreeRoleSlots(this.handle.db, ticket.eventId);
         // Encheu enquanto ele decidia: oferece de novo o que sobrou, em vez de mandar clicar tudo outra vez.
