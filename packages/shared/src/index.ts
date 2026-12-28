@@ -23,3 +23,4 @@ export * from "./event-attendance.js";
 export * from "./ban.js";
 export * from "./guild-cleanup.js";
 export * from "./referral.js";
+export * from "./version.js";
