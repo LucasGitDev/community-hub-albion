@@ -33,3 +33,7 @@ export const confirmSplit = (eventId: string, splitId: string, paidInGameLineIds
 /** Taxa do evento: percentual (basis points) ou valor fixo, sem teto (doc-005, "Taxa do split"). */
 export const setEventFee = (eventId: string, fee: EventFeeInput): Promise<EventDto> =>
   api(`/api/events/${eventId}/fee`, { method: "PUT", body: JSON.stringify({ fee: { type: fee.type, value: fee.value.toString() } }) });
+
+/** Desfaz o "pago no jogo" (TASK-097, só staff). `reversed` 0 = já estava desfeito. */
+export const reversePaidInGame = (eventId: string, splitId: string, withdrawalIds: readonly string[], reason: string): Promise<{ reversed: number; split: LootSplitDto }> =>
+  api(`/api/events/${eventId}/splits/${splitId}/paid-in-game/reversals`, { method: "POST", body: JSON.stringify({ withdrawalIds, reason }) });
