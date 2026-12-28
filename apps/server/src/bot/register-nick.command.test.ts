@@ -90,7 +90,7 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
     await app.listen(0, "127.0.0.1");
     // Hook do embed da staff (TASK-015) assina o mesmo serviço: aqui um listener registra o disparo.
     app.get(NickRequestService).onRequested((e) => void events.push(e));
-    command = new RegisterNickCommand(app.get(NickRegistrationService), app.get(ReferralService), GUILD);
+    command = new RegisterNickCommand(app.get(NickRegistrationService), app.get(ReferralService), handle, GUILD);
   }, 60_000);
 
   afterAll(async () => {
@@ -172,7 +172,7 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
   });
 
   it("erro inesperado: loga e responde efêmero sem vazar detalhe; falha ao responder não lança", async () => {
-    const broken = new RegisterNickCommand({ registerFromDiscord: () => Promise.reject(new Error("db down")) } as never, {} as never, GUILD);
+    const broken = new RegisterNickCommand({ registerFromDiscord: () => Promise.reject(new Error("db down")) } as never, {} as never, handle, GUILD);
     const log = vi.spyOn((broken as unknown as { logger: { error: (m: string) => void } }).logger, "error").mockImplementation(() => {});
     const fake = fakeInteraction("700000000000000006");
     await broken.onRegister([fake.interaction], { nick: "Qualquer" });

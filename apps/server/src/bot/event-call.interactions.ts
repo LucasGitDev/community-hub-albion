@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { findUserIdByDiscordId, listEventSignupMembers, listRoles, type DbHandle } from "@albion-hub/db";
-import { asSubject, defineAbilityFor, isUuid, type Action, type EventDto } from "@albion-hub/shared";
+import { listEventSignupMembers, type DbHandle } from "@albion-hub/db";
+import { asSubject, isUuid, type Action, type EventDto } from "@albion-hub/shared";
 import { MessageFlags } from "discord.js";
 import { Button, ComponentParam, Context } from "necord";
+import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError } from "../domain/discord-errors.js";
 import {
@@ -108,13 +109,15 @@ export class EventCallInteractions {
   }
 
   private async act(discordId: string, eventId: string, action: CallAction): Promise<string> {
-    const userId = await findUserIdByDiscordId(this.handle.db, discordId);
-    if (!userId) return EVENT_CALL_REPLIES.notRegistered;
+    // TASK-112: banido recusa antes de qualquer leitura do evento, e nada é gravado.
+    const actor = await loadBotActor(this.handle.db, { discordId });
+    if (actor.status === "unregistered") return EVENT_CALL_REPLIES.notRegistered;
+    if (actor.status === "banned") return BOT_BANNED_REPLY;
+    const { userId, ability } = actor;
     const event = await this.events.get(eventId);
     if (!event) return EVENT_CALL_REPLIES.notFound;
 
     // PE11: caller do evento (owner) ou staff. As duas condições são a regra do CASL, a mesma da API.
-    const ability = defineAbilityFor({ id: userId, roles: await listRoles(this.handle.db, userId) });
     if (!ability.can(ABILITY[action], asSubject("Event", { ownerId: event.ownerUserId }))) return EVENT_CALL_REPLIES.denied;
 
     // Evento já finalizado ou cancelado: o menu recusa com o motivo, e nada acontece.

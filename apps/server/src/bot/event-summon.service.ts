@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { claimEventSummons, listEventSignupMembers, listRoles, type DbHandle } from "@albion-hub/db";
-import { asSubject, defineAbilityFor, type EventDto } from "@albion-hub/shared";
+import { claimEventSummons, listEventSignupMembers, type DbHandle } from "@albion-hub/db";
+import { asSubject, type EventDto } from "@albion-hub/shared";
+import { loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError } from "../domain/discord-errors.js";
 import {
@@ -62,8 +63,11 @@ export class EventSummonService implements EventSummoner {
     const event = await this.events.get(eventId);
     if (!event) return { ok: false, reason: "not_found" };
 
-    const ability = defineAbilityFor({ id: actorUserId, roles: await listRoles(this.handle.db, actorUserId) });
-    if (!ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }))) return { ok: false, reason: "denied" };
+    // TASK-112: o painel já barra banido antes (AuthorizeGuard); aqui a mesma regra vale para o menu da call.
+    // Banido ou sem conta vira `denied`, o motivo que o painel já trata.
+    const actor = await loadBotActor(this.handle.db, { userId: actorUserId });
+    if (actor.status !== "ok") return { ok: false, reason: "denied" };
+    if (!actor.ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }))) return { ok: false, reason: "denied" };
     if (event.status !== "running") return { ok: false, reason: "not_running" };
     if (!event.voiceChannelId) return { ok: false, reason: "no_channel" };
 

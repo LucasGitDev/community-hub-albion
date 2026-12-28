@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { findUserIdByDiscordId, listRoles, type DbHandle } from "@albion-hub/db";
-import { asSubject, defineAbilityFor, eventCancelSchema, transitionError, EVENT_STATUSES, EVENT_TRANSITIONS, type Action, type AppAbility, type EventDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
+import type { DbHandle } from "@albion-hub/db";
+import { asSubject, eventCancelSchema, transitionError, EVENT_STATUSES, EVENT_TRANSITIONS, type Action, type EventDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
 import { ChannelType, MessageFlags } from "discord.js";
 import { ChannelOption, Context, Options, StringOption, Subcommand, createCommandGroupDecorator } from "necord";
+import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { isConfiguredGuild } from "../domain/register-nick.js";
 import { describeEventCopyError } from "../domain/discord-errors.js";
@@ -150,8 +151,10 @@ export class EventCommand {
   private async act(discordId: string, action: EventCommandAction, query: string | undefined, reason?: string): Promise<string> {
     const parsedReason = eventCancelSchema.safeParse({ reason: reason ?? null });
     if (!parsedReason.success) return EVENT_COMMAND_REPLIES.reasonTooLong;
-    const actor = await this.actor(discordId);
-    if (!actor) return EVENT_COMMAND_REPLIES.notRegistered;
+    // TASK-112: banido não lista nem muda nada; o banimento sai do mesmo `loadBotActor` do resto do bot.
+    const actor = await loadBotActor(this.handle.db, { discordId });
+    if (actor.status === "unregistered") return EVENT_COMMAND_REPLIES.notRegistered;
+    if (actor.status === "banned") return BOT_BANNED_REPLY;
     const { userId, ability } = actor;
 
     const candidates = (await this.events.list({ status: [...CANDIDATE_STATUSES[action]] as [EventStatus, ...EventStatus[]] }))
@@ -183,15 +186,10 @@ export class EventCommand {
     return EVENT_COMMAND_REPLIES.cancelled(result.event.name, result.event.cancelReason);
   }
 
-  private async actor(discordId: string): Promise<{ userId: string; ability: AppAbility } | null> {
-    const userId = await findUserIdByDiscordId(this.handle.db, discordId);
-    if (!userId) return null;
-    return { userId, ability: defineAbilityFor({ id: userId, roles: await listRoles(this.handle.db, userId) }) };
-  }
-
   private async republish(discordId: string, channel: PublicationChannel, query: string | undefined): Promise<string> {
-    const actor = await this.actor(discordId);
-    if (!actor) return EVENT_COMMAND_REPLIES.notRegistered;
+    const actor = await loadBotActor(this.handle.db, { discordId });
+    if (actor.status === "unregistered") return EVENT_COMMAND_REPLIES.notRegistered;
+    if (actor.status === "banned") return BOT_BANNED_REPLY;
     const { userId, ability } = actor;
     const canManage = (event: EventDto) => ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
     const manageable = async (statuses: readonly EventStatus[]) =>
