@@ -23,6 +23,7 @@ import { EventsService } from "../events/events.service.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 import { EVENT_CALL_TIMING, EventCallLockService, type EventCallTiming } from "./event-call-lock.service.js";
 import { MemberBanService } from "../members/member-ban.service.js";
+import { BlacklistService } from "../blacklist/blacklist.service.js";
 import { BanRoleRemovalService } from "../members/ban-role-removal.service.js";
 import { MEMBER_ACCESS_HOOK } from "../members/member-access.hook.js";
 import { EVENT_VOICE_GATEWAY, type EventVoiceGateway, type MemberConnectOverwrite } from "./event-voice.gateway.js";
@@ -233,6 +234,7 @@ describe.skipIf(!baseUrl)("permissão de entrada da call acompanha a lista (TASK
         // Banir e desbanir pelo serviço real do membro: o gancho é o mesmo que o BotModule fornece.
         MemberBanService,
         BanRoleRemovalService,
+        BlacklistService,
         { provide: MEMBER_ACCESS_HOOK, useExisting: EventCallLockService },
         { provide: DB_HANDLE, useValue: handle },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },

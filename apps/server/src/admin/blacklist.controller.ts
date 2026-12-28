@@ -3,10 +3,10 @@ import { blacklistCreateBodySchema, blacklistEditBodySchema, UUID_PATTERN, type 
 import { Authorize, CurrentAuth } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
 import type { AuthContext } from "../auth/session.service.js";
+import { BlacklistService, type ConflictDetail } from "../blacklist/blacklist.service.js";
 
 /** Contexto autenticado com a regra CASL do pedido (o guard põe `ability`). */
 type AuthorizedAuth = AuthContext & { ability: AppAbility };
-import { BlacklistService, decodeCursor, type ConflictDetail } from "../blacklist/blacklist.service.js";
 
 const STATUSES = ["active", "removed", "all"] as const;
 const DEFAULT_LIMIT = 50;
@@ -115,11 +115,7 @@ function parseListQuery(query: Record<string, unknown>): { q?: string; status: (
   const status = typeof query.status === "string" && (STATUSES as readonly string[]).includes(query.status) ? (query.status as (typeof STATUSES)[number]) : "active";
   let cursor: string | undefined;
   if (typeof query.cursor === "string" && query.cursor !== "") {
-    try {
-      decodeCursor(query.cursor);
-    } catch {
-      throw new BadRequestException("Página inválida.");
-    }
+    if (!UUID_PATTERN.test(query.cursor)) throw new BadRequestException("Página inválida.");
     cursor = query.cursor;
   }
   const raw = query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit);
