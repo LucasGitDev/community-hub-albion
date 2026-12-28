@@ -1,4 +1,4 @@
-import { BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_CODE_PATTERN, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
+import { BAN_ROLE_STATUSES, BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_CODE_PATTERN, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
@@ -639,6 +639,40 @@ export const userNotes = pgTable(
     // A tela lê sempre "as notas deste membro em ordem"; o índice cobre exatamente essa consulta.
     index("user_notes_user_idx").on(t.userId, t.createdAt),
     check("user_notes_body_not_blank", sql`length(btrim(${t.body})) > 0`),
+  ],
+);
+
+export const banRoleStatusEnum = pgEnum("ban_role_status", BAN_ROLE_STATUSES);
+
+/**
+ * Cargos do Discord que um banimento tirou (TASK-113, BL1). Uma linha por cargo e por banimento: `banned_at`
+ * é o mesmo valor de `users.banned_at` naquele banimento, então desbanir e banir de novo nunca misturam
+ * cargos. Gravada **antes** de cada remoção, para o que já saiu não se perder se o processo cair no meio.
+ *
+ * Nunca apagada. `removed` é terminal: nova tentativa só mexe nas linhas que ainda não saíram. `not_removed`
+ * exige motivo (o check abaixo), para a tela nunca mostrar um cargo que falhou sem dizer por quê.
+ */
+export const banRoles = pgTable(
+  "ban_roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    bannedAt: timestamp("banned_at", { withTimezone: true }).notNull(),
+    roleId: text("role_id").notNull(),
+    roleName: text("role_name").notNull(),
+    status: banRoleStatusEnum("status").notNull().default("not_removed"),
+    reason: text("reason"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ban_roles_ban_role_uniq").on(t.userId, t.bannedAt, t.roleId),
+    check(
+      "ban_roles_reason_matches_status",
+      sql`(${t.status} = 'removed' and ${t.reason} is null) or (${t.status} = 'not_removed' and ${t.reason} is not null and length(btrim(${t.reason})) > 0)`,
+    ),
   ],
 );
 

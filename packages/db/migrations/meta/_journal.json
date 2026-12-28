@@ -239,6 +239,13 @@
       "when": 1798467563275,
       "tag": "0033_estorno_leva",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798476312412,
+      "tag": "0034_ban_roles",
+      "breakpoints": true
     }
   ]
 }

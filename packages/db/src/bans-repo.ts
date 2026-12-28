@@ -24,7 +24,7 @@ export interface BanUserInput {
 }
 
 export type BanUserResult =
-  | { ok: true; discordId: string; sessionsRevoked: number }
+  | { ok: true; discordId: string; sessionsRevoked: number; bannedAt: Date }
   | { ok: false; reason: "not_found" | "already_banned" | "self" | "last_admin" | "protected_target" };
 
 /**
@@ -76,9 +76,11 @@ export async function banUser(db: Database, input: BanUserInput): Promise<BanUse
       if (targetRoles.some((r) => r.role === "staff" || r.role === "admin")) return { ok: false, reason: "protected_target" };
     }
 
-    await tx.update(users).set({ bannedAt: new Date(), bannedBy: actorId, banReason: reason, updatedAt: new Date() }).where(eq(users.id, userId));
+    // Um instante só: é o `banned_at` gravado e também a chave dos cargos guardados desse banimento (TASK-113).
+    const bannedAt = new Date();
+    await tx.update(users).set({ bannedAt, bannedBy: actorId, banReason: reason, updatedAt: bannedAt }).where(eq(users.id, userId));
     const revoked = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
-    return { ok: true, discordId: target.discordId, sessionsRevoked: revoked.length };
+    return { ok: true, discordId: target.discordId, sessionsRevoked: revoked.length, bannedAt };
   });
 }
 
@@ -117,6 +119,17 @@ export async function getBanStatusByDiscordId(db: Database, discordId: string): 
     .where(and(eq(users.discordId, discordId), isNotNull(users.bannedAt)));
   if (!row?.bannedAt) return null;
   return { bannedAt: row.bannedAt, banReason: row.banReason ?? "", bannedBy: row.bannedBy };
+}
+
+/**
+ * Staff não mexe em staff nem em admin, banindo ou tentando de novo a remoção de cargos (N2, TASK-113 AC#4).
+ * Mesma regra do `banUser`: só admin passa por cima. Fora da transação, para a nova tentativa.
+ */
+export async function isBanTargetProtected(db: Database, actorId: string, targetId: string): Promise<boolean> {
+  const [actorIsAdmin] = await db.select({ userId: userRoles.userId }).from(userRoles).where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "admin")));
+  if (actorIsAdmin) return false;
+  const targetRoles = await db.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, targetId));
+  return targetRoles.some((r) => r.role === "staff" || r.role === "admin");
 }
 
 /** Só para teste/diagnóstico: quantos admins ativos existem além de um dado usuário. */
