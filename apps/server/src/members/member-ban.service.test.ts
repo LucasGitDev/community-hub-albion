@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import type { BanRoleRemovalView } from "@albion-hub/shared";
 import { describe, expect, it, vi } from "vitest";
+import type { BlacklistService } from "../blacklist/blacklist.service.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 import type { BanRoleRemovalService, BanRoleTarget } from "./ban-role-removal.service.js";
 import { MemberBanService, roleDetails } from "./member-ban.service.js";
@@ -75,7 +76,9 @@ describe("MemberBanService (TASK-050, TASK-113)", () => {
     mocked.findDiscordIdByUserId.mockReset().mockResolvedValue("400000000000000001");
     const timeline = new FakeTimelinePublisher();
     const roles = fakeRoles(view, hangs);
-    const service = new MemberBanService(handle, timeline, roles);
+    // A blacklist tem o próprio teste (blacklist.http.test.ts); aqui só interessa o banimento e a timeline dele.
+    const blacklist = { announceBan: vi.fn(async () => {}), announceUnban: vi.fn(async () => {}) } as unknown as BlacklistService;
+    const service = new MemberBanService(handle, timeline, roles, blacklist);
     return { service, timeline, roles };
   }
 

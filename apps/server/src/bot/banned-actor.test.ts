@@ -133,7 +133,7 @@ describe.skipIf(!baseUrl)("banido não age pelo bot (TASK-112)", () => {
   async function ban(userId: string): Promise<void> {
     const res = await banUser(handle.db, { userId, actorId: boss.id, reason: "motivo de teste 112" });
     // `bannedAt` é o instante gravado no banimento (TASK-113): o teste só confere o que é do banimento em si.
-    expect(res).toEqual({ ok: true, discordId: expect.any(String), sessionsRevoked: expect.any(Number), bannedAt: expect.any(Date) });
+    expect(res).toEqual({ ok: true, discordId: expect.any(String), sessionsRevoked: expect.any(Number), bannedAt: expect.any(Date), blacklist: expect.any(Object) });
   }
 
   // ---- /evento ----
