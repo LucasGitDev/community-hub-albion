@@ -3,7 +3,7 @@ id: doc-005
 title: Decisões v1
 type: specification
 created_date: '2026-09-15 03:22'
-updated_date: '2026-12-28 13:25'
+updated_date: '2026-12-28 13:33'
 ---
 Resultado do grill (R1–R3, 2026-09-15). Referência pra specs e tasks.
 
@@ -342,3 +342,21 @@ Pedido do usuário: servidores parecidos fazem tudo na mão, por mensagem e tóp
 | ME6 | Roles podem ser adicionadas, renomeadas e removidas só naquele evento, sem tocar no template. Remover exige que não haja inscrição ativa na role e **não apaga** o histórico de inscrições canceladas. |
 | ME7 | Horário de início e de fechamento são editáveis até o evento começar, e inscrição fechada pode ser **reaberta** antes do início. |
 | ME8 | Toda mudança manual atualiza o embed e publica na timeline o valor anterior e o novo. |
+
+## Permissões por pessoa — F7 (2026-12-28)
+
+O usuário decidiu seguir o modelo da albion-tesouraria e aprovou o desenho PF1 a PF5. PF6 a PF11 são o detalhamento do agent ao dividir as tasks, a partir do que o código do hub já garante hoje. Substitui a Q13 no que diz respeito a `caller` e `staff`, e encerra os "provisórios" de G3, F6-25 e SP5.
+
+| # | Decisão |
+|---|---|
+| PF1 | **Permissão é por pessoa**, uma capacidade de cada vez, com quem concedeu e quando. A tela Acessos mostra uma caixa por capacidade e uma frase dizendo o que ela libera. |
+| PF2 | O básico do membro continua automático (própria carteira, saque, loja, inscrição), e quem conduz evento sem a capacidade de mexer em qualquer um **só mexe no próprio**. |
+| PF3 | **Caller e Staff viram conjuntos prontos**: um clique marca as caixas, e o admin ajusta por pessoa. Deixam de decidir acesso. |
+| PF4 | **Migração sem perda e sem ganho**: quem é caller ou staff recebe exatamente o que já podia fazer. |
+| PF5 | **Admin** tem acesso total e é o único que concede e remove. Nenhuma capacidade permite conceder outra. |
+| PF6 | Nome da capacidade no formato `dominio:acao`, o mesmo já registrado para a loja (F6-25). Nome desconhecido no banco não concede nada. |
+| PF7 | Remover permissão vale na próxima requisição. O hub lê do banco a cada uma; sem cache. |
+| PF8 | A limpeza diária apaga também as permissões de quem saiu da guilda, e voltar não as devolve (estende N4 e N5). |
+| PF9 | Só admin bane admin ou quem tem alguma capacidade fora do conjunto Caller. Mantém a trava atual, que protege a staff. |
+| PF10 | Marcar split como pago no jogo (SP5) vira capacidade própria. Entra nos dois conjuntos, então nada muda para quem já faz. |
+| PF11 | Toda concessão e remoção publica na timeline quem mudou, de quem, e o que entrou e saiu. |

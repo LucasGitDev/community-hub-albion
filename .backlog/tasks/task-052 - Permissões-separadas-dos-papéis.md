@@ -4,21 +4,34 @@ title: Permissões separadas dos papéis
 status: To Do
 assignee: []
 created_date: '2026-09-17 02:20'
-updated_date: '2026-12-28 13:30'
+updated_date: '2026-12-28 13:33'
 labels:
   - rbac
   - backend
 milestone: m-7
 dependencies: []
-priority: low
+documentation:
+  - doc-005
+priority: high
+type: feature
 ordinal: 5000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Hoje staff é um bloco: quem é staff ganha tudo que staff faz. O usuário quer conceder capacidade a capacidade (ver extrato, banir, editar membro, aprovar saque...) sem depender do papel. Torna definitivas as permissões provisórias das TASK-047 e TASK-049 (banimento). Desenho a combinar antes de implementar.
+Hoje staff é um bloco: quem é staff ganha tudo que staff faz. O admin passa a conceder capacidade a capacidade, por pessoa, como na albion-tesouraria. Desenho aprovado pelo usuário em 2026-12-28 (decisões PF1 a PF11 no doc-005).
+
+Torna definitivas as permissões provisórias da gestão de membros, do banimento, da loja e do split pago no jogo. Entregue em partes; cada parte pode ir para produção sozinha sem ninguém perder nem ganhar acesso.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 O admin concede e remove cada capacidade por pessoa no painel
+- [ ] #2 Quem era caller ou staff antes da migração consegue fazer exatamente as mesmas coisas depois dela
+- [ ] #3 API, bot e painel decidem pela mesma lista de permissões
+- [ ] #4 Só admin concede ou remove permissão
+<!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->

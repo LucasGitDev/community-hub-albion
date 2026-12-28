@@ -1,0 +1,60 @@
+---
+id: TASK-052.02
+title: 'F7.2: permissões gravadas por pessoa, valendo na API e no bot'
+status: To Do
+assignee: []
+created_date: '2026-12-28 13:33'
+labels: []
+milestone: m-7
+dependencies:
+  - TASK-052.01
+references:
+  - packages/db/src/schema.ts
+  - packages/db/src/guild-cleanup-repo.ts
+  - packages/db/src/bans-repo.ts
+  - apps/server/src/auth/authorize.ts
+  - apps/server/src/admin/admin-users.controller.ts
+documentation:
+  - doc-005
+parent_task_id: TASK-052
+priority: high
+type: feature
+ordinal: 16000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Segunda parte da F7 (PF1, PF4, PF7, PF8, PF9 e PF11 no doc-005). As capacidades passam a ser gravadas por pessoa e lidas pela API e pelo bot no lugar dos papéis caller e staff. Membro e admin continuam como papel.
+
+A tela Papéis atual segue funcionando até a próxima parte: marcar Caller ou Staff nela aplica o conjunto.
+
+Dois pontos dependem do papel e viram falha de segurança se ficarem para trás: a limpeza diária, que só apaga papéis, e a trava que impede a staff de banir a própria staff.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A migration dá a cada caller e staff o conjunto equivalente, não apaga nenhum dado e pode rodar em banco vazio
+- [ ] #2 Teste da migration com pessoas caller, staff, as duas, só membro e admin prova que ninguém ganhou nem perdeu acesso
+- [ ] #3 API e todos os comandos e botões do bot decidem pelas permissões gravadas, por um caminho único
+- [ ] #4 Remover uma permissão vale na requisição seguinte, sem a pessoa sair e entrar
+- [ ] #5 Rotas de ler e substituir as permissões de uma pessoa respondem 403 para quem não é admin e recusam capacidade desconhecida
+- [ ] #6 Duas gravações simultâneas nas permissões da mesma pessoa não misturam os dois conjuntos
+- [ ] #7 Quem sai da guilda perde as permissões na limpeza diária e não as recupera ao voltar
+- [ ] #8 Quem não é admin não consegue banir admin nem quem tem capacidade fora do conjunto Caller
+- [ ] #9 Remover o conjunto Caller de quem também é Staff não tira capacidade que o Staff ainda dá
+- [ ] #10 Cada mudança publica na timeline quem mudou, de quem, e o que entrou e saiu; salvar sem mudar nada não publica
+<!-- AC:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 pnpm quality sem falha bloqueante; resumo do gate colado nas notas
+- [ ] #2 Cada AC verificado com evidência objetiva (teste, e2e, screenshot ou saída de comando), nunca só leitura de código
+- [ ] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
+- [ ] #4 UI alterada: fluxo coberto por e2e e screenshots desktop 1280 e mobile 400 revisados pelo agent
+- [ ] #5 Comportamento confere com decisões do doc-005 (Qs citadas) e nada fora do escopo da task
+- [ ] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
+- [ ] #7 Operação nova que muda estado publica na timeline depois do commit (ator, alvo, valor, ID), com teste que comprova; falha ao publicar nunca derruba a operação
+- [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
+- [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
+<!-- DOD:END -->
