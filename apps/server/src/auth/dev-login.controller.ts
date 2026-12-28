@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, HttpCode, Inject, Post, Req, Res } from "@nestjs/common";
-import { createSession, getBanStatusByDiscordId, grantRole, insertLedgerEntry, markLeftGuildForDev, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { createSession, getBanStatusByDiscordId, grantRole, insertLedgerEntry, markLeftGuildForDev, openVoiceSession, setEventVoiceChannelForDev, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import { ROLES, validateNick } from "@albion-hub/shared";
 import type { Request, Response } from "express";
 import { z } from "zod";
@@ -7,6 +7,13 @@ import type { Env } from "../config/env.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { isSameOriginRequest, SESSION_COOKIE, sessionCookieOptions, sessionExpiresAt } from "../domain/auth.js";
 import { AUTH_ENV } from "./auth.controller.js";
+
+const devCallSchema = z.object({
+  eventId: z.string().uuid(),
+  channelId: z.string().regex(/^\d{17,20}$/),
+  /** Quem entra na call agora: sessão de voz aberta no canal, como o listener de voz faria. */
+  discordIds: z.array(z.string().regex(/^\d{17,20}$/)).max(50),
+});
 
 const devLoginSchema = z.object({
   discordId: z.string().regex(/^\d{17,20}$/),
@@ -52,6 +59,23 @@ export class DevLoginController {
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(AUTH_ENV) private readonly env: Env,
   ) {}
+
+  /**
+   * Seam de dev para o e2e da regra da call (TASK-093): põe o canal de voz no evento e abre a sessão de voz
+   * de quem está na call, sem bot. Mesma guarda do dev-login (origem same-origin; registrado só com AUTH_DEV_LOGIN).
+   */
+  @Post("dev-call")
+  @HttpCode(204)
+  async call(@Req() req: Request, @Body() body: unknown): Promise<void> {
+    const headers = { origin: typeof req.headers.origin === "string" ? req.headers.origin : undefined, secFetchSite: typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"] : undefined };
+    if (!isSameOriginRequest(headers, this.env.PUBLIC_URL)) throw new ForbiddenException("Requisição de outra origem recusada.");
+    const parsed = devCallSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException("Dados de call de desenvolvimento inválidos.");
+    const { eventId, channelId, discordIds } = parsed.data;
+    await setEventVoiceChannelForDev(this.handle.db, eventId, channelId);
+    const at = new Date();
+    for (const discordUserId of discordIds) await openVoiceSession(this.handle.db, { discordUserId, channelId, at });
+  }
 
   @Post("dev-login")
   @HttpCode(204)

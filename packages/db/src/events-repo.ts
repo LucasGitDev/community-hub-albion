@@ -445,3 +445,11 @@ export function changeEventDetails(db: Database, eventId: string, fields: { name
 export async function setEventDiscordMessageId(db: Database, eventId: string, messageId: string | null): Promise<void> {
   await db.update(events).set({ discordMessageId: messageId }).where(eq(events.id, eventId));
 }
+
+/**
+ * Só o seam de dev (e2e, com AUTH_DEV_LOGIN): põe o canal de voz no evento como o bot faz no início, sem
+ * bot. Quem chama em produção não existe: o canal nasce no fluxo de início, nunca aqui.
+ */
+export async function setEventVoiceChannelForDev(db: Database, eventId: string, channelId: string): Promise<void> {
+  await db.update(events).set({ voiceChannelId: channelId }).where(eq(events.id, eventId));
+}
