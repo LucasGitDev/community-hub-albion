@@ -9,16 +9,20 @@ import {
   listEventsOccupancy,
   listMemberNicks,
   listUserEventSignups,
+  listWaitlistAcceptCharges,
   moveEventSignup,
+  removeEventSignup,
   type AddLateEventSignupResult,
   type DbHandle,
   type JoinEventRoleResult,
   type LeaveEventResult,
   type MoveEventSignupResult,
+  type RemoveEventSignupResult,
+  type SignupPrevious,
 } from "@albion-hub/db";
-import { ENTRY_FEE_REFUND_REASONS, type EventMemberDto, type EventOccupancyDto, type EventSignupDto } from "@albion-hub/shared";
+import { ENTRY_FEE_REFUND_REASONS, formatAmount, type EventMemberDto, type EventOccupancyDto, type EventSignupDto } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
-import { TIMELINE_PUBLISHER, type TimelineAction, type TimelinePublisher } from "../domain/timeline.js";
+import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { loadTimelinePeople, publishAfterCommit, TIMELINE_LOGGER } from "../timeline/timeline-people.js";
 import { ListenerSet } from "../members/listener-set.js";
 
@@ -30,10 +34,13 @@ import { ListenerSet } from "../members/listener-set.js";
  */
 export type JoinSignupResult = JoinEventRoleResult | { ok: false; reason: "banned"; banReason: string };
 
+/** Aceite de quem não está inscrito: a recusa por banimento vem antes de qualquer escrita (TASK-093, item 4). */
+export type LateSignupResult = AddLateEventSignupResult | { ok: false; reason: "banned"; banReason: string };
+
 export interface EventSignupChangedEvent {
   eventId: string;
-  /** `join` cobre entrar e trocar de role; `move` é o caller/owner mexendo na lista (AC#4). */
-  change: "join" | "leave" | "move";
+  /** `join` cobre entrar, trocar de role e a adição no meio da call; `move` é o caller/owner mexendo na lista (AC#4); `remove` é a retirada em andamento (TASK-093). */
+  change: "join" | "leave" | "move" | "remove";
   signup: EventSignupDto;
   /** Quem subiu da espera na mesma operação, se alguém subiu. */
   promoted: EventSignupDto | null;
@@ -98,20 +105,100 @@ export class EventSignupsService {
   }
 
   /**
-   * Inscrição no meio da call (TASK-086, PE7/PE8). Passa pelo serviço para a lista publicada no Discord
-   * atualizar como em qualquer outra entrada; a timeline dela é de quem perguntou na call.
+   * Inscrição no meio da call (TASK-086, PE7/PE8), pela pergunta do bot **ou** pelo painel (TASK-093, item 4).
+   * Passa pelo serviço para a lista publicada no Discord atualizar, e a timeline sai daqui, uma vez só.
    */
-  async addLate(input: { eventId: string; userId: string; slotId: string; actorUserId: string }): Promise<AddLateEventSignupResult> {
+  async addLate(input: { eventId: string; userId: string; slotId: string; actorUserId: string }): Promise<LateSignupResult> {
+    const ban = await getBanStatus(this.handle.db, input.userId);
+    if (ban) return { ok: false, reason: "banned", banReason: ban.banReason };
     const result = await addLateEventSignup(this.handle.db, input);
-    if (result.ok) await this.emit(input.eventId, "join", result);
+    if (!result.ok) return result;
+    await this.emit(input.eventId, "join", result);
+    await publishAfterCommit(this.timeline, this.logger, async () => {
+      const [people, event] = await Promise.all([loadTimelinePeople(this.handle.db, [input.actorUserId, input.userId]), getEvent(this.handle.db, input.eventId)]);
+      return {
+        action: "event.late_signup_added",
+        summary: `Inscrito no meio da call: ${event?.name ?? "evento"}`,
+        actor: people.actor(input.actorUserId),
+        target: people.target(input.userId),
+        recordId: result.signup.id,
+        details: [
+          { name: "Evento", value: event?.name ?? "evento" },
+          { name: "Role", value: result.signup.roleName },
+          { name: "Presença conta a partir de", value: result.presenceFrom.toISOString() },
+          ...(result.charged ? [{ name: "Taxa de entrada", value: formatAmount(result.charged, "buffunfa") }] : []),
+        ],
+      };
+    });
     return result;
   }
 
-  /** Caller/owner move alguém entre role e espera (AC#4). */
+  /** Caller/owner move alguém entre role e espera (AC#4). Com o evento em andamento, publica a troca ou o aceite (TASK-093). */
   async move(eventId: string, userId: string, target: { kind: "role"; slotId: string } | { kind: "waitlist" }, actorUserId: string): Promise<MoveEventSignupResult> {
     const result = await moveEventSignup(this.handle.db, { eventId, userId, target, actorUserId });
-    if (result.ok) await this.emit(eventId, "move", result);
+    if (!result.ok) return result;
+    await this.emit(eventId, "move", result);
+    // Antes do início a lista muda sem registro próprio (T8). Em andamento cada mudança é uma decisão do caller, e fica registrada.
+    if (result.eventStatus === "running") await this.publishRunningMove(result, actorUserId);
     return result;
+  }
+
+  /** Tira um inscrito com o evento em andamento (TASK-093, item 5). Não devolve taxa (F6-13). */
+  async remove(eventId: string, userId: string, actorUserId: string): Promise<RemoveEventSignupResult> {
+    const result = await removeEventSignup(this.handle.db, { eventId, userId, actorUserId });
+    if (!result.ok) return result;
+    await this.emit(eventId, "remove", { ...result, promoted: null });
+    await publishAfterCommit(this.timeline, this.logger, async () => {
+      const [people, event] = await Promise.all([loadTimelinePeople(this.handle.db, [actorUserId, userId]), getEvent(this.handle.db, eventId)]);
+      const eventName = event?.name ?? "evento";
+      return {
+        action: "event.signup_removed",
+        summary: `Tirado do evento: ${eventName}`,
+        actor: people.actor(actorUserId),
+        target: people.target(userId),
+        recordId: result.signup.id,
+        details: [
+          { name: "Evento", value: eventName },
+          { name: "Antes", value: describePrevious(result.previous) },
+          { name: "Depois", value: "fora do evento" },
+        ],
+      };
+    });
+    return result;
+  }
+
+  /** Ids da espera que aceitar agora cobraria taxa. Quem chama só pode ser quem edita o evento (o controller decide). */
+  acceptCharges(eventId: string): Promise<string[]> {
+    return listWaitlistAcceptCharges(this.handle.db, eventId);
+  }
+
+  /**
+   * Registro de troca ou aceite com o evento em andamento (TASK-093). Confirmado trocando de role é
+   * `event.signup_role_changed`; quem estava na espera e ganha vaga é `event.signup_accepted`, com a taxa
+   * cobrada de novo no mesmo registro. Falha de montagem vira aviso no log e a troca segue.
+   */
+  private publishRunningMove(result: Extract<MoveEventSignupResult, { ok: true }>, actorUserId: string): Promise<void> {
+    const accepted = result.previous.status === "waitlist";
+    return publishAfterCommit(this.timeline, this.logger, async (): Promise<TimelineEntry> => {
+      const [people, event] = await Promise.all([loadTimelinePeople(this.handle.db, [actorUserId, result.signup.userId]), getEvent(this.handle.db, result.signup.eventId)]);
+      const eventName = event?.name ?? "evento";
+      const action: TimelineAction = accepted ? "event.signup_accepted" : "event.signup_role_changed";
+      const details = [
+        { name: "Evento", value: eventName },
+        { name: "Antes", value: describePrevious(result.previous) },
+        { name: "Depois", value: accepted ? `confirmado: ${result.signup.roleName}` : result.signup.roleName },
+        ...(accepted ? [{ name: "Presença conta a partir de", value: result.signup.createdAt }] : []),
+        ...(result.charged ? [{ name: "Taxa de entrada", value: formatAmount(result.charged, "buffunfa") }] : []),
+      ];
+      return {
+        action,
+        summary: `${accepted ? "Aceito da espera" : "Trocou de role"}: ${eventName}`,
+        actor: people.actor(actorUserId),
+        target: people.target(result.signup.userId),
+        recordId: result.signup.id,
+        details,
+      };
+    });
   }
 
   /** Timeline (TASK-078): taxa de entrada cobrada ou devolvida, depois do commit da inscrição (T5). */
@@ -134,4 +221,10 @@ export class EventSignupsService {
   private emit(eventId: string, change: EventSignupChangedEvent["change"], result: { signup: EventSignupDto; promoted: EventSignupDto | null }): Promise<void> {
     return this.listeners.emit({ eventId, change, signup: result.signup, promoted: result.promoted }, `evento ${eventId}`);
   }
+}
+
+/** "Tank (confirmado)" / "Tank (espera 2)": o que a inscrição era antes da mudança, numa linha. */
+function describePrevious(previous: SignupPrevious): string {
+  const status = previous.status === "confirmed" ? "confirmado" : `espera ${previous.position}`;
+  return `${previous.roleName} (${status})`;
 }

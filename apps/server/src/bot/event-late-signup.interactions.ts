@@ -146,6 +146,7 @@ export class EventLateSignupInteractions {
       if (result.reason === "unknown_role") return EVENT_LATE_REPLIES.unknownRole;
       if (result.reason === "not_running") return EVENT_LATE_REPLIES.notRunning(result.status);
       if (result.reason === "insufficient_funds") return EVENT_LATE_REPLIES.insufficientFunds(person.displayName, result.fee);
+      if (result.reason === "banned") return EVENT_LATE_REPLIES.banned(person.displayName);
       if (result.reason === "role_full") {
         const free = await listEventFreeRoleSlots(this.handle.db, ticket.eventId);
         // Encheu enquanto ele decidia: oferece de novo o que sobrou, em vez de mandar clicar tudo outra vez.
@@ -160,22 +161,7 @@ export class EventLateSignupInteractions {
     // Último do lote respondido: a pergunta inteira acabou e os botões dela param de valer.
     if (ticket.people.every((p) => ticket.accepted.has(p.discordUserId))) this.questions.resolveTicket(ticket.id);
 
-    await publishAfterCommit(this.timeline, this.logger, async () => {
-      const people = await loadTimelinePeople(this.handle.db, [actorUserId, targetUserId]);
-      return {
-        action: "event.late_signup_added" as const,
-        summary: `Inscrito no meio da call: ${ticket.eventName}`,
-        actor: people.actor(actorUserId),
-        target: people.target(targetUserId),
-        recordId: signup.id,
-        details: [
-          { name: "Evento", value: ticket.eventName },
-          { name: "Role", value: signup.roleName },
-          { name: "Presença conta a partir de", value: result.presenceFrom.toISOString() },
-          ...(result.charged ? [{ name: "Taxa de entrada", value: `${result.charged} Buffunfa` }] : []),
-        ],
-      };
-    });
+    // A timeline do aceite sai do serviço de inscrição (TASK-093): é o mesmo registro para a pergunta e para o painel.
 
     const done = EVENT_LATE_REPLIES.added(person.displayName, signup.roleName);
     return result.charged ? `${done}\n${EVENT_LATE_REPLIES.charged(person.displayName, result.charged)}` : done;

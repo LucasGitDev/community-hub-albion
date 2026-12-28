@@ -1,0 +1,385 @@
+import "reflect-metadata";
+import type { INestApplication } from "@nestjs/common";
+import { Test } from "@nestjs/testing";
+import { banUser, createDb, createSession, getLedgerBalance, grantRole, insertLedgerEntry, runMigrations, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import type { EventDto, EventSignupDto, Role } from "@albion-hub/shared";
+import { sql } from "drizzle-orm";
+import request from "supertest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { AppModule, configureApp } from "../app.module.js";
+import { EventSignupsService, type EventSignupChangedEvent } from "./event-signups.service.js";
+import { parseEnv } from "../config/env.js";
+import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
+
+/**
+ * Inscrição com o evento em andamento pela API (TASK-093, PARTE 1). Contra Postgres real e o app Nest
+ * de verdade: rotas, autorização, mensagens, timeline e o aviso que atualiza o embed.
+ */
+
+const baseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: testes HTTP de inscrição em andamento não podem ser pulados");
+
+const PUBLIC_URL = "http://localhost:3000";
+const timeline = new FakeTimelinePublisher();
+const MISSING = "00000000-0000-4000-8000-000000000000";
+
+describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)", () => {
+  let app: INestApplication;
+  let handle: DbHandle;
+  let caller: string;
+  let outroCaller: string;
+  let staff: string;
+  let membro: string;
+  let outro: string;
+  let membroId: string;
+  let outroId: string;
+  let alvoId: string;
+  let banidoId: string;
+  let callerId: string;
+  let templateId: string;
+  const changes: EventSignupChangedEvent[] = [];
+
+  beforeAll(async () => {
+    const target = new URL(baseUrl!);
+    const name = `${target.pathname.slice(1)}_server_event_signups_running`;
+    target.pathname = `/${name}`;
+    const admin = createDb(baseUrl!, { max: 1 });
+    await admin.db.execute(sql.raw(`drop database if exists "${name}" with (force)`));
+    await admin.db.execute(sql.raw(`create database "${name}"`));
+    await admin.close();
+    await runMigrations(target.toString());
+    handle = createDb(target.toString());
+    const parsed = parseEnv({
+      DISCORD_TOKEN: "a.b.c",
+      GUILD_ID: "123456789012345678",
+      DATABASE_URL: target.toString(),
+      NODE_ENV: "test",
+      DISCORD_CLIENT_ID: "223456789012345678",
+      DISCORD_CLIENT_SECRET: "secret",
+      DISCORD_MEMBER_ROLE_ID: "323456789012345678",
+      DISCORD_STAFF_CHANNEL_ID: "423456789012345678",
+      DISCORD_EVENTS_CHANNEL_ID: "523456789012345678",
+      DISCORD_WAITING_VOICE_CHANNEL_ID: "623456789012345678",
+      DISCORD_EVENT_CATEGORY_ID: "723456789012345678",
+      PUBLIC_URL,
+    });
+    if (!parsed.ok) throw new Error(parsed.message);
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: false, timeline })] }).compile();
+    app = configureApp(moduleRef.createNestApplication({ logger: false }));
+    await app.listen(0, "127.0.0.1");
+    app.get(EventSignupsService).onSignupChanged((e) => void changes.push(e));
+
+    [caller, outroCaller, staff, membro, outro] = await Promise.all([
+      login("930000000000000001", ["member", "caller"]),
+      login("930000000000000002", ["member", "caller"]),
+      login("930000000000000003", ["member", "staff"]),
+      login("930000000000000004", ["member"]),
+      login("930000000000000005", ["member"]),
+    ]);
+    callerId = await userId("930000000000000001");
+    membroId = await userId("930000000000000004");
+    outroId = await userId("930000000000000005");
+    alvoId = await userId("930000000000000006");
+    banidoId = await userId("930000000000000007");
+    const roles = (await http().get("/api/event-roles").set("Cookie", staff)).body.roles as { id: string; name: string }[];
+    const template = await send("post", "/api/event-templates", staff, {
+      name: "Em andamento",
+      minPartySize: 1,
+      maxPartySize: null,
+      roles: [
+        { roleId: roles.find((r) => r.name === "Tank")!.id, slots: 1, buffunfaMin: 0, buffunfaMax: 0 },
+        { roleId: roles.find((r) => r.name === "Healer")!.id, slots: 2, buffunfaMin: 0, buffunfaMax: 0 },
+      ],
+    });
+    templateId = template.body.id;
+  }, 60_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await handle?.close();
+  });
+
+  beforeEach(() => {
+    timeline.clear();
+    changes.length = 0;
+  });
+
+  async function login(discordId: string, roles: Role[]) {
+    const user = await upsertUserByDiscordId(handle.db, { discordId, discordUsername: `u${discordId.slice(-3)}` });
+    for (const role of roles) await grantRole(handle.db, user.id, role);
+    const { token } = await createSession(handle.db, user.id, new Date(Date.now() + 3_600_000));
+    return `ah_session=${token}`;
+  }
+
+  const userId = async (discordId: string) => (await upsertUserByDiscordId(handle.db, { discordId, discordUsername: `u${discordId.slice(-3)}` })).id;
+  const http = () => request(app.getHttpServer());
+  const send = (method: "post" | "patch" | "delete", path: string, cookie: string | null, body: object = {}, origin = PUBLIC_URL) => {
+    const req = http()[method](path).set("Origin", origin);
+    if (cookie) req.set("Cookie", cookie);
+    return req.send(body);
+  };
+  const balance = (id: string) => getLedgerBalance(handle.db, id, "buffunfa");
+
+  /** Membro novo por caso: saldo e inscrição não se misturam com os outros testes que compartilham os usuários fixos. */
+  let seq = 0;
+  async function freshMember(buffunfa: bigint) {
+    const discordId = `93900000000000${String(++seq).padStart(4, "0")}`;
+    const cookie = await login(discordId, ["member"]);
+    const id = await userId(discordId);
+    await giveBuffunfa(id, buffunfa);
+    return { cookie, id };
+  }
+  const giveBuffunfa = (id: string, amount: bigint) => insertLedgerEntry(handle.db, { userId: id, currency: "buffunfa", amount, kind: "adjustment", memo: "saldo do teste" });
+
+  /** Evento com taxa, aberto, Tank (1) e Healer (2) pelo caminho do painel. */
+  async function openPaidEvent(name: string, entryFee = "10") {
+    const created = await send("post", "/api/events", caller, { templateId, name });
+    const event = created.body as EventDto;
+    expect((await send("patch", `/api/events/${event.id}/entry-fee`, caller, { entryFee })).status).toBe(200);
+    expect((await send("post", `/api/events/${event.id}/transitions/open`, caller)).status).toBe(200);
+    return { event, tank: event.roles.find((r) => r.name === "Tank")!, healer: event.roles.find((r) => r.name === "Healer")! };
+  }
+
+  const join = (cookie: string, eventId: string, slotId: string) => send("post", `/api/events/${eventId}/signups`, cookie, { slotId });
+  const start = (eventId: string) => send("post", `/api/events/${eventId}/transitions/start`, caller);
+  const list = async (cookie: string, eventId: string) => (await http().get(`/api/events/${eventId}/signups`).set("Cookie", cookie)).body.signups as (EventSignupDto & { chargeOnAccept?: boolean })[];
+  const signupOf = async (cookie: string, eventId: string, uid: string) => (await list(cookie, eventId)).find((s) => s.userId === uid && s.status !== "cancelled");
+
+  /** Evento em andamento com titular na Tank (membro) e Healer livre, taxa 10. */
+  async function runningWithHolder(name: string) {
+    const { event, tank, healer } = await openPaidEvent(name);
+    await giveBuffunfa(membroId, 100n);
+    await giveBuffunfa(outroId, 100n);
+    await giveBuffunfa(alvoId, 100n);
+    expect((await join(membro, event.id, tank.id)).status).toBe(200);
+    expect((await start(event.id)).status).toBe(200);
+    timeline.clear(); // o setup (abrir e iniciar) publica por conta própria; o teste olha só o que ele fizer
+    return { event, tank, healer };
+  }
+
+  describe("troca de role (item 1)", () => {
+    it("o dono troca um confirmado de role sem cobrar, publica na timeline e avisa o embed", async () => {
+      const { event, healer } = await runningWithHolder("Troca pela API");
+      const before = await balance(membroId);
+      const res = await send("patch", `/api/events/${event.id}/signups/${membroId}`, caller, { target: "role", slotId: healer.id });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ roleName: "Healer", status: "confirmed", decidedByUserId: callerId });
+      expect(await balance(membroId)).toBe(before);
+      const entry = timeline.only("event.signup_role_changed");
+      expect(entry.actor).toMatchObject({ kind: "user", userId: callerId });
+      expect(entry.target).toMatchObject({ id: membroId });
+      expect(entry.details).toEqual(expect.arrayContaining([{ name: "Antes", value: "Tank (confirmado)" }, { name: "Depois", value: "Healer" }]));
+      expect(entry.recordId).toBe(res.body.id);
+      expect(changes.map((c) => c.change)).toContain("move");
+    });
+
+    it("recusa confirmado indo para a espera com o evento em andamento, sem publicar nada", async () => {
+      const { event } = await runningWithHolder("Sem espera pela API");
+      const res = await send("patch", `/api/events/${event.id}/signups/${membroId}`, caller, { target: "waitlist" });
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/tir/i);
+      expect(timeline.entries).toEqual([]);
+    });
+
+    it("role lotada em andamento usa a mensagem que sugere abrir vaga", async () => {
+      const { event, tank, healer } = await openPaidEvent("Lotada pela API");
+      expect((await join(membro, event.id, tank.id)).status).toBe(200);
+      expect((await join(outro, event.id, healer.id)).status).toBe(200);
+      await giveBuffunfa(outroId, 100n);
+      expect((await start(event.id)).status).toBe(200);
+      const res = await send("patch", `/api/events/${event.id}/signups/${outroId}`, caller, { target: "role", slotId: tank.id });
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe("Essa role está lotada. Abra mais uma vaga nela ou tire alguém antes.");
+    });
+  });
+
+  describe("aceite da espera (item 2 e 3)", () => {
+    it("dá vaga livre a quem está na espera, cobra a taxa de novo e avisa a timeline com o valor", async () => {
+      const { event, tank } = await openPaidEvent("Aceite pela API");
+      await giveBuffunfa(membroId, 100n);
+      await giveBuffunfa(outroId, 100n);
+      expect((await join(membro, event.id, tank.id)).status).toBe(200);
+      const queued = await join(outro, event.id, tank.id);
+      expect(queued.body.status).toBe("waitlist");
+      expect((await start(event.id)).status).toBe(200);
+      expect((await send("delete", `/api/events/${event.id}/signups/${membroId}`, caller)).status).toBe(200);
+      timeline.clear();
+      const before = await balance(outroId);
+      const res = await send("patch", `/api/events/${event.id}/signups/${outroId}`, caller, { target: "role", slotId: tank.id });
+      expect(res.status).toBe(200);
+      expect(await balance(outroId)).toBe(before - 10n);
+      const entry = timeline.only("event.signup_accepted");
+      expect(entry.details).toEqual(expect.arrayContaining([{ name: "Taxa de entrada", value: "10 BUF" }]));
+      expect(entry.recordId).toBe(res.body.id);
+    });
+
+    it("saldo insuficiente recusa com mensagem sem o saldo nem o quanto falta", async () => {
+      const { event, tank } = await openPaidEvent("Sem saldo pela API");
+      await giveBuffunfa(membroId, 100n);
+      const pobre = await freshMember(10n);
+      expect((await join(membro, event.id, tank.id)).status).toBe(200);
+      expect((await join(pobre.cookie, event.id, tank.id)).body.status).toBe("waitlist");
+      expect((await start(event.id)).status).toBe(200);
+      await insertLedgerEntry(handle.db, { userId: pobre.id, currency: "buffunfa", amount: -10n, kind: "adjustment", memo: "gasto do teste" });
+      expect((await send("delete", `/api/events/${event.id}/signups/${membroId}`, caller)).status).toBe(200);
+      timeline.clear();
+      const res = await send("patch", `/api/events/${event.id}/signups/${pobre.id}`, caller, { target: "role", slotId: tank.id });
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe("Essa pessoa não tem Buffunfa suficiente para a taxa de 10 BUF.");
+      expect(res.text).not.toMatch(/Faltam|saldo/i);
+      expect(timeline.entries).toEqual([]);
+    });
+  });
+
+  describe("adição de membro não inscrito (item 4)", () => {
+    it("o dono adiciona alguém pelo painel: cobra, grava presença, publica e avisa o embed", async () => {
+      const { event, healer } = await runningWithHolder("Adição pela API");
+      const novo = await freshMember(100n);
+      const res = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: novo.id, slotId: healer.id });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ userId: novo.id, roleName: "Healer", status: "confirmed" });
+      expect(await balance(novo.id)).toBe(90n);
+      const entry = timeline.only("event.late_signup_added");
+      expect(entry.actor).toMatchObject({ kind: "user", userId: callerId });
+      expect(entry.target).toMatchObject({ id: novo.id });
+      expect(entry.details?.map((d) => d.name)).toEqual(["Evento", "Role", "Presença conta a partir de", "Taxa de entrada"]);
+      expect(entry.recordId).toBe(res.body.id);
+      expect(changes.map((c) => c.change)).toContain("join");
+    });
+
+    it("recusa banido, membro que não existe, quem já está inscrito e role lotada", async () => {
+      const { event, tank, healer } = await runningWithHolder("Recusas pela API");
+      await banUser(handle.db, { userId: banidoId, actorId: callerId, reason: "teste" });
+      await giveBuffunfa(banidoId, 100n);
+      const banned = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: banidoId, slotId: healer.id });
+      expect(banned.status).toBe(403);
+      expect(await balance(banidoId)).toBe(100n);
+      expect((await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: MISSING, slotId: healer.id })).status).toBe(404);
+      expect((await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: membroId, slotId: healer.id })).status).toBe(409);
+      expect((await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: alvoId, slotId: tank.id })).body.message).toBe(
+        "Essa role está lotada. Abra mais uma vaga nela ou tire alguém antes.",
+      );
+      expect(timeline.entries.map((e) => e.action)).toEqual([]);
+    });
+
+    it("sem saldo recusa e não publica nada", async () => {
+      const { event, healer } = await runningWithHolder("Sem saldo na adição");
+      const pobre = await freshMember(3n);
+      const res = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: pobre.id, slotId: healer.id });
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe("Essa pessoa não tem Buffunfa suficiente para a taxa de 10 BUF.");
+      expect(res.text).not.toMatch(/Faltam|saldo|3 BUF/i);
+      expect(timeline.entries).toEqual([]);
+    });
+
+    it("o corpo é validado: sem userId ou com role inválida vira 400", async () => {
+      const { event, healer } = await runningWithHolder("Corpo inválido");
+      expect((await send("post", `/api/events/${event.id}/signups/late`, caller, { slotId: healer.id })).status).toBe(400);
+      expect((await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: alvoId, slotId: "healer" })).status).toBe(400);
+      expect((await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: "me", slotId: healer.id })).status).toBe(400);
+    });
+
+    it("fora do evento em andamento a adição é recusada", async () => {
+      const { event, healer } = await openPaidEvent("Adição com evento aberto");
+      const res = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: alvoId, slotId: healer.id });
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/em andamento/);
+    });
+  });
+
+  describe("tirar inscrito (item 5)", () => {
+    it("o dono tira um confirmado: sem devolver taxa, publica na timeline e avisa o embed", async () => {
+      const { event } = await runningWithHolder("Tirar pela API");
+      const before = await balance(membroId);
+      const res = await send("delete", `/api/events/${event.id}/signups/${membroId}`, caller);
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe("cancelled");
+      expect(await balance(membroId)).toBe(before);
+      const entry = timeline.only("event.signup_removed");
+      expect(entry.actor).toMatchObject({ kind: "user", userId: callerId });
+      expect(entry.target).toMatchObject({ id: membroId });
+      expect(entry.details).toEqual(expect.arrayContaining([{ name: "Antes", value: "Tank (confirmado)" }]));
+      expect(changes.map((c) => c.change)).toContain("remove");
+    });
+
+    it("sair pelo próprio botão ainda funciona e a rota /signups/me não cai em :userId", async () => {
+      const { event, healer } = await openPaidEvent("Sair continua funcionando");
+      await giveBuffunfa(membroId, 100n);
+      expect((await join(membro, event.id, healer.id)).status).toBe(200);
+      const left = await send("delete", `/api/events/${event.id}/signups/me`, membro);
+      expect(left.status).toBe(200);
+      expect(left.body.status).toBe("cancelled");
+    });
+
+    it("antes do início a retirada é recusada com a mensagem de status", async () => {
+      const { event, healer } = await openPaidEvent("Retirada antes do início");
+      expect((await join(membro, event.id, healer.id)).status).toBe(200);
+      timeline.clear();
+      const res = await send("delete", `/api/events/${event.id}/signups/${membroId}`, caller);
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/em andamento/);
+      expect(timeline.entries).toEqual([]);
+    });
+  });
+
+  describe("quem pode mexer (item 10)", () => {
+    it("membro comum, outro caller e sem sessão não mexem na lista de quem já está em andamento", async () => {
+      const { event, healer } = await runningWithHolder("Autorização");
+      const body = { userId: alvoId, slotId: healer.id };
+      for (const cookie of [membro, outroCaller]) {
+        const add = await send("post", `/api/events/${event.id}/signups/late`, cookie, body);
+        expect(add.status).toBe(403);
+        expect(add.text).not.toContain("Autorização");
+        const drop = await send("delete", `/api/events/${event.id}/signups/${membroId}`, cookie);
+        expect(drop.status).toBe(403);
+        const move = await send("patch", `/api/events/${event.id}/signups/${membroId}`, cookie, { target: "role", slotId: healer.id });
+        expect(move.status).toBe(403);
+      }
+      expect((await send("post", `/api/events/${event.id}/signups/late`, null, body)).status).toBe(401);
+      expect((await send("delete", `/api/events/${event.id}/signups/${membroId}`, null)).status).toBe(401);
+      expect(timeline.entries).toEqual([]);
+      expect((await signupOf(membro, event.id, membroId))!.status).toBe("confirmed");
+    });
+
+    it("staff também pode, e a origem errada é recusada", async () => {
+      const { event, healer } = await runningWithHolder("Staff");
+      expect((await send("post", `/api/events/${event.id}/signups/late`, staff, { userId: alvoId, slotId: healer.id })).status).toBe(200);
+      expect((await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: outroId, slotId: healer.id }, "https://evil.example")).status).toBe(403);
+    });
+
+    it("evento arquivado continua recusado", async () => {
+      const { event, healer } = await runningWithHolder("Arquivado");
+      expect((await send("post", `/api/events/${event.id}/transitions/finish`, caller)).status).toBe(200);
+      expect((await send("post", `/api/events/${event.id}/transitions/archive`, caller)).status).toBe(200);
+      const res = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: alvoId, slotId: healer.id });
+      expect(res.status).toBe(409);
+    });
+  });
+
+  describe("timeline que falha (T6)", () => {
+    it("publicador que lança não derruba a tirada: a operação fica gravada", async () => {
+      const { event } = await runningWithHolder("Timeline quebrada");
+      const broken = new EventSignupsService(handle, { publish: () => { throw new Error("discord fora do ar"); } });
+      const result = await broken.remove(event.id, membroId, callerId);
+      expect(result).toMatchObject({ ok: true, signup: { status: "cancelled" } });
+      expect((await signupOf(caller, event.id, membroId))).toBeUndefined();
+    });
+  });
+
+  describe("lista para o painel (chargeOnAccept)", () => {
+    it("o dono vê se aceitar cobra na espera; quem só lê não recebe o campo", async () => {
+      const { event, tank } = await openPaidEvent("Lista com cobrança");
+      await giveBuffunfa(membroId, 100n);
+      await giveBuffunfa(outroId, 100n);
+      expect((await join(membro, event.id, tank.id)).status).toBe(200);
+      expect((await join(outro, event.id, tank.id)).body.status).toBe("waitlist");
+      expect((await start(event.id)).status).toBe(200);
+      const asOwner = (await list(caller, event.id)).find((s) => s.userId === outroId)!;
+      expect(asOwner.chargeOnAccept).toBe(true);
+      const asMember = (await list(membro, event.id)).find((s) => s.userId === outroId)!;
+      expect(asMember).not.toHaveProperty("chargeOnAccept");
+      const confirmed = (await list(caller, event.id)).find((s) => s.userId === membroId)!;
+      expect(confirmed).not.toHaveProperty("chargeOnAccept");
+    });
+  });
+});
