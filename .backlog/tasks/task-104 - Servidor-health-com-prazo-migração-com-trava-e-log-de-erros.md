@@ -1,9 +1,11 @@
 ---
 id: TASK-104
 title: 'Servidor: health com prazo, migração com trava e log de erros'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:50'
+updated_date: '2026-12-28 13:52'
 labels: []
 milestone: m-12
 dependencies: []

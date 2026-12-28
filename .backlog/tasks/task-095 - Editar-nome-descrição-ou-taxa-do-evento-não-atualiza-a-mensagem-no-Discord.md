@@ -1,9 +1,11 @@
 ---
 id: TASK-095
 title: 'Editar nome, descrição ou taxa do evento não atualiza a mensagem no Discord'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:30'
+updated_date: '2026-12-28 13:52'
 labels: []
 milestone: m-12
 dependencies: []
