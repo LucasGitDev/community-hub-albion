@@ -3,7 +3,9 @@ import { Test } from "@nestjs/testing";
 import { describe, expect, it } from "vitest";
 import { AppModule } from "../app.module.js";
 import { DiscordJsGuildGateway } from "../bot/discord-guild.gateway.js";
+import { EventCallLockService } from "../bot/event-call-lock.service.js";
 import { BanRoleRemovalService } from "../members/ban-role-removal.service.js";
+import { MemberBanService } from "../members/member-ban.service.js";
 import { parseEnv } from "../config/env.js";
 
 /**
@@ -12,7 +14,7 @@ import { parseEnv } from "../config/env.js";
  * então não há conexão com o Discord. Se o gateway voltar a ficar escondido, o serviço de remoção recebe `null` e o
  * banimento responderia "bot desligado" em produção sem erro nenhum: este teste pega isso.
  */
-describe("AppModule com bot ligado: banimento recebe a porta do Discord (TASK-113, ajuste 3)", () => {
+describe("AppModule com bot ligado: banimento recebe a porta do Discord e o gancho da call (TASK-113, TASK-111)", () => {
   it("o serviço de remoção de cargos recebe o DiscordJsGuildGateway, não null", async () => {
     const parsed = parseEnv({
       DISCORD_TOKEN: "a.b.c",
@@ -33,6 +35,9 @@ describe("AppModule com bot ligado: banimento recebe a porta do Discord (TASK-11
     try {
       const roles = moduleRef.get(BanRoleRemovalService, { strict: false });
       expect((roles as unknown as { gateway: unknown }).gateway).toBeInstanceOf(DiscordJsGuildGateway);
+      // TASK-111: o gancho da call fechada é opcional; sem esta prova ele poderia ficar mudo em produção.
+      const bans = moduleRef.get(MemberBanService, { strict: false });
+      expect((bans as unknown as { access: unknown }).access).toBeInstanceOf(EventCallLockService);
     } finally {
       await moduleRef.close();
     }
