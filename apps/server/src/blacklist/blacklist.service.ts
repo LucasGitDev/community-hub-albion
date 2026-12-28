@@ -51,7 +51,7 @@ export type ConflictDetail = { kind: BlacklistIdentifierKind; value: string; ent
 export type CreateOutcome = { ok: true; entry: BlacklistEntryView } | { ok: false; reason: "conflict"; conflicts: ConflictDetail[] };
 export type EditOutcome =
   | { ok: true; entry: BlacklistEntryView }
-  | { ok: false; reason: "not_found" | "removed" | "unknown_identifier" | "same_identifier_in_both_lists" | "last_identifier" }
+  | { ok: false; reason: "not_found" | "removed" | "unknown_identifier" | "same_identifier_in_both_lists" | "last_identifier" | "protected_target" }
   | { ok: false; reason: "conflict"; conflicts: ConflictDetail[] };
 export type RemoveOutcome = { ok: true; entry: BlacklistEntryView } | Extract<RemoveEntryResult, { ok: false }>;
 

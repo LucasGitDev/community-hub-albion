@@ -78,12 +78,14 @@ export class BlacklistController {
         throw new BadRequestException("O mesmo identificador não pode ser tirado e incluído na mesma edição.");
       case "last_identifier":
         throw new BadRequestException("A entrada precisa de ao menos um identificador.");
+      case "protected_target":
+        throw new ForbiddenException("Só um admin mexe na nota ou nos identificadores de entrada de alguém da staff ou de outro admin.");
     }
   }
 
   /**
    * Tira a entrada da blacklist. Não apaga: a entrada fica como histórico, marcada com quem tirou e quando.
-   * 403 se a entrada é de banimento de alguém da staff ou admin, por quem não é admin. 409 se a pessoa ainda está banida.
+   * 403 se a entrada é vinculada a alguém da staff ou admin, por quem não é admin. 409 se a pessoa ainda está banida.
    */
   @Delete(":id")
   @HttpCode(200)
@@ -98,7 +100,7 @@ export class BlacklistController {
       case "already_removed":
         throw new ConflictException("Essa entrada já foi tirada da blacklist.");
       case "protected_target":
-        throw new ForbiddenException("Só um admin tira a entrada de banimento de alguém da staff ou de outro admin.");
+        throw new ForbiddenException("Só um admin tira a entrada de alguém da staff ou de outro admin.");
       case "still_banned":
         throw new ConflictException("Essa pessoa ainda está banida. Desbana antes de tirar a entrada da blacklist.");
     }
