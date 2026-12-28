@@ -1,4 +1,14 @@
-import type { EventCreateInput, EventDto, EventMemberDto, EventSignupDto, EventStatus, EventTransition, SummonOutcome } from "@albion-hub/shared";
+import type {
+  EventCreateInput,
+  EventDto,
+  EventMemberDto,
+  EventSignupCandidateDto,
+  EventSignupDto,
+  EventSignupListItemDto,
+  EventStatus,
+  EventTransition,
+  SummonOutcome,
+} from "@albion-hub/shared";
 import type { EventBoard } from "@/lib/events";
 import { api } from "./http";
 
@@ -8,8 +18,8 @@ import { api } from "./http";
 export const fetchEventBoard = (status?: readonly EventStatus[]): Promise<EventBoard> =>
   api<EventBoard>(`/api/events${status && status.length > 0 ? `?${status.map((s) => `status=${s}`).join("&")}` : ""}`);
 
-/** Lista completa de um evento, com o nick de cada pessoa (tela do caller). */
-export const fetchEventRoster = (eventId: string): Promise<{ signups: EventSignupDto[]; members: EventMemberDto[] }> =>
+/** Lista completa de um evento, com o nick de cada pessoa (tela do caller). Quem edita recebe `chargeOnAccept` na espera. */
+export const fetchEventRoster = (eventId: string): Promise<{ signups: EventSignupListItemDto[]; members: EventMemberDto[] }> =>
   api(`/api/events/${eventId}/signups`);
 
 export const createEvent = (body: Omit<EventCreateInput, "startsAt" | "signupsCloseAt"> & { startsAt: string | null; signupsCloseAt: string | null }): Promise<EventDto> =>
@@ -54,3 +64,17 @@ export const leaveEvent = (eventId: string): Promise<EventSignupDto> => api(`/ap
 /** Caller/owner move alguém entre role e espera (Q27). */
 export const moveEventSignup = (eventId: string, userId: string, target: { target: "waitlist" } | { target: "role"; slotId: string }): Promise<EventSignupDto> =>
   api(`/api/events/${eventId}/signups/${userId}`, { method: "PATCH", body: JSON.stringify(target) });
+
+/**
+ * Quem o dono ou a staff pode aceitar com o evento em andamento (TASK-093). `q` vai aparado e com 2 a 64
+ * caracteres; a API recusa fora disso e a tela já não chama. Sem resultado, a lista vem vazia.
+ */
+export const searchEventCandidates = (eventId: string, q: string): Promise<{ candidates: EventSignupCandidateDto[] }> =>
+  api(`/api/events/${eventId}/signups/candidates?q=${encodeURIComponent(q)}`);
+
+/** Aceita quem não estava na lista, com o evento em andamento (TASK-093). A API cobra a taxa, se houver. */
+export const addLateEventSignup = (eventId: string, userId: string, slotId: string): Promise<EventSignupDto> =>
+  api(`/api/events/${eventId}/signups/late`, { method: "POST", body: JSON.stringify({ userId, slotId }) });
+
+/** Tira um inscrito do evento em andamento. Não devolve taxa e não promove ninguém da espera (TASK-093). */
+export const removeEventSignup = (eventId: string, userId: string): Promise<EventSignupDto> => api(`/api/events/${eventId}/signups/${userId}`, { method: "DELETE" });
