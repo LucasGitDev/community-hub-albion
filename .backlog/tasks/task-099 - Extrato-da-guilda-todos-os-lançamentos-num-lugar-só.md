@@ -1,9 +1,11 @@
 ---
 id: TASK-099
 title: 'Extrato da guilda: todos os lançamentos num lugar só'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:34'
+updated_date: '2026-12-28 14:40'
 labels: []
 milestone: m-12
 dependencies: []
@@ -48,3 +50,16 @@ Hoje a staff só vê extrato abrindo membro por membro. Falta uma visão de toda
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Parte 1, API:
+1. Consulta única do extrato da guilda em packages/db, com filtros de pessoa, tipo, moeda, período e evento, keyset existente (beforeCursor) e ligação entre original e estorno.
+2. O filtro de evento junta as três origens: evento, levas do evento e saques ligados às levas.
+3. GET /api/admin/ledger e GET /api/admin/ledger.csv, para quem lê qualquer carteira. Membro e caller recebem 403.
+4. CSV em lotes, com neutralização de fórmula.
+Parte 2, painel:
+5. Página Extrato da guilda, filtros no endereço, links entre evento e lançamentos, uso em 390px.
+Sem migration: a 098 está com a 0033 em andamento.
+<!-- SECTION:PLAN:END -->
