@@ -183,11 +183,15 @@ export function ReopenEventDialog({
   const [askedAtOpen] = useState(() => needsReopenSchedule(reopenBlockers(draftFromEvent(event), now)));
   const startRef = useRef<HTMLInputElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
+  /** Após reabrir, o botão de reabrir some no mesmo render: o foco vai para o botão de fallback (Mudar horário). */
+  const closeTargetRef = useRef<string>(returnFocusId);
   const { guardClose, guardDismiss } = useGuardedSave(busy);
 
   const blockers = reopenBlockers(draft, now);
   const needsSchedule = needsReopenSchedule(blockers);
-  const body = needsSchedule ? scheduleBody(event, draft) : {};
+  // Sempre o diff do formulário: no caso simples o rascunho é o gravado, então o corpo sai vazio. Filtrar por
+  // `needsSchedule` mandava `{}` justo quando o horário ficava resolvido, e a API recusava de novo.
+  const body = scheduleBody(event, draft);
   const orderError = scheduleOrderError(draft);
   const invalid = scheduleInputInvalid(draft);
   const stale = event.status !== openedStatus;
@@ -199,6 +203,7 @@ export function ReopenEventDialog({
     setError(null);
     try {
       await api.reopenEvent(event.id, body);
+      closeTargetRef.current = fallbackFocusId;
       toast.success(`${event.name}: inscrições abertas de novo`, { description: "Confirmados, espera e taxas ficaram como estavam." });
       onDone();
     } catch (e) {
@@ -219,7 +224,7 @@ export function ReopenEventDialog({
           e.preventDefault();
           (askedAtOpen ? startRef.current : backRef.current)?.focus();
         }}
-        onCloseAutoFocus={(e) => returnFocus(e, { returnId: returnFocusId, fallbackId: fallbackFocusId })}
+        onCloseAutoFocus={(e) => returnFocus(e, { returnId: closeTargetRef.current, fallbackId: fallbackFocusId })}
       >
         <DialogHeader>
           <DialogTitle>{needsSchedule ? "Escolha o horário antes de reabrir" : `Reabrir inscrições de ${event.name}?`}</DialogTitle>
