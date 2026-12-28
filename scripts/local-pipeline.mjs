@@ -9,9 +9,12 @@
  *   node scripts/local-pipeline.mjs              gate + push + imagem + webhook   (pnpm ship)
  *   node scripts/local-pipeline.mjs gate         só o quality gate
  *   node scripts/local-pipeline.mjs gate --report  gate + publica o status `summary` no commit (pnpm ship:pr)
- *   node scripts/local-pipeline.mjs deploy       só imagem + webhook (assume gate já verde)
+ *   node scripts/local-pipeline.mjs deploy       só imagem + webhook + confirmação da versão no ar (assume gate já verde)
  *   node scripts/local-pipeline.mjs --dry-run    mostra o que faria, sem push, build ou webhook
  *   node scripts/local-pipeline.mjs --skip-gate  pula o gate (só para reexecutar um deploy que falhou no meio)
+ *
+ * Depois do webhook, espera a produção responder o commit publicado (scripts/verify-deploy.mjs, TASK-100).
+ * Usa HUB_URL do mesmo `.env.deploy`. Sem webhook, nada é disparado e a verificação é pulada.
  *
  * Credenciais: `.env.deploy` na raiz (git-ignored) ou variáveis de ambiente. Veja `.env.deploy.example`.
  * Os mesmos nomes dos secrets do GitHub, de propósito — quando o saldo voltar, o workflow assume
@@ -19,6 +22,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { buildArgs, currentBuildInfo } from "./build-info.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -124,6 +128,7 @@ function deploy() {
   const user = clean(process.env.DOCKERHUB_USERNAME);
   const token = clean(process.env.DOCKERHUB_TOKEN);
   const webhook = clean(process.env.EASYPANEL_DEPLOY_WEBHOOK);
+  const hubUrl = clean(process.env.HUB_URL);
   if (!user || !token) {
     die("faltam DOCKERHUB_USERNAME e/ou DOCKERHUB_TOKEN.", "Crie `.env.deploy` a partir de `.env.deploy.example` (o arquivo é git-ignored).");
   }
@@ -139,6 +144,8 @@ function deploy() {
   console.log(`imagem:  ${image}:latest e :sha-${short}`);
   console.log(`commit:  ${sha}`);
   console.log(`webhook: ${webhook ? "configurado" : "ausente (a imagem sobe, o deploy não é disparado)"}`);
+  // Mesma regra do workflow: com webhook, sem HUB_URL não há como confirmar a versão no ar. Falha antes do build.
+  if (webhook && !hubUrl) die("HUB_URL ausente em .env.deploy: sem ela não dá para confirmar a versão no ar.", "Defina HUB_URL=https://dominio-do-painel (ou exporte na sessão) e rode de novo.");
   if (dryRun) return console.log("\n--dry-run: parando antes do login, do build e do webhook.");
 
   run(`docker login docker.io --username ${JSON.stringify(loginUser)} --password-stdin`, { stdin: token });
@@ -151,6 +158,7 @@ function deploy() {
     run(`docker buildx use ${builder}`);
   }
   run(`docker run --privileged --rm tonistiigi/binfmt --install arm64,amd64`, { allowFail: true });
+  // Versão, commit e data do build (TASK-100): mesmos build-args do workflow, data = data do commit.
   run(
     [
       "docker buildx build",
@@ -158,6 +166,7 @@ function deploy() {
       `--tag ${image}:latest`,
       `--tag ${image}:sha-${short}`,
       `--label org.opencontainers.image.revision=${sha}`,
+      buildArgs(currentBuildInfo(sha)),
       "--push .",
     ].join(" "),
   );
@@ -170,6 +179,12 @@ function deploy() {
   run(`curl -fsS -X POST ${JSON.stringify(webhook)} > /dev/null`, { quiet: true });
   console.log("\n$ curl -fsS -X POST <EASYPANEL_DEPLOY_WEBHOOK>");
   console.log(`\n✓ Deploy disparado no Easypanel (sha-${short}).`);
+
+  // TASK-100: só termina verde quando a produção responde com o commit publicado. HUB_URL não aparece no log.
+  process.env.DEPLOY_SHA = sha;
+  if (run("node scripts/verify-deploy.mjs", { allowFail: true }) !== 0) {
+    die(`versão sha-${short} NÃO confirmada no ar: o webhook foi disparado, mas a produção não respondeu com este commit.`, "Veja a mensagem acima e os logs do serviço no Easypanel.");
+  }
 }
 
 function push() {
