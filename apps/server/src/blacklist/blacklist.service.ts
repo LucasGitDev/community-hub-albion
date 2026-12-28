@@ -12,7 +12,6 @@ import {
   type EntryRow,
   type IdentifierKey,
   type IdentifierRow,
-  type ListBlacklistQuery,
   type CreateManualEntryResult,
   type RemoveEntryResult,
 } from "@albion-hub/db";
@@ -90,9 +89,8 @@ export class BlacklistService {
   }
 
   async list(input: ListInput, canReadNotes: boolean): Promise<{ entries: BlacklistEntryView[]; nextCursor: string | null }> {
-    const query: ListBlacklistQuery = { q: input.q, status: input.status, limit: input.limit, cursor: input.cursor ? decodeCursor(input.cursor) : undefined };
-    const page = await listBlacklistEntries(this.handle.db, query);
-    return { entries: await this.views(page.entries, canReadNotes), nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null };
+    const page = await listBlacklistEntries(this.handle.db, { q: input.q, status: input.status, limit: input.limit, cursor: input.cursor });
+    return { entries: await this.views(page.entries, canReadNotes), nextCursor: page.nextCursor };
   }
 
   async get(entryId: string, canReadNotes: boolean): Promise<BlacklistEntryView | null> {
@@ -241,16 +239,4 @@ function editDetails(result: Extract<EditEntryResult, { ok: true }>): TimelineDe
   if (added.length > 0) details.push({ name: "Identificadores incluídos", value: identifierList(added) });
   if (removed.length > 0) details.push({ name: "Identificadores tirados", value: identifierList(removed) });
   return details;
-}
-
-/** Cursor opaco: data de criação e id da última linha da página. */
-export function encodeCursor(cursor: { createdAt: Date; id: string }): string {
-  return Buffer.from(`${cursor.createdAt.toISOString()}|${cursor.id}`, "utf8").toString("base64url");
-}
-
-export function decodeCursor(raw: string): { createdAt: Date; id: string } {
-  const [iso, id] = Buffer.from(raw, "base64url").toString("utf8").split("|");
-  const createdAt = new Date(iso ?? "");
-  if (!id || Number.isNaN(createdAt.getTime())) throw new Error("cursor inválido");
-  return { createdAt, id };
 }
