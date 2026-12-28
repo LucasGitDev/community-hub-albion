@@ -24,7 +24,7 @@ import { useCurrentUser } from "@/auth/AuthProvider";
 import { EventBuffunfaStep } from "@/components/EventBuffunfa";
 import { Amount } from "@/components/display";
 import { Step } from "@/components/settlement-step";
-import { SplitPayments } from "@/components/SplitPayments";
+import { ReverseSplitDialog, SplitPayments } from "@/components/SplitPayments";
 import { Pill } from "@/components/display";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -385,7 +385,7 @@ function SplitStep({
     >
       <div className="space-y-6">
         {confirmed.map((split, i) => (
-          <ConfirmedSplit key={split.id} eventId={event.id} split={split} index={i + 1} ownerNick={event.ownerNick} onChanged={onChanged} />
+          <ConfirmedSplit key={split.id} eventId={event.id} split={split} index={i + 1} ownerNick={event.ownerNick} open={open} onChanged={onChanged} />
         ))}
         {draft ? (
           <DraftEditor
@@ -737,14 +737,21 @@ function ConfirmedSplit({
   split,
   index,
   ownerNick,
+  open,
   onChanged,
 }: {
   eventId: string;
   split: LootSplitDto;
   index: number;
   ownerNick: string | null;
+  /** Evento não arquivado: só aí a staff pode estornar (Q26). */
+  open: boolean;
   onChanged: () => void;
 }) {
+  const { ability } = useCurrentUser();
+  const [reversing, setReversing] = useState(false);
+  const canReverse = ability.can("manage", "LootSplit");
+  const reversal = split.reversal;
   const fee = feeFromDto(split.fee);
   const rows = rowsFromSplit(split);
   const totals = {
@@ -760,14 +767,38 @@ function ConfirmedSplit({
   return (
     <div className="rounded-xl border">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-3 py-2.5">
-        <p className="flex items-center gap-2 font-medium">
-          <Lock className="size-4 text-success" aria-hidden />
-          Leva <span className="num">{index}</span> confirmada
-          <span className="num text-sm font-normal text-muted-foreground">{split.confirmedAt ? formatDateTime(split.confirmedAt) : ""}</span>
-        </p>
-        <Amount currency="silver" value={totals.total} className="text-lg font-semibold" />
+        {reversal ? (
+          <p className="flex flex-wrap items-center gap-2 font-medium">
+            <RotateCcw className="size-4 text-muted-foreground" aria-hidden />
+            Leva <span className="num">{index}</span>
+            <Pill tone="destructive" icon={<RotateCcw aria-hidden />}>
+              Estornada
+            </Pill>
+          </p>
+        ) : (
+          <p className="flex items-center gap-2 font-medium">
+            <Lock className="size-4 text-success" aria-hidden />
+            Leva <span className="num">{index}</span> confirmada
+            <span className="num text-sm font-normal text-muted-foreground">{split.confirmedAt ? formatDateTime(split.confirmedAt) : ""}</span>
+          </p>
+        )}
+        {reversal ? (
+          <span className="text-lg font-semibold text-muted-foreground line-through">
+            <Amount currency="silver" value={totals.total} />
+          </span>
+        ) : (
+          <Amount currency="silver" value={totals.total} className="text-lg font-semibold" />
+        )}
       </div>
       <div className="space-y-3 p-2 sm:p-3">
+        {reversal && (
+          <p className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
+            <RotateCcw className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 break-words">
+              Estornada em <span className="num">{formatDateTime(reversal.at)}</span> por {reversal.byNick ?? "sem autor registrado"}: {reversal.reason}
+            </span>
+          </p>
+        )}
         <SplitPayments eventId={eventId} split={split} index={index} onChanged={onChanged} />
         {/* A conta (presença, taxa, sobra) é conferência: fica a um clique, para quem recebeu vir primeiro. */}
         <details className="group">
@@ -779,13 +810,50 @@ function ConfirmedSplit({
             <SettlementTable rows={rows} totals={totals} fee={fee} ownerNick={ownerNick} caption={`Leva ${index}: o que cada um recebeu`} />
           </div>
         </details>
-        <p className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
-          <RotateCcw className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span>
-            Lançamentos no ledger são definitivos. Para corrigir esta leva, a staff estorna os lançamentos e você monta uma nova — nada aqui é reescrito.
-          </span>
-        </p>
+        {!reversal && <ReversalNote open={open} canReverse={canReverse} onReverse={() => setReversing(true)} />}
       </div>
+      {reversing && (
+        <ReverseSplitDialog
+          eventId={eventId}
+          splitId={split.id}
+          index={index}
+          onClose={() => setReversing(false)}
+          onDone={() => {
+            setReversing(false);
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * O que a leva confirmada diz a cada papel sobre estorno (TASK-098). Staff vê o botão; quem não é staff lê
+ * que precisa pedir; evento arquivado não estorna, para nenhum dos dois.
+ */
+function ReversalNote({ open, canReverse, onReverse }: { open: boolean; canReverse: boolean; onReverse: () => void }) {
+  if (!open)
+    return (
+      <p className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
+        <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span>Evento arquivado: a leva não pode mais ser estornada. O registro fica como está.</span>
+      </p>
+    );
+  if (!canReverse)
+    return (
+      <p className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
+        <RotateCcw className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span>Só a staff estorna uma leva. Se alguém recebeu por engano, peça para a staff.</span>
+      </p>
+    );
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-3 py-2 text-sm">
+      <span className="min-w-0 flex-1">Estornar desfaz o crédito de cada pessoa e o pago no jogo. Nada é apagado, e dá para montar outra leva.</span>
+      <Button variant="outline" size="sm" className="max-sm:min-h-11" onClick={onReverse}>
+        <RotateCcw />
+        Estornar leva
+      </Button>
     </div>
   );
 }

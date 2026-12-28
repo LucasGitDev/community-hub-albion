@@ -186,7 +186,8 @@ test("caller acerta o evento finalizado: dados, taxa, split e confirmação (AC#
 
   // AC#9: confirmado vira somente leitura, com o caminho do estorno escrito.
   await expect(acerto.getByText("Leva 1 confirmada")).toBeVisible();
-  await expect(acerto.getByText("a staff estorna os lançamentos", { exact: false })).toBeVisible();
+  // O caller não estorna: a nota diz que é preciso pedir à staff (TASK-098).
+  await expect(acerto.getByText("Só a staff estorna uma leva", { exact: false })).toBeVisible();
   /*
    * A leva confirmada não tem mais campo nenhum: ela é registro. O único campo de presença que sobra
    * na tela é o da **próxima** leva, porque a presença é do evento e segue editável (PE4).
