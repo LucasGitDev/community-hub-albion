@@ -50,14 +50,25 @@ function readScope(auth: Auth, rawQuery: Record<string, unknown>): { query: Guil
   };
 }
 
-/** Espera o `drain` do socket, ou o fechamento dele: cliente que sumiu não pode prender a consulta. */
-function waitDrain(res: Response): Promise<void> {
+/** Prazo (ms) sem avanço de envio do CSV antes de cortar o cliente que parou de ler. Injetado: 60s em produção. */
+export const GUILD_LEDGER_DRAIN_TIMEOUT_MS = Symbol("GUILD_LEDGER_DRAIN_TIMEOUT_MS");
+
+/**
+ * Espera o `drain` do socket, ou o fechamento dele. Cliente que para de ler sem fechar a conexão não pode
+ * prender a consulta: sem avanço de envio por `timeoutMs`, o socket é cortado. O timer sai em todos os caminhos.
+ */
+function waitDrain(res: Response, timeoutMs: number): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
+      clearTimeout(timer);
       res.off("drain", done);
       res.off("close", done);
       resolve();
     };
+    const timer = setTimeout(() => {
+      res.destroy();
+      done();
+    }, timeoutMs);
     res.once("drain", done);
     res.once("close", done);
   });
@@ -75,7 +86,10 @@ function waitDrain(res: Response): Promise<void> {
 export class GuildLedgerController {
   private readonly logger = new Logger(GuildLedgerController.name);
 
-  constructor(@Inject(DB_HANDLE) private readonly handle: DbHandle) {}
+  constructor(
+    @Inject(DB_HANDLE) private readonly handle: DbHandle,
+    @Inject(GUILD_LEDGER_DRAIN_TIMEOUT_MS) private readonly drainTimeoutMs: number,
+  ) {}
 
   @Get("ledger")
   @Authorize("read", "Wallet")
@@ -111,7 +125,7 @@ export class GuildLedgerController {
     try {
       while (!next.done && !res.destroyed) {
         const chunk = next.value.map((row) => guildLedgerCsvLine(toGuildLedgerEntryDto(row))).join("");
-        if (!res.write(chunk) && !res.destroyed) await waitDrain(res);
+        if (!res.write(chunk) && !res.destroyed) await waitDrain(res, this.drainTimeoutMs);
         if (res.destroyed) break;
         next = await batches.next();
       }

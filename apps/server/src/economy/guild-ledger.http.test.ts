@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AppModule, configureApp } from "../app.module.js";
+import { GUILD_LEDGER_DRAIN_TIMEOUT_MS } from "./guild-ledger.controller.js";
 import { parseEnv } from "../config/env.js";
 import { DB_HANDLE } from "../db/db.module.js";
 
@@ -53,7 +54,11 @@ describe.skipIf(!baseUrl)("GET /api/admin/ledger e /api/admin/ledger.csv (TASK-0
       PUBLIC_URL,
     });
     if (!parsed.ok) throw new Error(parsed.message);
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: false })] }).compile();
+    // Prazo de envio parado curto: o teste do cliente que não lê não espera os 60s de produção.
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: false })] })
+      .overrideProvider(GUILD_LEDGER_DRAIN_TIMEOUT_MS)
+      .useValue(300)
+      .compile();
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
     await app.listen(0, "127.0.0.1");
   }, 60_000);
@@ -293,6 +298,44 @@ describe.skipIf(!baseUrl)("GET /api/admin/ledger e /api/admin/ledger.csv (TASK-0
       await sleep(300);
       expect(paginas()).toBe(parado);
       expect(parado).toBeLessThan(pages);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  /**
+   * Cliente que para de ler sem fechar a conexão segura o envio cheio. Sem prazo, o servidor esperaria para
+   * sempre: aqui o prazo (injetado em 300ms) corta a conexão e a consulta para de puxar páginas.
+   */
+  it("cliente que para de ler sem fechar: o servidor corta depois do prazo sem avanço (A.3)", async () => {
+    const staff = await user(["member", "staff"]);
+    const parado = await user(["member"], "Parado");
+    await handle.db.execute(
+      sql`insert into ledger_entries (user_id, amount, currency, kind, created_by, memo) select ${parado.id}::uuid, g, 'silver', 'adjustment', ${staff.id}::uuid, repeat('y', 8000) from generate_series(1, 2000) g`,
+    );
+    const pages = Math.ceil(2000 / 200);
+    const { spy, paginas } = espiaPaginas();
+    try {
+      const res = await csvRequest(`${CSV_PATH}?userId=${parado.id}`, staff.cookie);
+      res.pause();
+      // Passado o prazo, o servidor corta o socket. Com a leitura parada o FIN não aparece; ao retomar, a resposta
+      // termina incompleta (aborta), e não como um arquivo completo.
+      await sleep(1_000);
+      const fim = new Promise<void>((resolve, reject) => {
+        const limite = setTimeout(() => reject(new Error("o servidor não cortou o cliente parado")), 5_000);
+        const acabou = () => {
+          clearTimeout(limite);
+          resolve();
+        };
+        res.once("aborted", acabou);
+        res.once("error", () => undefined);
+        res.once("end", acabou);
+        res.once("close", acabou);
+      });
+      res.resume();
+      await fim;
+      expect(res.complete).toBe(false);
+      expect(paginas()).toBeLessThan(pages);
     } finally {
       spy.mockRestore();
     }
