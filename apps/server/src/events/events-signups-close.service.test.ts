@@ -1,8 +1,9 @@
 import "reflect-metadata";
+import { SchedulerRegistry } from "@nestjs/schedule";
 import { Test } from "@nestjs/testing";
 import type { EventDto } from "@albion-hub/shared";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { EVENTS_CLOCK, EventSignupsCloseService, SIGNUPS_CLOSE_INTERVAL_MS } from "./events-signups-close.service.js";
+import { EVENT_SIGNUPS_CLOSE_ROUTINE, EVENTS_CLOCK, EventSignupsCloseService, SIGNUPS_CLOSE_INTERVAL_MS } from "./events-signups-close.service.js";
 import { EventsService } from "./events.service.js";
 
 const event = (name: string) => ({ id: name, name }) as EventDto;
@@ -10,6 +11,7 @@ const event = (name: string) => ({ id: name, name }) as EventDto;
 describe("EventSignupsCloseService (TASK-021 AC#5)", () => {
   let service: EventSignupsCloseService;
   let closeDue: Mock<(now: Date) => Promise<EventDto[]>>;
+  let registry: SchedulerRegistry;
   let now = new Date("2026-10-01T22:00:00.000Z");
 
   beforeEach(async () => {
@@ -20,9 +22,11 @@ describe("EventSignupsCloseService (TASK-021 AC#5)", () => {
         { provide: EventsService, useValue: { closeDue } },
         { provide: EVENTS_CLOCK, useValue: () => now },
         { provide: SIGNUPS_CLOSE_INTERVAL_MS, useValue: 30_000 },
+        SchedulerRegistry,
       ],
     }).compile();
     service = moduleRef.get(EventSignupsCloseService);
+    registry = moduleRef.get(SchedulerRegistry);
   });
 
   afterEach(() => {
@@ -71,6 +75,16 @@ describe("EventSignupsCloseService (TASK-021 AC#5)", () => {
     service.onApplicationShutdown();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(closeDue).toHaveBeenCalledTimes(2);
+  });
+
+  it("aparece no registro com o nome da rotina, e o encerramento tira do registro", async () => {
+    vi.useFakeTimers();
+    service.start();
+    expect(registry.getIntervals()).toEqual([EVENT_SIGNUPS_CLOSE_ROUTINE]);
+    expect(vi.getTimerCount()).toBe(1);
+    service.onApplicationShutdown();
+    expect(registry.getIntervals()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("usa o relógio a cada passada (horário avança entre varreduras)", async () => {

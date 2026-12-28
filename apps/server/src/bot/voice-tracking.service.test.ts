@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { SchedulerRegistry } from "@nestjs/schedule";
 import { Test } from "@nestjs/testing";
 import { createDb, listOpenVoiceSessions, runMigrations, schema, type DbHandle } from "@albion-hub/db";
 import { asc, eq, sql } from "drizzle-orm";
@@ -131,7 +132,7 @@ describe.skipIf(!baseUrl)("VoiceTrackingService (TASK-018, Postgres real)", () =
       await update(null, "c1", USER);
       await update(null, "c1", U2);
       await update(null, "c2", U3);
-      const hb = new VoiceHeartbeatService(handle, () => now, 60_000);
+      const hb = new VoiceHeartbeatService(handle, () => now, 60_000, new SchedulerRegistry());
       tick(1);
       await hb.beat();
       tick(1);
@@ -141,7 +142,7 @@ describe.skipIf(!baseUrl)("VoiceTrackingService (TASK-018, Postgres real)", () =
 
     it("heartbeat atualiza last_heartbeat_at das abertas (AC#1)", async () => {
       await update(null, "c1");
-      const hb = new VoiceHeartbeatService(handle, () => now, 60_000);
+      const hb = new VoiceHeartbeatService(handle, () => now, 60_000, new SchedulerRegistry());
       tick(1);
       await hb.beat();
       const [s] = await sessionsOf();
