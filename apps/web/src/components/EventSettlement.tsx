@@ -25,6 +25,7 @@ import { EventBuffunfaStep } from "@/components/EventBuffunfa";
 import { Amount } from "@/components/display";
 import { Step } from "@/components/settlement-step";
 import { ReverseSplitDialog, SplitPayments } from "@/components/SplitPayments";
+import { isPaidInGame, recipientsOf } from "@/lib/split-payments";
 import { Pill } from "@/components/display";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -810,7 +811,7 @@ function ConfirmedSplit({
             <SettlementTable rows={rows} totals={totals} fee={fee} ownerNick={ownerNick} caption={`Leva ${index}: o que cada um recebeu`} />
           </div>
         </details>
-        {!reversal && <ReversalNote open={open} canReverse={canReverse} onReverse={() => setReversing(true)} />}
+        {!reversal && <ReversalNote open={open} canReverse={canReverse} hasPaid={recipientsOf(split).some(isPaidInGame)} onReverse={() => setReversing(true)} />}
       </div>
       {reversing && (
         <ReverseSplitDialog
@@ -832,7 +833,7 @@ function ConfirmedSplit({
  * O que a leva confirmada diz a cada papel sobre estorno (TASK-098). Staff vê o botão; quem não é staff lê
  * que precisa pedir; evento arquivado não estorna, para nenhum dos dois.
  */
-function ReversalNote({ open, canReverse, onReverse }: { open: boolean; canReverse: boolean; onReverse: () => void }) {
+function ReversalNote({ open, canReverse, hasPaid, onReverse }: { open: boolean; canReverse: boolean; hasPaid: boolean; onReverse: () => void }) {
   if (!open)
     return (
       <p className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
@@ -849,10 +850,13 @@ function ReversalNote({ open, canReverse, onReverse }: { open: boolean; canRever
     );
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-3 py-2 text-sm">
-      <span className="min-w-0 flex-1">Estornar desfaz o crédito de cada pessoa e o pago no jogo. Nada é apagado, e dá para montar outra leva.</span>
-      <Button variant="outline" size="sm" className="max-sm:min-h-11" onClick={onReverse}>
+      <span className="min-w-0 flex-1">
+        Estornar cancela a leva para todas as pessoas.
+        {hasPaid && " Se só alguém não recebeu no jogo, use Desfazer pago no jogo."}
+      </span>
+      <Button variant="outline" size="sm" className="text-destructive max-sm:min-h-11" onClick={onReverse}>
         <RotateCcw />
-        Estornar leva
+        Estornar leva inteira
       </Button>
     </div>
   );

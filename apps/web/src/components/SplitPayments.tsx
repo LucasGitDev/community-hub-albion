@@ -332,7 +332,12 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
   const people = preview?.people ?? [];
   const total = preview ? BigInt(preview.totalCreditSilver) : 0n;
   const returned = preview ? BigInt(preview.totalPaidInGameSilver) : 0n;
+  // O que de fato sai das carteiras: o crédito menos o pago no jogo que volta (já estava fora da carteira).
+  const net = total - returned;
   const behind = people.filter((p) => BigInt(p.balanceAfterSilver) < 0n);
+  // Saque pendente reserva prata da carteira, mas a aprovação não reconfere saldo: se o estorno deixa menos
+  // do que a fila pede, a prata sai sem lastro. Não cancelamos nada aqui; a staff recusa o pedido.
+  const queued = people.filter((p) => BigInt(p.pendingWithdrawalSilver) > 0n && BigInt(p.balanceAfterSilver) - BigInt(p.pendingWithdrawalSilver) < 0n);
   const ready = preview !== null && reason.trim().length >= 3;
 
   async function submit() {
@@ -350,7 +355,14 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
+        onOpenAutoFocus={(e) => {
+          // Foco no conteúdo, sem rolar: o diálogo abre no topo, com título e prévia à vista, e não salta quando a prévia chega.
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus({ preventScroll: true });
+        }}
+      >
         <form
           className="contents"
           onSubmit={(e) => {
@@ -359,7 +371,7 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
           }}
         >
           <DialogHeader>
-            <DialogTitle>Estornar a leva {index}?</DialogTitle>
+            <DialogTitle>Estornar a leva {index} inteira?</DialogTitle>
             <DialogDescription>
               A leva deixa de valer. A prata sai da carteira de todos, nada é apagado, e dá para montar outra leva.
             </DialogDescription>
@@ -389,16 +401,18 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
 
           {preview && (
             <>
-              <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                <span className="num font-semibold">{peopleText(people.length)}</span>
-                <span className="text-muted-foreground">perdem</span>
-                <Amount currency="silver" value={total} className="font-semibold" />
+              <div className="space-y-0.5">
+                <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <span className="num font-semibold">{peopleText(people.length)}</span>
+                  <span className="text-muted-foreground">perdem</span>
+                  <Amount currency="silver" value={net} className="text-base font-semibold" />
+                </p>
                 {returned > 0n && (
-                  <span className="text-muted-foreground">
-                    · volta <Amount currency="silver" value={returned} className="inline font-medium" /> do pago no jogo
-                  </span>
+                  <p className="text-xs text-muted-foreground">
+                    Leva de <Amount currency="silver" value={total} className="inline" />; <Amount currency="silver" value={returned} className="inline" /> tinham sido pagos no jogo e também são desfeitos.
+                  </p>
                 )}
-              </p>
+              </div>
 
               <div className="overflow-hidden rounded-xl border text-sm">
                 <ul className="max-h-48 divide-y overflow-y-auto">
@@ -429,14 +443,30 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
               </div>
 
               {behind.length > 0 && (
-                <div role="note" className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2.5 text-sm">
+                <div role="note" className="flex max-h-40 items-start gap-2 overflow-y-auto rounded-xl border border-warning/35 bg-warning/10 px-3 py-2.5 text-sm">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
                   <div className="min-w-0 space-y-1">
                     <p className="font-medium">Vão ficar devendo:</p>
                     <ul className="space-y-0.5">
                       {behind.map((p) => (
                         <li key={p.userId} className="break-words [overflow-wrap:anywhere]">
-                          {p.nick ?? "Sem nome"} fica devendo <Amount currency="silver" value={-BigInt(p.balanceAfterSilver)} className="inline font-semibold" /> — já sacou esta prata.
+                          {p.nick ?? "Sem nome"} fica devendo <Amount currency="silver" value={-BigInt(p.balanceAfterSilver)} className="inline font-semibold" /> — o saldo não cobre esta leva.
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {queued.length > 0 && (
+                <div role="note" className="flex max-h-40 items-start gap-2 overflow-y-auto rounded-xl border border-warning/35 bg-warning/10 px-3 py-2.5 text-sm">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium">Saque na fila:</p>
+                    <ul className="space-y-0.5">
+                      {queued.map((p) => (
+                        <li key={p.userId} className="break-words [overflow-wrap:anywhere]">
+                          {p.nick ?? "Sem nome"} tem saque de <Amount currency="silver" value={BigInt(p.pendingWithdrawalSilver)} className="inline font-semibold" /> na fila. Recuse o pedido, senão a prata sai sem saldo.
                         </li>
                       ))}
                     </ul>
@@ -448,7 +478,6 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
                 <Label htmlFor={reasonId}>Motivo (obrigatório)</Label>
                 <Textarea
                   id={reasonId}
-                  autoFocus
                   value={reason}
                   maxLength={500}
                   rows={2}
