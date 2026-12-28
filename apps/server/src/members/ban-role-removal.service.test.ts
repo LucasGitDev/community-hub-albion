@@ -98,7 +98,7 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
     const alvo = await user();
     const result = await banUser(handle.db, { userId: alvo.id, actorId: actor.id, reason });
     if (!result.ok) throw new Error(`setup: ${result.reason}`);
-    const target: BanRoleTarget = { userId: alvo.id, discordId: alvo.discordId, bannedAt: result.bannedAt, reason };
+    const target: BanRoleTarget = { userId: alvo.id, discordId: alvo.discordId, bannedAt: result.bannedAt };
     return { target, actor, alvo };
   }
 
@@ -114,7 +114,8 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
 
     expect(result.outcome).toBe("completed");
     expect(discord.state.removeCalls.map((c) => c.roleId)).toEqual(["r-diretoria", "r-membro"]);
-    expect(discord.state.removeCalls[0]!.reason).toBe("Banido no painel: roubou o loot do split");
+    // Motivo de auditoria fixo: o texto da staff não vai para o registro que o Discord mostra a quem tem acesso.
+    expect(discord.state.removeCalls.map((c) => c.reason)).toEqual(["Banido no painel da guilda", "Banido no painel da guilda"]);
     expect(byName(result, "Diretoria")).toMatchObject({ status: "removed", reason: null });
     expect(byName(result, "Membro")).toMatchObject({ status: "removed", reason: null });
     expect(byName(result, "Impulsionador")).toMatchObject({ status: "not_removed", reason: SKIP_INTEGRATION });
@@ -264,7 +265,7 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
     const alvo = await user();
     const first = await banUser(handle.db, { userId: alvo.id, actorId: actor.id, reason: "primeiro banimento" });
     if (!first.ok) throw new Error("setup");
-    const firstTarget: BanRoleTarget = { userId: alvo.id, discordId: alvo.discordId, bannedAt: first.bannedAt, reason: "primeiro banimento" };
+    const firstTarget: BanRoleTarget = { userId: alvo.id, discordId: alvo.discordId, bannedAt: first.bannedAt };
     const hung = fakeDiscord();
     hung.state.hangRemove.add("r-membro");
     const svc = service(hung.gateway, 30);
@@ -273,7 +274,7 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
     await unbanUser(handle.db, alvo.id);
     const second = await banUser(handle.db, { userId: alvo.id, actorId: actor.id, reason: "segundo banimento" });
     if (!second.ok) throw new Error("setup");
-    const secondTarget: BanRoleTarget = { ...firstTarget, bannedAt: second.bannedAt, reason: "segundo banimento" };
+    const secondTarget: BanRoleTarget = { ...firstTarget, bannedAt: second.bannedAt };
     // Passada nova, com o Discord que responde: a chave é (usuário, banned_at), então ela não pega a travada.
     const fresh = fakeDiscord();
     const result = await service(fresh.gateway).run(secondTarget, () => {}).view;
@@ -334,5 +335,24 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
     const retried = await service(discord.gateway).run(target, () => {}).done;
     expect(byName(retried, "Membro")?.status).toBe("removed");
     expect(discord.state.removeCalls.filter((c) => c.roleId === "r-membro")).toHaveLength(1);
+  });
+  it("desbanido enquanto uma remoção está em andamento: o cargo que sai conta como removido no banimento antigo", async () => {
+    const { target, alvo } = await banned();
+    const discord = fakeDiscord();
+    // Membro demora 150 ms: a pessoa é desbanida no meio da chamada. A chamada já tinha começado, então termina.
+    discord.state.delayRemove.set("r-membro", 150);
+    const svc = service(discord.gateway);
+    const run = svc.run(target, () => {});
+    setTimeout(() => {
+      void unbanUser(handle.db, alvo.id);
+    }, 40);
+    const done = await run.done;
+
+    expect(await getBanStatus(handle.db, alvo.id)).toBeNull();
+    const rows = await rowsOf(target);
+    expect(rows.find((r) => r.roleName === "Membro")).toMatchObject({ status: "removed", reason: null });
+    // Depois do desbanir, nenhum outro cargo é tirado.
+    expect(discord.state.removeCalls.map((c) => c.roleId)).toEqual(["r-diretoria", "r-membro"]);
+    expect(done.outcome).toBe("completed");
   });
 });

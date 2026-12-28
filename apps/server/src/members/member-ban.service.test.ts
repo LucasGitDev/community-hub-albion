@@ -85,7 +85,7 @@ describe("MemberBanService (TASK-050, TASK-113)", () => {
 
     const result = await service.ban("u1", "actor", "roubou o loot do split");
     expect(result).toEqual({ ok: true, bannedAt: BANNED_AT, roleRemoval: COMPLETE });
-    expect(roles.targets).toEqual([{ userId: "u1", discordId: "400000000000000001", bannedAt: BANNED_AT, reason: "roubou o loot do split" }]);
+    expect(roles.targets).toEqual([{ userId: "u1", discordId: "400000000000000001", bannedAt: BANNED_AT }]);
     expect(mocked.addUserNote).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: "system", body: "Banido. Motivo: roubou o loot do split" }));
   });
 
@@ -229,10 +229,45 @@ describe("MemberBanService (TASK-050, TASK-113)", () => {
     mocked.getBanStatus.mockResolvedValue({ bannedAt: BANNED_AT, banReason: "roubou o loot", bannedBy: "admin" });
     const result = await service.retryRoles("u1", "actor");
     expect(result).toEqual({ ok: true, roleRemoval: COMPLETE });
-    expect(roles.targets[0]).toEqual({ userId: "u1", discordId: "400000000000000001", bannedAt: BANNED_AT, reason: "roubou o loot" });
+    expect(roles.targets[0]).toEqual({ userId: "u1", discordId: "400000000000000001", bannedAt: BANNED_AT });
     await vi.waitFor(() => expect(timeline.entries).toHaveLength(1));
     expect(timeline.only("account.ban_roles_retried")).toMatchObject({ summary: "Cargos do banido tentados de novo: nick-u1", details: roleDetails(COMPLETE) });
   });
+
+describe("nota de histórico depois do commit (ajuste 2)", () => {
+  it("falha da nota no banimento vira log de erro: a linha, a passada e a resposta seguem", async () => {
+    const { service, timeline, roles } = setup();
+    mocked.addUserNote.mockRejectedValueOnce(new Error("nota caiu"));
+    const logged = vi.spyOn(service["logger"], "error").mockImplementation(() => {});
+    mocked.banUser.mockResolvedValue({ ok: true, discordId: "400000000000000001", sessionsRevoked: 1, bannedAt: BANNED_AT });
+
+    await expect(service.ban("u1", "actor", "motivo suficiente")).resolves.toMatchObject({ ok: true, roleRemoval: COMPLETE });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("nota"));
+    expect(timeline.only("account.banned")).toBeDefined();
+    expect(roles.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("falha da nota no desbanimento vira log de erro: o desbanimento vale e a resposta sai 200", async () => {
+    const { service, timeline } = setup();
+    mocked.getBanStatus.mockResolvedValue({ bannedAt: BANNED_AT, banReason: "roubou o loot", bannedBy: "actor" });
+    mocked.unbanUser.mockResolvedValue({ ok: true, discordId: "400000000000000001" });
+    mocked.addUserNote.mockRejectedValueOnce(new Error("nota caiu"));
+    const logged = vi.spyOn(service["logger"], "error").mockImplementation(() => {});
+
+    await expect(service.unban("u1", "actor")).resolves.toMatchObject({ ok: true, discordId: "400000000000000001" });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("nota"));
+    expect(timeline.only("account.unbanned")).toBeDefined();
+  });
+
+  it("falha ao ler os cargos do banimento depois do desbanir não vira 500", async () => {
+    const { service } = setup();
+    mocked.getBanStatus.mockResolvedValue({ bannedAt: BANNED_AT, banReason: "roubou o loot", bannedBy: "actor" });
+    mocked.unbanUser.mockResolvedValue({ ok: true, discordId: "400000000000000001" });
+    mocked.listBanRolesOfEpisode.mockRejectedValueOnce(new Error("conexão caiu"));
+    vi.spyOn(service["logger"], "error").mockImplementation(() => {});
+    await expect(service.unban("u1", "actor")).resolves.toMatchObject({ ok: true, removedRoles: [] });
+  });
+});
 });
 
 describe("roleDetails (TASK-113, item 8)", () => {

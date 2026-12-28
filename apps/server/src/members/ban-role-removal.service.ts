@@ -11,7 +11,7 @@ import {
 } from "@albion-hub/db";
 import { banRoleRemovalMessage, type BanRoleRemovalOutcome, type BanRoleRemovalView, type BanRoleView } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
-import { banRoleAuditReason, planBanRoleRemoval, type MemberRolesSnapshot } from "../domain/ban-role-removal.js";
+import { BAN_ROLE_AUDIT_REASON, planBanRoleRemoval, type MemberRolesSnapshot } from "../domain/ban-role-removal.js";
 import { DISCORD_CALL_TIMEOUT, describeDiscordError, describeRoleRemovalError, isUnknownMember } from "../domain/discord-errors.js";
 import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "../bot/discord-guild.gateway.js";
 
@@ -39,7 +39,6 @@ export interface BanRoleTarget {
   userId: string;
   discordId: string;
   bannedAt: Date;
-  reason: string;
 }
 
 export interface RoleRemovalRun {
@@ -144,13 +143,14 @@ export class BanRoleRemovalService {
         await markBanRoleNotRemoved(db, { ...episode, roleId: item.roleId, reason: item.skipReason });
         continue;
       }
-      // Desbanido no meio da passada: para de tirar cargo. Quem desbanir não perde cargo a mais.
+      // Desbanido no meio da passada: não começa mais remoção. Uma chamada já em andamento pode terminar depois; o cargo
+      // que sair entra como removido **no banimento antigo** (markBanRoleRemoved usa a chave dele), não se perde.
       if (!(await this.stillBanned(target))) {
         await this.leaveRest(target, plan.slice(index), "Desbanido antes da remoção terminar.");
         break;
       }
       try {
-        await withDeadline(gateway.removeRole(target.discordId, item.roleId, banRoleAuditReason(target.reason)), this.callTimeoutMs);
+        await withDeadline(gateway.removeRole(target.discordId, item.roleId, BAN_ROLE_AUDIT_REASON), this.callTimeoutMs);
         await markBanRoleRemoved(db, { ...episode, roleId: item.roleId });
       } catch (error) {
         if (isUnknownMember(error)) {

@@ -41,9 +41,6 @@ export const SKIP_INTEGRATION = "Cargo de integração (ex.: impulsionador do se
 export const SKIP_NO_PERMISSION = "O bot não tem a permissão Gerenciar Cargos. Libere essa permissão para o cargo do bot.";
 export const SKIP_HIERARCHY = "Cargo igual ou acima do mais alto do bot. Suba o cargo do bot na hierarquia do servidor.";
 
-/** Limite de motivo de auditoria do Discord. Acima disso a chamada é recusada, então o texto é cortado. */
-const AUDIT_REASON_MAX = 512;
-
 /**
  * Lista os cargos na ordem de hierarquia (mais alto primeiro), com o motivo de cada um que não sai.
  * Ordem das recusas: dono, integração, permissão, hierarquia. A primeira que vale é a que aparece.
@@ -62,7 +59,8 @@ function skipReasonFor(role: GuildRoleSnapshot, snapshot: MemberRolesSnapshot): 
   return null;
 }
 
-/** Motivo de auditoria do Discord: o prefixo em português e o motivo da staff, dentro do limite. */
-export function banRoleAuditReason(reason: string): string {
-  return `Banido no painel: ${reason}`.slice(0, AUDIT_REASON_MAX);
-}
+/**
+ * Motivo de auditoria que o Discord grava em cada cargo tirado. Fixo de propósito: o registro de auditoria pode ser
+ * lido por quem não é da staff do painel, então o motivo da staff fica só na nota do membro e na timeline.
+ */
+export const BAN_ROLE_AUDIT_REASON = "Banido no painel da guilda";

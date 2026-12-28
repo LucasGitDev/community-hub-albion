@@ -48,13 +48,13 @@ export class MemberBanService {
     const result = await banUser(this.handle.db, { userId, actorId, reason });
     if (!result.ok) return result;
 
-    await addUserNote(this.handle.db, { userId, authorId: actorId, kind: "system", body: `Banido. Motivo: ${reason}` });
+    await this.noteAfterCommit(userId, () => addUserNote(this.handle.db, { userId, authorId: actorId, kind: "system", body: `Banido. Motivo: ${reason}` }));
     this.logger.warn(`Usuário ${userId} banido por ${actorId}; ${result.sessionsRevoked} sessão(ões) revogada(s).`);
     await this.publish("account.banned", "Banido", userId, actorId, [
       { name: "Motivo", value: reason },
       { name: "Sessões revogadas", value: String(result.sessionsRevoked) },
     ]);
-    const run = this.roles.run({ userId, discordId: result.discordId, bannedAt: result.bannedAt, reason }, (view) =>
+    const run = this.roles.run({ userId, discordId: result.discordId, bannedAt: result.bannedAt }, (view) =>
       this.publish("account.ban_roles_removed", "Cargos tirados no banimento", userId, actorId, roleDetails(view)),
     );
     return { ok: true, bannedAt: result.bannedAt, roleRemoval: await run.view };
@@ -69,16 +69,16 @@ export class MemberBanService {
     const result = await unbanUser(this.handle.db, userId);
     if (!result.ok) return result;
 
-    const removedRoles = before
-      ? (await listBanRolesOfEpisode(this.handle.db, { userId, bannedAt: before.bannedAt })).filter((r) => r.status === "removed").map(toBanRoleView)
-      : [];
+    const removedRoles = before ? await this.removedRolesOf(userId, before.bannedAt) : [];
     await this.publish("account.unbanned", "Desbanido", userId, actorId, before ? [{ name: "Motivo do banimento", value: before.banReason }] : []);
-    await addUserNote(this.handle.db, {
-      userId,
-      authorId: actorId,
-      kind: "system",
-      body: before ? `Desbanido. O banimento era por: ${before.banReason}` : "Desbanido.",
-    });
+    await this.noteAfterCommit(userId, () =>
+      addUserNote(this.handle.db, {
+        userId,
+        authorId: actorId,
+        kind: "system",
+        body: before ? `Desbanido. O banimento era por: ${before.banReason}` : "Desbanido.",
+      }),
+    );
     this.logger.warn(`Usuário ${userId} desbanido por ${actorId}.`);
     // O cargo Membro volta na próxima aprovação de nick, não aqui: quem foi banido pode ter perdido o nick
     // no meio do caminho, e devolver cargo às cegas é dar acesso que ninguém conferiu.
@@ -95,10 +95,32 @@ export class MemberBanService {
     if (await isBanTargetProtected(this.handle.db, actorId, userId)) return { ok: false, reason: "protected_target" };
     const discordId = await findDiscordIdByUserId(this.handle.db, userId);
     if (!discordId) return { ok: false, reason: "not_found" };
-    const run = this.roles.run({ userId, discordId, bannedAt: status.bannedAt, reason: status.banReason }, (view) =>
+    const run = this.roles.run({ userId, discordId, bannedAt: status.bannedAt }, (view) =>
       this.publish("account.ban_roles_retried", "Cargos do banido tentados de novo", userId, actorId, roleDetails(view)),
     );
     return { ok: true, roleRemoval: await run.view };
+  }
+
+  /**
+   * Nota de histórico é gravada **depois** do commit: se ela falhar, o banimento (ou desbanimento) já vale e a
+   * resposta não pode virar 500. Falha vira log de erro; a linha da timeline e a passada seguem.
+   */
+  private async noteAfterCommit(userId: string, write: () => Promise<unknown>): Promise<void> {
+    try {
+      await write();
+    } catch (error) {
+      this.logger.error(`Falha na nota de histórico do usuário ${userId}; o banimento segue valendo: ${String(error)}`);
+    }
+  }
+
+  /** Cargos que saíram no banimento que acaba de ser desfeito. Leitura falha vira lista vazia, nunca 500. */
+  private async removedRolesOf(userId: string, bannedAt: Date): Promise<BanRoleView[]> {
+    try {
+      return (await listBanRolesOfEpisode(this.handle.db, { userId, bannedAt })).filter((r) => r.status === "removed").map(toBanRoleView);
+    } catch (error) {
+      this.logger.error(`Lista de cargos removidos do usuário ${userId} indisponível após desbanir: ${String(error)}`);
+      return [];
+    }
   }
 
   private publish(
