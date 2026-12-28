@@ -1,5 +1,5 @@
 import { assessGuildCleanup, type Role } from "@albion-hub/shared";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { sessions, userRoles, users } from "./schema.js";
 
@@ -59,7 +59,8 @@ export type GuildCleanupResult =
 export async function runGuildCleanup(db: Database, input: GuildCleanupInput): Promise<GuildCleanupResult> {
   const present = new Set(input.presentDiscordIds);
   return db.transaction(async (tx) => {
-    const all = await tx.select({ id: users.id, discordId: users.discordId, leftGuildAt: users.leftGuildAt }).from(users).for("update");
+    // Trava todos os usuários em ordem de id, a mesma ordem de banir e de tirar papel: sem ciclo entre as transações.
+    const all = await tx.select({ id: users.id, discordId: users.discordId, leftGuildAt: users.leftGuildAt }).from(users).orderBy(asc(users.id)).for("update");
 
     const absent = all.filter((u) => !present.has(u.discordId));
     const toDeactivate = absent.filter((u) => u.leftGuildAt === null);
