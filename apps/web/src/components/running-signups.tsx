@@ -44,13 +44,18 @@ export const ADD_TRIGGER_ID = "running-add-trigger";
 const ADD_KEY = "add";
 
 /** Itens de menu com alvo de 44px no celular. Lotada não some por opacidade: o texto fica legível. */
-const ITEM = "min-h-11 sm:min-h-0 data-[disabled]:opacity-100 data-[disabled]:text-muted-foreground";
-/** Menu com altura até o espaço disponível e rolagem: uma role a mais não corta a lista. */
-const MENU = "max-h-[min(var(--radix-dropdown-menu-content-available-height),70dvh)] overflow-y-auto";
+const ITEM = "data-[disabled]:opacity-100 data-[disabled]:text-muted-foreground";
+/**
+ * Menu com altura até o espaço disponível e rolagem: uma role a mais não corta a lista. No celular, desconta
+ * a barra inferior fixa (~4,5rem + safe-area), senão "Tirar do evento" fica embaixo dela sem rolagem.
+ */
+const MENU = "max-h-[min(calc(var(--radix-dropdown-menu-content-available-height)_-_4.5rem_-_env(safe-area-inset-bottom)),70dvh)] md:max-h-[min(var(--radix-dropdown-menu-content-available-height),70dvh)] overflow-y-auto";
 /** Botões de diálogo com alvo de 44px no celular. */
 const DIALOG_BUTTON = "h-11 sm:h-9";
 /** Quebra o nome longo no celular; no desktop corta com reticências (o nome inteiro vai no `title`). */
 const NAME = "min-w-0 flex-1 [overflow-wrap:anywhere] sm:truncate sm:[overflow-wrap:normal]";
+/** Nome em rótulo de menu e em título de diálogo: quebra no celular, como NAME. */
+const NICK_TEXT = "[overflow-wrap:anywhere] sm:truncate sm:[overflow-wrap:normal]";
 /** Seção que recebe o foco: anel visível no foco do teclado, sem contorno padrão. */
 export const SECTION_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring rounded-md";
 
@@ -195,7 +200,7 @@ export function RunningSignupRow({
       <span className={cn(NAME, "text-sm")} title={nick}>
         {waiting && <span className="num mr-1.5 text-muted-foreground">{signup.position}º</span>}
         {nick}
-        {isOwner && <Crown className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}
+        {isOwner && <Crown role="img" className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}
       </span>
       <span className="flex items-center gap-1.5">
         {waiting && (
@@ -207,7 +212,7 @@ export function RunningSignupRow({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className={MENU}>
-              <DropdownMenuLabel className="truncate">Dar vaga a {nick} em</DropdownMenuLabel>
+              <DropdownMenuLabel className={NICK_TEXT}>Dar vaga a {nick} em</DropdownMenuLabel>
               {targets.map((target) => (
                 <DropdownMenuItem key={target.slotId} disabled={target.full} className={cn(ITEM, "justify-between")} onSelect={() => onAccept(target)}>
                   <span>
@@ -228,7 +233,7 @@ export function RunningSignupRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent className={MENU}>
-            <DropdownMenuLabel className="truncate">{nick}</DropdownMenuLabel>
+            <DropdownMenuLabel className={NICK_TEXT}>{nick}</DropdownMenuLabel>
             {hasChangeTargets(changeTargets) && (
               <>
                 <DropdownMenuLabel>Trocar de role</DropdownMenuLabel>
@@ -295,11 +300,13 @@ export function RunningConfirmDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent onCloseAutoFocus={(e) => { e.preventDefault(); focusFirst(returnFocus); }}>
         <DialogHeader>
-          <DialogTitle className="pr-8">{accept ? `Dar a vaga a ${nick}?` : `Tirar ${nick} do evento?`}</DialogTitle>
+          <DialogTitle className={NICK_TEXT}>{accept ? `Dar a vaga a ${nick}?` : `Tirar ${nick} do evento?`}</DialogTitle>
           <DialogDescription asChild>
             <div className="space-y-1">
               {lines.map((line) => (
-                <p key={line}>{line}</p>
+                <p key={line} className="[overflow-wrap:anywhere]">
+                  {line}
+                </p>
               ))}
             </div>
           </DialogDescription>
