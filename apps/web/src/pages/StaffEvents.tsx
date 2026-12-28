@@ -9,6 +9,7 @@ import {
   type EventDto,
   type EventMemberDto,
   type EventSignupDto,
+  type EventSignupListItemDto,
   type EventStatus,
   type EventTemplateDto,
   type EventTransition,
@@ -22,6 +23,7 @@ import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
+import { AddSignupButton, AddSignupDialog, RunningConfirmDialog, RunningSignupRow, sectionId, useRunningActions, type ConfirmTarget, type RunningRosterControls } from "@/components/running-signups";
 import { RoleSlotsEditor } from "@/components/role-slots-editor";
 import { RoleTargetButton } from "@/components/role-target-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -48,6 +50,7 @@ import {
   type EventBoard,
   type RoleView,
 } from "@/lib/events";
+import { canEditRunningRoster, needsConfirmation } from "@/lib/running-roster";
 import { fetchEventTemplates } from "@/templates/api";
 import { cn } from "@/lib/utils";
 
@@ -342,7 +345,7 @@ function EventDetail({
 }) {
   const { ability } = useCurrentUser();
   const load = useCallback(() => api.fetchEventRoster(event.id), [event.id]);
-  const roster = usePoll<{ signups: EventSignupDto[]; members: EventMemberDto[] }>(load, "Erro ao carregar os inscritos");
+  const roster = usePoll<{ signups: EventSignupListItemDto[]; members: EventMemberDto[] }>(load, "Erro ao carregar os inscritos");
   const actions = availableTransitions(event, ability);
   const roles = roleViews(event, board.occupancy, null);
   const fill = eventFill(roles);
@@ -357,6 +360,39 @@ function EventDetail({
   /** Chamado de quem não entrou na call (TASK-087, AC#4). */
   const canSummon = canSummonAbsentees(event, ability);
   const [summoning, setSummoning] = useState(false);
+
+  /**
+   * Com o evento em andamento, quem edita a lista ganha menu por pessoa, "Dar vaga" na espera e a adição
+   * (TASK-093). Quem só lê, ou o evento em outro estado, fica com a lista de sempre, sem nenhuma ação.
+   */
+  const runningEditable = canEditRunningRoster(event, ability);
+  const fee = BigInt(event.entryFee);
+  const members = roster.data?.members ?? [];
+  const runner = useRunningActions({ event, members, dataKey: roster.data, refresh: roster.refresh });
+  /** Ação que precisa de confirmação: cobrar taxa no aceite, ou tirar alguém (sempre). */
+  const [confirming, setConfirming] = useState<ConfirmTarget | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const runningControls: RunningRosterControls | undefined = runningEditable
+    ? {
+        busy: runner.busy,
+        canTransfer,
+        onChange: (signup, target) => void runner.change(signup, target),
+        onAccept: (signup, target) => {
+          if (needsConfirmation("accept", signup.chargeOnAccept === true)) setConfirming({ kind: "accept", signup, target });
+          else void runner.accept(signup, target);
+        },
+        onRemove: (signup) => setConfirming({ kind: "remove", signup }),
+      }
+    : undefined;
+
+  async function confirmPending() {
+    if (!confirming) return;
+    const pending = confirming;
+    if (pending.kind === "accept") await runner.accept(pending.signup, pending.target);
+    else await runner.remove(pending.signup);
+    setConfirming(null);
+  }
 
   /**
    * O botão fica travado enquanto o chamado corre: mandar privado para a lista inteira leva segundos,
@@ -417,6 +453,11 @@ function EventDetail({
 
       {roster.data && (
         <div className="divide-y">
+          {runningControls && (
+            <div className="flex justify-end px-4 pt-3">
+              <AddSignupButton onClick={() => setAdding(true)} />
+            </div>
+          )}
           {roles.map((role) => (
             <RoleRoster
               key={role.slotId}
@@ -433,6 +474,7 @@ function EventDetail({
               eventId={event.id}
               eventStatus={event.status}
               onSlotsSaved={refreshAll}
+              running={runningControls}
             />
           ))}
           {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">O template deste evento não tinha nenhuma role.</p>}
@@ -554,6 +596,31 @@ function EventDetail({
       ) : (
         rosterPanel
       )}
+
+      {confirming && runningControls && (
+        <RunningConfirmDialog
+          pending={confirming}
+          nick={nickOf(confirming.signup.userId, members)}
+          fee={fee}
+          busy={runner.busy(confirming.signup.userId)}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => void confirmPending()}
+        />
+      )}
+      {adding && runningControls && (
+        <AddSignupDialog
+          eventId={event.id}
+          roles={roles}
+          fee={fee}
+          busy={runner.busy("add")}
+          onAdd={async (candidate, role) => {
+            const ok = await runner.add(candidate, role);
+            if (ok) setAdding(false);
+            return ok;
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
     </Panel>
   );
 }
@@ -632,10 +699,11 @@ function RoleRoster({
   eventId,
   eventStatus,
   onSlotsSaved,
+  running,
 }: {
   role: RoleView;
   roles: RoleView[];
-  signups: EventSignupDto[];
+  signups: EventSignupListItemDto[];
   members: EventMemberDto[];
   ownerUserId: string;
   canMove: boolean;
@@ -646,56 +714,63 @@ function RoleRoster({
   eventId: string;
   eventStatus: EventStatus;
   onSlotsSaved: () => void;
+  /** Ações com o evento em andamento; ausente quando quem olha só lê, ou o evento está em outro estado. */
+  running?: RunningRosterControls;
 }) {
   const confirmed = signups.filter((s) => s.status === "confirmed");
   // `position` é a posição real da fila desde a TASK-066 (o repo renumera a espera a cada saída), então
   // o painel mostra o mesmo número que a API e o card do membro, sem contar índice por cima da lista.
   const waitlist = signups.filter((s) => s.status === "waitlist").sort((a, b) => a.position - b.position);
 
+  /** Uma linha da role: com o evento em andamento e permissão, ganha o menu da pessoa; senão, a linha de sempre. */
+  const row = (signup: EventSignupListItemDto) =>
+    running ? (
+      <RunningSignupRow
+        key={signup.id}
+        signup={signup}
+        nick={nickOf(signup.userId, members)}
+        isOwner={signup.userId === ownerUserId}
+        roles={roles}
+        busy={running.busy(signup.userId)}
+        canTransfer={running.canTransfer}
+        onChange={(target) => running.onChange(signup, target)}
+        onAccept={(target) => running.onAccept(signup, target)}
+        onRemove={() => running.onRemove(signup)}
+        onTransfer={() => void onTransfer(signup)}
+      />
+    ) : (
+      <SignupRow
+        key={signup.id}
+        signup={signup}
+        members={members}
+        roles={roles}
+        isOwner={signup.userId === ownerUserId}
+        canMove={canMove}
+        canTransfer={canTransfer}
+        onMove={onMove}
+        onTransfer={onTransfer}
+      />
+    );
+
   return (
-    <section className="px-4 py-3" aria-label={`Role ${role.name}`}>
+    <section id={sectionId(role.slotId)} tabIndex={-1} className="px-4 py-3 outline-none" aria-label={`Role ${role.name}`}>
       {/* Cabeçalho da role (nome, confirmados/vagas e "Mudar vagas") é do editor; a descrição (TASK-039)
           vem junto, sob o nome, porque é por ela que o caller julga se a pessoa certa está na role. */}
       <RoleSlotsEditor eventId={eventId} eventStatus={eventStatus} role={role} editable={slotsEditable} onSaved={onSlotsSaved} />
 
       <ul className="mt-2 space-y-1.5">
-        {confirmed.map((signup) => (
-          <SignupRow
-            key={signup.id}
-            signup={signup}
-            members={members}
-            roles={roles}
-            isOwner={signup.userId === ownerUserId}
-            canMove={canMove}
-            canTransfer={canTransfer}
-            onMove={onMove}
-            onTransfer={onTransfer}
-          />
-        ))}
+        {confirmed.map(row)}
         {confirmed.length === 0 && <li className="text-sm text-muted-foreground">Vaga livre.</li>}
       </ul>
 
       {waitlist.length > 0 && (
         <div className="mt-3 rounded-lg border border-dashed p-2">
-          <p className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <ListOrdered className="size-3.5" aria-hidden />
-            Lista de espera desta role
+          <p className="mb-1.5 flex items-start gap-1.5 text-xs text-muted-foreground">
+            <ListOrdered className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            {/* Com o evento em andamento o título diz o que a tela não pode esconder: a taxa já voltou e ninguém sobe sozinho. */}
+            {running ? "Espera em andamento: a taxa já foi devolvida no início e ninguém sobe sozinho." : "Lista de espera desta role"}
           </p>
-          <ul className="space-y-1.5">
-            {waitlist.map((signup) => (
-              <SignupRow
-                key={signup.id}
-                signup={signup}
-                members={members}
-                roles={roles}
-                isOwner={signup.userId === ownerUserId}
-                canMove={canMove}
-                canTransfer={canTransfer}
-                onMove={onMove}
-                onTransfer={onTransfer}
-              />
-            ))}
-          </ul>
+          <ul className="space-y-1.5">{waitlist.map(row)}</ul>
         </div>
       )}
     </section>
