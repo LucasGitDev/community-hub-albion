@@ -1,11 +1,12 @@
 import { BadGatewayException, Controller, Get, Inject, Optional, Post, Query, ServiceUnavailableException, UseGuards } from "@nestjs/common";
-import { listAdminMembers, type AdminMembersPage, type DbHandle } from "@albion-hub/db";
-import { normalizeMemberSearch, parseMemberFilter, parseMemberPagination } from "@albion-hub/shared";
+import { listAdminMembers, listCurrentBanRoles, type AdminMembersPage, type DbHandle } from "@albion-hub/db";
+import { normalizeMemberSearch, parseMemberFilter, parseMemberPagination, type BanRoleView } from "@albion-hub/shared";
 import { Authorize } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { IMPORT_MEMBERS_HTTP_ERRORS, isMissingMembersIntent, type MemberImportSummary } from "../domain/member-import.js";
 import { MEMBER_IMPORTER, type MemberImporter } from "../members/member-importer.token.js";
+import { toBanRoleView } from "../members/ban-role-removal.service.js";
 
 /** Um membro como a API entrega: datas em ISO, nunca objeto Date cru. */
 interface AdminMemberDto {
@@ -18,8 +19,11 @@ interface AdminMemberDto {
   roles: string[];
   createdAt: string;
   albion: { status: string | null; playerId: string | null; guildName: string | null; checkedAt: string | null };
-  /** Banimento vigente (TASK-050); `null` = conta ativa. */
-  ban: { bannedAt: string; reason: string; byName: string | null } | null;
+  /**
+   * Banimento vigente (TASK-050); `null` = conta ativa. `roles` são os cargos guardados no banimento e o estado de
+   * cada um (TASK-113): quem vê o motivo vê também o que saiu e o que não saiu.
+   */
+  ban: { bannedAt: string; reason: string; byName: string | null; roles: BanRoleView[] } | null;
   /** Data em que a limpeza diária viu que a conta saiu do servidor (TASK-049); `null` = está no servidor. */
   leftGuildAt: string | null;
 }
@@ -66,12 +70,14 @@ export class AdminMembersController {
       pageSize: pagination.pageSize,
       offset: pagination.offset,
     });
+    // Uma consulta só para os banidos da página, não uma por linha.
+    const bannedRoles = await listCurrentBanRoles(this.handle.db, result.members.filter((m) => m.ban).map((m) => m.id));
     return {
       members: result.members.map((m) => ({
         ...m,
         createdAt: m.createdAt.toISOString(),
         albion: { ...m.albion, checkedAt: m.albion.checkedAt?.toISOString() ?? null },
-        ban: m.ban ? { bannedAt: m.ban.bannedAt.toISOString(), reason: m.ban.reason, byName: m.ban.byName } : null,
+        ban: m.ban ? { bannedAt: m.ban.bannedAt.toISOString(), reason: m.ban.reason, byName: m.ban.byName, roles: (bannedRoles.get(m.id) ?? []).map(toBanRoleView) } : null,
         leftGuildAt: m.leftGuildAt?.toISOString() ?? null,
       })),
       total: result.total,
