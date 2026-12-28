@@ -1,9 +1,10 @@
 import { CURRENCIES, type Currency, type LedgerEntryKind, type LedgerReferenceType } from "@albion-hub/shared";
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
 import type { EventTx } from "./events-repo.js";
 import { memberNick } from "./member-nick.js";
-import { ledgerEntries, users } from "./schema.js";
+import { events, ledgerEntries, lootSplits, users, withdrawals } from "./schema.js";
 
 /** Handle de escrita: a conexão do pool ou a transação de quem chama (split, saque). */
 type LedgerWriter = Database | EventTx;
@@ -330,4 +331,136 @@ export async function spendCurrencyTx(tx: EventTx, input: SpendInput): Promise<S
  */
 export async function spendCurrency(db: Database, input: SpendInput): Promise<SpendResult> {
   return db.transaction((tx) => spendCurrencyTx(tx, input));
+}
+
+/**
+ * Extrato geral da guilda (TASK-099): todos os lançamentos de todas as pessoas, uma consulta por página.
+ *
+ * O evento de um lançamento sai da **origem** (`eventIdOfEntry`, uma regra só):
+ * - `event`: a própria origem;
+ * - `loot_split`: o evento da leva;
+ * - `withdrawal`: o evento da leva, se o saque veio de uma (`withdrawals.loot_split_id`); senão nenhum.
+ * O estorno herda a origem do original (`reverseLedgerEntry`), então não há regra extra para ele. O filtro
+ * `eventId` compara com esta mesma expressão. `reference_id` é texto: compara-se `uuid::text`, nunca se
+ * converte texto para uuid (uma origem futura pode não ser uuid).
+ */
+const splitOfEntry = alias(lootSplits, "split_origem");
+const withdrawalOfEntry = alias(withdrawals, "saque_origem");
+const splitOfWithdrawal = alias(lootSplits, "split_do_saque");
+const eventOfEntry = alias(events, "evento_do_lancamento");
+const personOfEntry = alias(users, "pessoa");
+const authorOfEntry = alias(users, "autor");
+const reversalOfEntry = alias(ledgerEntries, "estorno");
+
+const eventIdOfEntry = (): SQL =>
+  sql`(case ${ledgerEntries.referenceType} when 'event' then ${ledgerEntries.referenceId} when 'loot_split' then ${splitOfEntry.eventId}::text when 'withdrawal' then ${splitOfWithdrawal.eventId}::text end)`;
+
+export interface GuildLedgerFilters {
+  userId?: string;
+  kind?: readonly LedgerEntryKind[];
+  /** Moeda; `"all"` é o default. Nunca há total somado entre moedas. */
+  currency?: CurrencyFilter;
+  /** Instante inicial, inclusivo. */
+  from?: Date;
+  /** Instante final, **exclusivo** (início do dia seguinte ao `to`, calculado por `guildLedgerPeriod`). */
+  until?: Date;
+  eventId?: string;
+}
+
+export interface GuildLedgerRow {
+  id: string;
+  person: { id: string; name: string };
+  amount: bigint;
+  currency: Currency;
+  kind: LedgerEntryKind;
+  referenceType: LedgerReferenceType | null;
+  referenceId: string | null;
+  event: { id: string; name: string; code: string } | null;
+  reversalOf: string | null;
+  reversedBy: string | null;
+  memo: string | null;
+  author: { id: string; name: string } | null;
+  createdAt: Date;
+}
+
+export interface GuildLedgerPage {
+  entries: GuildLedgerRow[];
+  nextCursor: { createdAt: Date; id: string } | null;
+}
+
+/** Uma página do extrato geral, mais recente primeiro, com keyset `(created_at, id)` (mesmo de `beforeCursor`). */
+export async function listGuildLedger(db: Database, filters: GuildLedgerFilters, page: LedgerPageQuery = {}): Promise<GuildLedgerPage> {
+  const limit = Math.min(Math.max(page.limit ?? DEFAULT_PAGE, 1), MAX_PAGE);
+  const rows = await db
+    .select({
+      id: ledgerEntries.id,
+      amount: ledgerEntries.amount,
+      currency: ledgerEntries.currency,
+      kind: ledgerEntries.kind,
+      referenceType: ledgerEntries.referenceType,
+      referenceId: ledgerEntries.referenceId,
+      reversalOf: ledgerEntries.reversalOf,
+      memo: ledgerEntries.memo,
+      createdAt: ledgerEntries.createdAt,
+      personId: personOfEntry.id,
+      personName: memberNick(personOfEntry),
+      authorId: authorOfEntry.id,
+      authorName: memberNick(authorOfEntry),
+      eventId: eventOfEntry.id,
+      eventName: eventOfEntry.name,
+      eventCode: eventOfEntry.code,
+      reversedBy: reversalOfEntry.id,
+    })
+    .from(ledgerEntries)
+    .leftJoin(splitOfEntry, and(eq(ledgerEntries.referenceType, "loot_split"), sql`${splitOfEntry.id}::text = ${ledgerEntries.referenceId}`))
+    .leftJoin(withdrawalOfEntry, and(eq(ledgerEntries.referenceType, "withdrawal"), sql`${withdrawalOfEntry.id}::text = ${ledgerEntries.referenceId}`))
+    .leftJoin(splitOfWithdrawal, eq(splitOfWithdrawal.id, withdrawalOfEntry.lootSplitId))
+    .leftJoin(eventOfEntry, sql`${eventOfEntry.id}::text = ${eventIdOfEntry()}`)
+    .innerJoin(personOfEntry, eq(personOfEntry.id, ledgerEntries.userId))
+    .leftJoin(authorOfEntry, eq(authorOfEntry.id, ledgerEntries.createdBy))
+    .leftJoin(reversalOfEntry, eq(reversalOfEntry.reversalOf, ledgerEntries.id))
+    .where(
+      and(
+        filters.userId ? eq(ledgerEntries.userId, filters.userId) : undefined,
+        filters.kind && filters.kind.length > 0 ? inArray(ledgerEntries.kind, [...filters.kind]) : undefined,
+        currencyWhere(filters.currency ?? "all"),
+        filters.from ? gte(ledgerEntries.createdAt, filters.from) : undefined,
+        filters.until ? lt(ledgerEntries.createdAt, filters.until) : undefined,
+        filters.eventId ? sql`${eventIdOfEntry()} = ${filters.eventId}` : undefined,
+        page.cursor ? beforeCursor(page.cursor.id) : undefined,
+      ),
+    )
+    .orderBy(desc(ledgerEntries.createdAt), desc(ledgerEntries.id))
+    .limit(limit + 1);
+  const hasMore = rows.length > limit;
+  const entries: GuildLedgerRow[] = rows.slice(0, limit).map((row) => ({
+    id: row.id,
+    person: { id: row.personId, name: row.personName ?? "sem nome" },
+    amount: row.amount,
+    currency: row.currency,
+    kind: row.kind,
+    referenceType: row.referenceType,
+    referenceId: row.referenceId,
+    event: row.eventId ? { id: row.eventId, name: row.eventName ?? "", code: row.eventCode ?? "" } : null,
+    reversalOf: row.reversalOf,
+    reversedBy: row.reversedBy,
+    memo: row.memo,
+    author: row.authorId ? { id: row.authorId, name: row.authorName ?? "sem nome" } : null,
+    createdAt: row.createdAt,
+  }));
+  const last = entries.at(-1);
+  return { entries, nextCursor: hasMore && last ? { createdAt: last.createdAt, id: last.id } : null };
+}
+
+/**
+ * Todas as páginas do extrato geral, em lotes, pelo mesmo `listGuildLedger`. Quem consome decide quando
+ * parar (`break` ou `return()` encerram a leitura: a próxima página nem é consultada).
+ */
+export async function* streamGuildLedger(db: Database, filters: GuildLedgerFilters, batchSize = MAX_PAGE): AsyncGenerator<GuildLedgerRow[]> {
+  let cursor: { createdAt: Date; id: string } | null = null;
+  do {
+    const page: GuildLedgerPage = await listGuildLedger(db, filters, { limit: batchSize, cursor });
+    if (page.entries.length > 0) yield page.entries;
+    cursor = page.nextCursor;
+  } while (cursor);
 }
