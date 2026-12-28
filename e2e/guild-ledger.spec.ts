@@ -41,7 +41,9 @@ async function shot(page: Page, name: string, width: number) {
   const before = page.viewportSize()!;
   await page.setViewportSize({ width, height: 900 });
   await settle(page);
-  if (shotsDir) await page.screenshot({ path: join(shotsDir, `${name}-${width}.png`) });
+  // Foto só do que a revisão usa: desktop em 1440 e celular em 390.
+  const naMedida = (test.info().project.name === "mobile") === (width < 768);
+  if (shotsDir && naMedida) await page.screenshot({ path: join(shotsDir, `${name}-${width}.png`) });
   await page.setViewportSize(before);
 }
 
@@ -65,23 +67,48 @@ async function esperarCarga(page: Page) {
 
 const linhas = (page: Page) => page.locator("tbody tr");
 
+/** Tema do app fica no localStorage; recarrega para aplicar. Padrão é o escuro. */
+async function setTema(page: Page, tema: "light" | "dark") {
+  await page.evaluate((valor) => localStorage.setItem("albion-hub:theme", valor), tema);
+  await page.reload();
+  await esperarCarga(page);
+}
+
+/** Abre um menu da barra (desktop) ou o painel "Filtros" (celular). Repete até o gatilho marcar aberto. */
+async function openMenu(page: Page, name: string) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) return abrirFiltros(page);
+  const trigger = page.getByRole("button", { name: new RegExp(`^${name}`) }).first();
+  await expect(async () => {
+    if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true", { timeout: 500 });
+  }).toPass();
+}
+
+const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
+
 async function pessoa(page: Page, username: string) {
-  await abrirFiltros(page);
+  await openMenu(page, "Pessoa");
   await page.getByRole("textbox", { name: "Buscar membro" }).fill(username);
   await page.locator("ul button").filter({ hasText: username }).first().click();
   await esperarCarga(page);
 }
 
 async function evento(page: Page, name: string) {
-  await abrirFiltros(page);
+  await openMenu(page, "Evento");
   await page.getByRole("textbox", { name: "Buscar evento" }).fill(name);
   await page.locator("ul button").filter({ hasText: name }).first().click();
   await esperarCarga(page);
 }
 
+/** Tipo: checkbox no menu (desktop) ou chip (celular). Mesmo nome acessível nos dois. */
 async function tipo(page: Page, label: string) {
-  await abrirFiltros(page);
-  await page.getByRole("checkbox", { name: label, exact: true }).click();
+  await openMenu(page, "Tipo");
+  if (isMobile(page)) await page.getByRole("button", { name: label, exact: true }).click();
+  else {
+    await page.getByRole("checkbox", { name: label, exact: true }).click();
+    // Fecha o menu como o usuário faria: o popover cobre a tabela enquanto está aberto.
+    await page.keyboard.press("Escape");
+  }
   await esperarCarga(page);
 }
 
@@ -154,7 +181,12 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
   // 2. Pessoa: Bia tem o pagamento e o estorno da leva, e nada de outra pessoa.
   await pessoa(page, biaName);
   await expect(page).toHaveURL(/userId=/);
-  await expect(linhas(page).filter({ hasText: biaName })).toHaveCount(await linhas(page).count());
+  // A lista antiga some quando a resposta filtrada chega: espera até que todas as linhas sejam da Bia.
+  await expect(async () => {
+    const todas = await linhas(page).count();
+    expect(todas).toBeGreaterThan(0);
+    expect(await linhas(page).filter({ hasText: biaName }).count()).toBe(todas);
+  }).toPass();
   await evento(page, eventName);
   await expect(linhas(page)).toHaveCount(2);
   await expect(page.getByRole("table")).toContainText(eventName);
@@ -174,6 +206,8 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
   await page.getByRole("button", { name: "Buffunfa", exact: true }).click();
   await esperarCarga(page);
   await expect(page.getByText("Nenhum lançamento com esses filtros.")).toBeVisible();
+  // No celular o painel aberto empurra o estado vazio para fora da tela: recolhe antes da foto.
+  if (isMobile(page)) await page.getByRole("button", { name: /^Filtros/ }).click();
   await shot(page, `guild-vazio-com-filtro-${tag()}`, 1440);
   await shot(page, `guild-vazio-com-filtro-${tag()}`, 390);
   await page.getByRole("button", { name: "Limpar filtros" }).first().click();
@@ -189,7 +223,7 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
 
   // 5. Período: "Hoje" cobre a leva de agora, e a data fica na URL no dia de Brasília.
   await evento(page, eventName);
-  await abrirFiltros(page);
+  await openMenu(page, "Período");
   await page.getByRole("button", { name: "Hoje", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`from=${hojeBrasilia()}`));
   await expect(page).toHaveURL(new RegExp(`to=${hojeBrasilia()}`));
@@ -205,14 +239,14 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
   await expect(page.getByText(eventName).first()).toBeVisible();
 
   // 7. Estorno e original: o link do estorno rola até o original e o destaca.
-  await page.locator("tbody tr").filter({ hasText: "Estorno de" }).first().getByRole("button", { name: "Estorno de" }).click();
+  await page.locator("tbody tr").filter({ hasText: "Estorno ·" }).first().getByRole("button", { name: "ver original" }).click();
   await expect(page.locator('[data-highlighted="true"]')).toHaveCount(1);
   await expect(page.locator('[data-highlighted="true"]')).toContainText("Pagamento de split");
 
   // 8. Original fora da lista: filtrando só os estornos, o link abre o detalhe com os dados do original.
   await tipo(page, "Estorno");
   await expect(linhas(page)).toHaveCount(3);
-  await page.locator("tbody tr").first().getByRole("button", { name: "Estorno de" }).click();
+  await page.locator("tbody tr").first().getByRole("button", { name: "ver original" }).click();
   const detalhe = page.getByRole("dialog");
   await expect(detalhe.getByRole("heading", { name: "Lançamento" })).toBeVisible();
   await expect(detalhe.getByText("Pagamento de split").first()).toBeVisible();
@@ -246,6 +280,39 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
   await expect(page).toHaveURL(new RegExp(`/staff/extrato\\?eventId=${event.id}`));
   await expect(linhas(page)).toHaveCount(6);
   await expect(page.getByRole("button", { name: "Limpar filtros" }).first()).toBeVisible();
+
+  // Fotos da revisão (só com E2E_SHOTS_DIR): lista sem filtro com tipos variados, menus abertos e tema claro.
+  if (shotsDir) {
+    await login(page, "969", `variados${run}`, {
+      ledger: [
+        { amount: "1000", kind: "split_payout", memo: `Pagamento do split ${run}` },
+        { amount: "-50", kind: "split_fee", memo: `Taxa do split ${run}` },
+        { amount: "-400", kind: "withdrawal", memo: `Saque ${run}` },
+        { amount: "90", currency: "buffunfa", kind: "adjustment", memo: `Buffunfa ${run}` },
+      ],
+    });
+    await as.staff();
+    await page.goto("/staff/extrato");
+    await esperarCarga(page);
+    await shot(page, `guild-lista-escura-${tag()}`, 1440);
+    await shot(page, `guild-lista-escura-${tag()}`, 390);
+    if (!isMobile(page)) {
+      for (const [menu, nome] of [
+        ["Pessoa", "pessoa"],
+        ["Tipo", "tipo"],
+        ["Período", "periodo"],
+        ["Evento", "evento"],
+      ] as const) {
+        await openMenu(page, menu);
+        await shot(page, `guild-menu-${nome}-${tag()}`, 1440);
+        await page.keyboard.press("Escape");
+      }
+    }
+    await setTema(page, "light");
+    await shot(page, `guild-lista-clara-${tag()}`, 1440);
+    await shot(page, `guild-lista-clara-${tag()}`, 390);
+    await setTema(page, "dark");
+  }
 
   // 11. Lista cheia, com o painel de filtros aberto: a foto que a revisão visual usa.
   await shot(page, `guild-lista-cheia-${tag()}`, 1440);
@@ -361,4 +428,81 @@ test("estados do extrato: filtro inválido com a mensagem da API, erro com tenta
   // Central: evento pedido que não está na lista é dito com clareza, e não troca por outro em silêncio.
   await page.goto("/staff/eventos?evento=00000000-0000-4000-8000-000000000000");
   await expect(page.getByText("Este evento não está na lista.")).toBeVisible();
+});
+
+/** Dez lançamentos de uma pessoa, em tipos diferentes, para encher a lista na tela. */
+const dezLancamentos = (run: string) =>
+  Array.from({ length: 10 }, (_, i) => ({
+    amount: String(100 + i),
+    kind: (["adjustment", "split_payout", "withdrawal"] as const)[i % 3],
+    memo: `lançamento ${run} ${i}`,
+  }));
+
+test("extrato no desktop: barra de filtros de até 130px e 8 linhas inteiras em 1440x900 com 10 lançamentos (TASK-099)", async ({ page }) => {
+  test.skip(test.info().project.name === "mobile", "layout de desktop");
+  const run = `${tag()}l${Date.now().toString(36)}`;
+  await login(page, "975", `layout${run}`, { ledger: dezLancamentos(run) });
+  await login(page, "976", `staffLayout${run}`, { roles: ["staff"] });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/staff/extrato");
+  await esperarCarga(page);
+
+  const barra = await page.getByRole("region", { name: "Filtros do extrato" }).boundingBox();
+  expect(barra!.height).toBeLessThanOrEqual(130);
+  await expect(linhas(page).filter({ hasText: `layout${run}` })).toHaveCount(10);
+  const inteiras = await linhas(page).evaluateAll((trs) => trs.filter((tr) => tr.getBoundingClientRect().bottom <= window.innerHeight).length);
+  expect(inteiras).toBeGreaterThanOrEqual(8);
+  await shot(page, "guild-lista-1440x900-D", 1440);
+});
+
+test("extrato: a página não toma o foco no campo de pessoa, e Escape fecha o menu devolvendo o foco ao gatilho (TASK-099)", async ({ page }) => {
+  const run = `${tag()}f${Date.now().toString(36)}`;
+  await login(page, "977", `focoAlvo${run}`, { ledger: dezLancamentos(run) });
+  await login(page, "978", `staffFoco${run}`, { roles: ["staff"] });
+  await page.goto("/staff/extrato");
+  await esperarCarga(page);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+
+  if (isMobile(page)) {
+    await abrirFiltros(page);
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+    return;
+  }
+  const tipoBotao = page.getByRole("button", { name: /^Tipo/ });
+  await tipoBotao.click();
+  await expect(page.getByRole("checkbox", { name: "Estorno", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("checkbox", { name: "Estorno", exact: true })).toHaveCount(0);
+  await expect(tipoBotao).toBeFocused();
+});
+
+test("extrato: celular sem rolagem lateral com 10 lançamentos e Tipo em chips (TASK-099)", async ({ page }) => {
+  test.skip(!isMobile(page), "celular");
+  const run = `${tag()}m${Date.now().toString(36)}`;
+  await login(page, "979", `mobileLayout${run}`, { ledger: dezLancamentos(run) });
+  await login(page, "980", `staffMobile${run}`, { roles: ["staff"] });
+  await page.goto("/staff/extrato");
+  await esperarCarga(page);
+  await abrirFiltros(page);
+  await expect(page.getByRole("group", { name: "Tipo de lançamento" }).getByRole("button", { name: "Estorno", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("extrato: CSV com erro do servidor mostra a mensagem e não baixa nada (TASK-099)", async ({ page }) => {
+  const run = `${tag()}c${Date.now().toString(36)}`;
+  await login(page, "967", `csvErro${run}`, { ledger: dezLancamentos(run) });
+  await login(page, "968", `staffCsv${run}`, { roles: ["staff"] });
+  const csv = (url: URL) => url.pathname === "/api/admin/ledger.csv";
+  await page.route(csv, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Falha do CSV de propósito" }) }));
+  let downloads = 0;
+  page.on("download", () => {
+    downloads += 1;
+  });
+  await page.goto("/staff/extrato");
+  await esperarCarga(page);
+  await page.getByRole("button", { name: "Exportar CSV" }).click();
+  await expect(page.getByText("Falha do CSV de propósito")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(downloads).toBe(0);
+  await page.unroute(csv);
 });
