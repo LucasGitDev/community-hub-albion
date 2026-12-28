@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { listEventSignupMembers, type DbHandle } from "@albion-hub/db";
+import type { DbHandle } from "@albion-hub/db";
 import { asSubject, isUuid, type Action, type EventDto } from "@albion-hub/shared";
 import { MessageFlags } from "discord.js";
 import { Button, ComponentParam, Context } from "necord";
@@ -7,7 +7,6 @@ import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError } from "../domain/discord-errors.js";
 import {
-  callAllowedDiscordIds,
   EVENT_CALL_FINISH_BUTTON,
   EVENT_CALL_LOCK_BUTTON,
   EVENT_CALL_REPLIES,
@@ -19,7 +18,7 @@ import { EVENT_SUMMONER, type EventSummoner } from "../events/event-summoner.tok
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelinePublisher } from "../domain/timeline.js";
 import { EventsService } from "../events/events.service.js";
 import { loadTimelinePeople, publishAfterCommit } from "../timeline/timeline-people.js";
-import { EVENT_VOICE_GATEWAY, type EventVoiceGateway } from "./event-voice.gateway.js";
+import { EventCallLockService } from "./event-call-lock.service.js";
 
 /** Subconjunto de ButtonInteraction usado aqui (os testes simulam). */
 export interface CallMenuInteraction {
@@ -68,7 +67,7 @@ export class EventCallInteractions {
   constructor(
     private readonly events: EventsService,
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
-    @Inject(EVENT_VOICE_GATEWAY) private readonly gateway: EventVoiceGateway,
+    private readonly callLock: EventCallLockService,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
     @Inject(EVENT_SUMMONER) private readonly summons: EventSummoner,
   ) {}
@@ -149,17 +148,17 @@ export class EventCallInteractions {
     return EVENT_CALL_REPLIES.notRunning(result.from);
   }
 
+  /** Fechar e abrir entram na fila por canal, junto com as mudanças da lista (TASK-111, item 5). */
   private async setLock(event: EventDto, channelId: string, userId: string, locked: boolean): Promise<string> {
-    const signups = await listEventSignupMembers(this.handle.db, event.id);
-    const allowed = callAllowedDiscordIds(signups);
+    let allowedCount: number;
     let failed: number;
     try {
-      ({ failed } = await this.gateway.setChannelConnectLock(channelId, locked, allowed, `Menu da call do evento ${event.name}`));
+      ({ allowed: allowedCount, failed } = await this.callLock.lockCall(event.id, channelId, locked, `Menu da call do evento ${event.name}`));
     } catch (error) {
       this.logger.error(`Evento ${event.id}: falha ao ${locked ? "fechar" : "abrir"} a call ${channelId}. ${describeDiscordError(error)}`);
       return EVENT_CALL_REPLIES.lockFailed;
     }
-    const details = [{ name: "Inscritos liberados", value: String(allowed.length - failed) }];
+    const details = [{ name: "Inscritos liberados", value: String(allowedCount - failed) }];
     if (failed > 0) details.push({ name: "Recusados pelo Discord", value: String(failed) });
     await this.publish(locked ? "lock" : "unlock", event, userId, details);
     const done = locked ? EVENT_CALL_REPLIES.locked : EVENT_CALL_REPLIES.unlocked;
