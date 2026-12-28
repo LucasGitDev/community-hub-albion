@@ -180,7 +180,8 @@ jobs:
             echo "::error::Secret HUB_URL ausente: sem ele não dá para confirmar a versão no ar. Configure em Settings > Secrets and variables > Actions (origem pública do painel, ex.: https://painel.exemplo.com)."
             exit 1
           fi
-          curl -fsS -X POST "$EASYPANEL_DEPLOY_WEBHOOK" > /dev/null
+          # TASK-100 (AC6): o POST é do script, que não imprime a URL (curl imprimiria o host em falha).
+          node scripts/trigger-deploy.mjs
           echo "Deploy disparado no Easypanel (sha-$SHORT_SHA)."
           echo "triggered=true" >> "$GITHUB_OUTPUT"
       # TASK-100: só termina verde quando a produção responde com o commit publicado.
