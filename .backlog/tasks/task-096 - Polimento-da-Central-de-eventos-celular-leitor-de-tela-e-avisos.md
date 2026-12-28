@@ -4,7 +4,7 @@ title: 'Polimento da Central de eventos: celular, leitor de tela e avisos'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:30'
-updated_date: '2026-12-28 13:37'
+updated_date: '2026-12-28 13:50'
 labels: []
 milestone: m-12
 dependencies: []
@@ -37,6 +37,7 @@ Defeitos antigos encontrados pelas revisões de UI das TASK-061, 067 e 068, todo
 - [ ] #8 Os botões da linha do inscrito têm área de toque de pelo menos 44px no celular
 - [ ] #9 Nome de evento cortado tem como ser lido inteiro, também por toque
 - [ ] #10 A barra de abas do topo indica que há mais abas quando não cabem na largura
+- [ ] #11 Em celular com notch a navegação inferior respeita a área segura da tela
 <!-- AC:END -->
 
 ## Definition of Done

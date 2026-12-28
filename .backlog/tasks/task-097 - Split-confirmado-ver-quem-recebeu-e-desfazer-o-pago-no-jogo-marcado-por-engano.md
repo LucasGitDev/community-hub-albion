@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-28 13:34'
-updated_date: '2026-12-28 13:34'
+updated_date: '2026-12-28 13:50'
 labels: []
 milestone: m-12
 dependencies: []
@@ -58,3 +58,9 @@ Proposta do agent, a rever se o usuário discordar: só staff e admin desfazem, 
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Caso real do evento de 2026-12-27, informado pelo usuário em 2026-12-28. Receberam no jogo: kyng, kuro, ryuji, LOOKSAN, TUNICO, tELES. Faltam: maniaco, orunath, jaumb, tulio. Depois do deploy, a staff desfaz o pago no jogo só desses quatro.
+<!-- SECTION:NOTES:END -->

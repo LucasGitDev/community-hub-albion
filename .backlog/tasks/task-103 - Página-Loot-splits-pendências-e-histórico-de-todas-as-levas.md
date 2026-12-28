@@ -1,0 +1,51 @@
+---
+id: TASK-103
+title: 'Página Loot splits: pendências e histórico de todas as levas'
+status: To Do
+assignee: []
+created_date: '2026-12-28 13:50'
+labels: []
+milestone: m-12
+dependencies:
+  - TASK-097
+references:
+  - apps/web/src/main.tsx
+  - apps/web/src/components/EventSettlement.tsx
+documentation:
+  - doc-005
+  - doc-009
+priority: high
+type: feature
+ordinal: 1250
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+O item existe no menu desde o protótipo e abre uma página vazia. A TASK-029 levou a edição para a aba Acerto do evento e previa que esta página virasse a fila do que ainda não fechou; isso nunca foi feito, e a Central ganhou a seção A acertar.
+
+Proposta do agent: manter a fila prevista e somar o histórico que fez falta ao usuário no evento de 2026-12-27, para achar qualquer divisão sem procurar o evento.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Mostra primeiro o que falta fechar: evento finalizado sem split e rascunho não confirmado
+- [ ] #2 Lista as levas confirmadas com evento, data, total, quem confirmou, quantos receberam no jogo e quanto ficou na carteira
+- [ ] #3 Abrir uma leva mostra pessoa por pessoa, com o mesmo conteúdo da aba Acerto, e leva ao evento
+- [ ] #4 Filtra por evento, pessoa, período e situação, e o filtro fica no endereço da página
+- [ ] #5 Caller vê só os próprios eventos; staff e admin veem todos; membro não acessa
+- [ ] #6 Leva com pago no jogo desfeito, ou estornada, aparece identificada
+<!-- AC:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 pnpm quality sem falha bloqueante; resumo do gate colado nas notas
+- [ ] #2 Cada AC verificado com evidência objetiva (teste, e2e, screenshot ou saída de comando), nunca só leitura de código
+- [ ] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
+- [ ] #4 UI alterada: fluxo coberto por e2e e screenshots desktop 1280 e mobile 400 revisados pelo agent
+- [ ] #5 Comportamento confere com decisões do doc-005 (Qs citadas) e nada fora do escopo da task
+- [ ] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
+- [ ] #7 Operação nova que muda estado publica na timeline depois do commit (ator, alvo, valor, ID), com teste que comprova; falha ao publicar nunca derruba a operação
+- [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
+- [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
+<!-- DOD:END -->
