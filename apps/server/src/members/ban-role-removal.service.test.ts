@@ -55,6 +55,10 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
       failRemove: new Map<string, unknown>(),
       /** roleId → promessa que nunca resolve (queda no meio). */
       hangRemove: new Set<string>(),
+      /** Leitura do membro que nunca responde. */
+      hangRead: false,
+      /** roleId → atraso antes de a remoção chegar (resposta tardia). */
+      delayRemove: new Map<string, number>(),
       removeDelayMs: 0,
       /** Chamado depois de cada remoção que deu certo. */
       afterRemove: null as null | ((roleId: string) => Promise<void> | void),
@@ -65,12 +69,15 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
       async removeRole(_discordId, roleId, reason) {
         state.removeCalls.push({ roleId, reason });
         if (state.hangRemove.has(roleId)) return new Promise<void>(() => {});
+        const delay = state.delayRemove.get(roleId);
+        if (delay) await new Promise((r) => setTimeout(r, delay));
         if (state.removeDelayMs) await new Promise((r) => setTimeout(r, state.removeDelayMs));
         if (state.failRemove.has(roleId)) throw state.failRemove.get(roleId);
         state.snapshot = { ...state.snapshot, roles: state.snapshot.roles.filter((r) => r.id !== roleId) };
         await state.afterRemove?.(roleId);
       },
       async readMemberRoles() {
+        if (state.hangRead) return new Promise<MemberRolesSnapshot>(() => {});
         if (state.readError) throw state.readError;
         return state.snapshot;
       },
@@ -95,7 +102,7 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
     return { target, actor, alvo };
   }
 
-  const service = (gateway: DiscordGuildGateway | null, budgetMs = 5_000) => new BanRoleRemovalService(handle, gateway, budgetMs);
+  const service = (gateway: DiscordGuildGateway | null, budgetMs = 5_000, callTimeoutMs = 20_000) => new BanRoleRemovalService(handle, gateway, budgetMs, callTimeoutMs);
   const rowsOf = (target: BanRoleTarget) => listBanRolesOfEpisode(handle.db, { userId: target.userId, bannedAt: target.bannedAt });
   const byName = (view: BanRoleRemovalView, name: string) => view.roles.find((r) => r.name === name);
 
@@ -279,5 +286,53 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
     expect(current.find((r) => r.roleName === "Impulsionador")).toMatchObject({ status: "not_removed", reason: SKIP_INTEGRATION });
     const previous = await listBanRolesOfEpisode(handle.db, { userId: alvo.id, bannedAt: firstTarget.bannedAt });
     expect(previous.find((r) => r.roleName === "Membro")).toMatchObject({ status: "not_removed", reason: "Ainda não tentado" });
+  });
+  it("Discord que nunca responde na leitura: sai discord_unavailable no prazo, a chave é liberada e uma nova passada roda", async () => {
+    const { target } = await banned();
+    const discord = fakeDiscord();
+    discord.state.hangRead = true;
+    const svc = service(discord.gateway, 5_000, 30);
+    const run = svc.run(target, () => {});
+    const done = await run.done;
+    expect(done).toMatchObject({ outcome: "discord_unavailable", roles: [] });
+    expect((svc as unknown as { running: Map<string, unknown> }).running.size).toBe(0);
+    // Chave liberada: a próxima tentativa é uma passada nova, não a presa.
+    discord.state.hangRead = false;
+    const again = svc.run(target, () => {});
+    expect(again).not.toBe(run);
+    expect((await again.done).outcome).toBe("completed");
+  });
+
+  it("remoção que nunca responde: o cargo sai com motivo de prazo, a passada segue para os outros e termina", async () => {
+    const { target } = await banned();
+    const discord = fakeDiscord();
+    discord.state.hangRemove.add("r-membro");
+    const svc = service(discord.gateway, 5_000, 30);
+    const done = await svc.run(target, () => {}).done;
+    expect(done.outcome).toBe("completed");
+    expect(byName(done, "Diretoria")?.status).toBe("removed");
+    expect(byName(done, "Membro")).toMatchObject({ status: "not_removed", reason: "O Discord não respondeu a tempo. Tente de novo." });
+    expect((svc as unknown as { running: Map<string, unknown> }).running.size).toBe(0);
+  });
+
+  it("resposta que chega depois do prazo não escreve no banco; a nova tentativa reconcilia com o Discord", async () => {
+    const { target } = await banned();
+    const discord = fakeDiscord();
+    // O Discord tira o cargo, mas a resposta demora mais que o prazo do serviço.
+    discord.state.delayRemove.set("r-membro", 150);
+    const svc = service(discord.gateway, 5_000, 30);
+    const done = await svc.run(target, () => {}).done;
+    expect(byName(done, "Membro")).toMatchObject({ status: "not_removed", reason: "O Discord não respondeu a tempo. Tente de novo." });
+
+    // A resposta tardia chega; o estado do banco não muda por causa dela.
+    await new Promise((r) => setTimeout(r, 250));
+    const [membroAfterLate] = (await rowsOf(target)).filter((r) => r.roleName === "Membro");
+    expect(membroAfterLate).toMatchObject({ status: "not_removed", reason: "O Discord não respondeu a tempo. Tente de novo." });
+    expect(discord.state.snapshot.roles.some((r) => r.id === "r-membro")).toBe(false);
+
+    // Nova tentativa: o cargo já não está no Discord, então vira removido sem nova chamada.
+    const retried = await service(discord.gateway).run(target, () => {}).done;
+    expect(byName(retried, "Membro")?.status).toBe("removed");
+    expect(discord.state.removeCalls.filter((c) => c.roleId === "r-membro")).toHaveLength(1);
   });
 });
