@@ -1,22 +1,18 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import { BaseExceptionFilter as NestExceptionFilter } from "@nestjs/core";
 import type { Request, Response } from "express";
+import { inspect } from "node:util";
+import { routeOf } from "./request-route.js";
 import { newRequestId } from "./request-id.js";
 
-/**
- * Rota sem query string: é o único trecho da URL que vai para o log. Usa o template da rota casada
- * (`/api/admin/members/:id`, sem o valor). Template com coringa (o 404 do Nest casa `/api*path`) não serve: cai no path.
- */
-export function rotaDe(req: Request): string {
-  const template = req.route?.path;
-  if (typeof template !== "string" || template.includes("*")) return semQueryUrl(req.originalUrl ?? req.url);
-  return `${req.baseUrl ?? ""}${template}`;
-}
+/** Mesma checagem do Nest para erros do pacote http-errors (body-parser, express): o status vem do erro. */
+const isHttpError = (exception: unknown) => NestExceptionFilter.prototype.isHttpError.call(undefined, exception);
 
 /**
- * Filtro global: captura TODA exceção não tratada e devolve a resposta HTTP correta.
+ * Filtro global: captura toda exceção não tratada e devolve a resposta HTTP correta.
  *
- * - `HttpException` conhecida: status, corpo e mensagem continuam exatamente os de hoje (o painel lê `message`).
- *   4xx vira warn em linha concisa; 5xx vira error com stack.
+ * - `HttpException`, e erro no formato http-errors: status e corpo iguais aos que o Nest devolveria sem o
+ *   filtro (o painel lê `message`). 4xx vira warn em linha concisa, sem stack; 5xx vira error com stack.
  * - Erro inesperado: 500 com mensagem genérica e um identificador. O mesmo identificador vai no log
  *   (rota, status, causa e stack), para quem recebeu o erro achar a linha. Nada de detalhe interno no corpo.
  * - Contexto que não é HTTP (ex.: interação do Discord via Necord) não tem response: o filtro não escreve
@@ -36,39 +32,50 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const res = ctx.getResponse<Response>();
     const req = ctx.getRequest<Request>();
 
-    const isHttp = exception instanceof HttpException;
-    const status = isHttp ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
     const id = (res.locals.requestId as string | undefined) ?? newRequestId();
-    const rota = rotaDe(req);
-    const where = `${req.method} ${rota} -> ${status} | id=${id}`;
+    const { status, body } = responseFor(exception, id);
+    const where = `${req.method} ${routeOf(req)} -> ${status} | id=${id}`;
 
-    if (!isHttp) {
-      const cause = exception instanceof Error && exception.cause !== undefined ? ` | cause: ${describeCause(exception.cause)}` : "";
-      this.logger.error(`${where}${cause}`, stackOf(exception));
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR && !(exception instanceof HttpException) && !isHttpError(exception)) {
+      // Erro inesperado: a mensagem fica na stack, a linha traz só a causa.
+      this.logger.error(`${where}${describeCauseOf(exception)}`, stackOf(exception));
     } else if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
-      this.logger.error(`${where} | ${semQuery(exception.message)}`, stackOf(exception));
+      this.logger.error(`${where} | ${stripQuery(describeError(exception))}`, stackOf(exception));
     } else {
-      this.logger.warn(`${where} | ${semQuery(exception.message)}`);
+      this.logger.warn(`${where} | ${stripQuery(describeError(exception))}`);
     }
 
     if (res.headersSent) return;
-    const body = isHttp ? corpoDeHttp(exception.getResponse(), status) : { statusCode: status, message: `Erro interno do servidor. Identificador: ${id}` };
     res.status(status).json(body);
   }
 }
 
-function semQueryUrl(url: string): string {
-  return url.split("?")[0] ?? url;
+/** Status e corpo: os mesmos que o Nest daria sem o filtro, exceto o erro inesperado, que vira 500 genérico. */
+function responseFor(exception: unknown, id: string): { status: number; body: object } {
+  if (exception instanceof HttpException) {
+    return { status: exception.getStatus(), body: httpBody(exception) };
+  }
+  if (isHttpError(exception)) {
+    const error = exception as { statusCode: number; message: string };
+    return { status: error.statusCode, body: { statusCode: error.statusCode, message: error.message } };
+  }
+  return { status: HttpStatus.INTERNAL_SERVER_ERROR, body: { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, message: `Erro interno do servidor. Identificador: ${id}` } };
 }
 
-/** Mensagem de exceção pode repetir a URL com query (ex.: "Cannot GET /x?code=..."): a query sai da mensagem. */
-function semQuery(message: string): string {
+/** Mesmo corpo do Nest: objeto passa como está; texto vira { statusCode, message } (com errorCode, se houver). */
+function httpBody(exception: HttpException): object {
+  const response = exception.getResponse();
+  if (typeof response === "object" && response !== null) return response;
+  return {
+    statusCode: exception.getStatus(),
+    message: response,
+    ...(exception.errorCode !== undefined && { errorCode: exception.errorCode }),
+  };
+}
+
+/** Mensagem pode repetir a URL com query (ex.: "Cannot GET /x?code=..."): a query sai do log. */
+function stripQuery(message: string): string {
   return message.replace(/\?\S+/g, "");
-}
-
-/** Mesmo corpo que o Nest devolveria sem o filtro: objeto passa como está; texto vira { statusCode, message }. */
-function corpoDeHttp(response: string | object, status: number): object {
-  return typeof response === "object" && response !== null ? response : { statusCode: status, message: response };
 }
 
 function describeError(exception: unknown): string {
@@ -79,7 +86,17 @@ function stackOf(exception: unknown): string | undefined {
   return exception instanceof Error ? exception.stack : String(exception);
 }
 
+function describeCauseOf(exception: unknown): string {
+  if (!(exception instanceof Error) || exception.cause === undefined) return "";
+  return ` | cause: ${describeCause(exception.cause)}`;
+}
+
+/**
+ * Causa em texto para o log. `inspect` com profundidade limitada: aceita objeto circular e BigInt, que
+ * JSON.stringify lança. Um erro de log nunca pode derrubar a resposta.
+ */
 function describeCause(cause: unknown): string {
   if (cause instanceof Error) return `${cause.name}: ${cause.message}`;
-  return typeof cause === "object" ? JSON.stringify(cause) : String(cause);
+  if (typeof cause === "string") return cause;
+  return inspect(cause, { depth: 3, breakLength: Infinity });
 }

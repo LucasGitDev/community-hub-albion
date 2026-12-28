@@ -91,15 +91,55 @@ describe("AllExceptionsFilter", () => {
     expect(String(stack)).toBe("boom string");
   });
 
-  it("descreve causa não-Error: objeto é serializado, primitivo vira String", () => {
+  it("descreve causa não-Error: objeto vira texto legível (inspect), texto cru segue cru", () => {
     const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
     const { host } = makeHost();
 
     new AllExceptionsFilter().catch(new Error("x", { cause: { code: "E_DB", detail: 42 } }), host);
-    expect(String(error.mock.calls[0][0])).toContain('cause: {"code":"E_DB","detail":42}');
+    expect(String(error.mock.calls[0][0])).toContain("cause: { code: 'E_DB', detail: 42 }");
 
     new AllExceptionsFilter().catch(new Error("y", { cause: "texto cru" }), host);
     expect(String(error.mock.calls[1][0])).toContain("cause: texto cru");
+  });
+
+  it("causa circular ou BigInt não faz o filtro lançar: o erro original continua sendo respondido", () => {
+    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    const { host, res } = makeHost();
+    const circular: Record<string, unknown> = { code: "E_LOOP" };
+    circular.self = circular;
+
+    expect(() => new AllExceptionsFilter().catch(new Error("a", { cause: circular }), host)).not.toThrow();
+    expect(() => new AllExceptionsFilter().catch(new Error("b", { cause: { n: 10n } }), host)).not.toThrow();
+
+    expect(res.status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(String(error.mock.calls[0][0])).toContain("[Circular *1]");
+    expect(String(error.mock.calls[1][0])).toContain("cause: { n: 10n }");
+  });
+
+  it("erro no formato http-errors (isHttpError do Nest): status e corpo do Nest, log em warn sem stack", () => {
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    const { host, res } = makeHost("POST", "/api/eco");
+    const payload = Object.assign(new Error("request entity too large"), { status: 413, statusCode: 413, expose: true, type: "entity.too.large" });
+
+    new AllExceptionsFilter().catch(payload, host);
+
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.json).toHaveBeenCalledWith({ statusCode: 413, message: "request entity too large" });
+    expect(String(warn.mock.calls[0][0])).toMatch(/^POST \/api\/eco -> 413 \| id=[0-9a-f]{8} \| request entity too large$/);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("http-errors 5xx vai para error com stack e mantém o status", () => {
+    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    const { host, res } = makeHost();
+    const payload = Object.assign(new Error("gateway caiu"), { status: 502, statusCode: 502, expose: false });
+
+    new AllExceptionsFilter().catch(payload, host);
+
+    expect(res.status).toHaveBeenCalledWith(502);
+    expect(res.json).toHaveBeenCalledWith({ statusCode: 502, message: "gateway caiu" });
+    expect(String(error.mock.calls[0][0])).toMatch(/^POST \/api\/battles\/import -> 502 \| id=/);
   });
 
   it("log nunca leva query string: a rota é o path, e a URL repetida na mensagem do 404 é trocada pela rota", () => {
