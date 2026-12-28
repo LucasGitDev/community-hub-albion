@@ -17,7 +17,7 @@ import { Login } from "./pages/Login";
 import { MyWithdrawals } from "./pages/MyWithdrawals";
 import { Profile } from "./pages/Profile";
 import { Shop } from "./pages/Shop";
-import { Placeholder } from "./pages/Placeholder";
+import { StaffLootSplits } from "./pages/StaffLootSplits";
 import { StaffMembers } from "./pages/StaffMembers";
 import { StaffEvents } from "./pages/StaffEvents";
 import { StaffGuildLedger } from "./pages/StaffGuildLedger";
@@ -119,11 +119,12 @@ createRoot(document.getElementById("root")!).render(
                 </RequirePermission>
               }
             />
+            {/* Página de levas (TASK-103): `read LootSplit` é o que a API exige. Caller vê só os próprios eventos; membro não tem. */}
             <Route
               path="/staff/splits"
               element={
-                <RequirePermission action="update" subject="LootSplit">
-                  <Placeholder title="Loot splits" description="Rascunho, ajuste de porcentagem e confirmação." task="TASK-029" />
+                <RequirePermission action="read" subject="LootSplit">
+                  <StaffLootSplits />
                 </RequirePermission>
               }
             />

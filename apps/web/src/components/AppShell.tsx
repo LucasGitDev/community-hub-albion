@@ -57,7 +57,8 @@ export function AppShell() {
       { to: "/staff/templates", label: "Templates", icon: <LayoutTemplate />, can: ["update", "EventTemplate"] },
       { to: "/staff/roles", label: "Roles", icon: <Shield />, can: ["update", "EventTemplate"] },
       { to: "/staff/membros", label: "Membros", icon: <Users />, can: ["approve", "MemberRequest"] },
-      { to: "/staff/splits", label: "Loot splits", icon: <ScrollText />, can: ["update", "LootSplit"] },
+      // TASK-103: quem lê as levas (staff, admin e caller, que vê só os próprios eventos). Membro não vê.
+      { to: "/staff/splits", label: "Loot splits", icon: <ScrollText />, can: ["read", "LootSplit"] },
       // `read`/`MemberProfile` (TASK-047): admin e staff gerem a ficha do membro. `UserRole` é só papéis.
       { to: "/admin/membros", label: "Membros do painel", icon: <UsersRound />, can: ["read", "MemberProfile"] },
       { to: "/admin/papeis", label: "Papéis", icon: <KeyRound />, can: ["read", "UserRole"] },
