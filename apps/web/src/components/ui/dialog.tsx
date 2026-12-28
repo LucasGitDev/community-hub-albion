@@ -66,11 +66,14 @@ function DialogContent({
       >
         {children}
         {showCloseButton && (
+          // Alvo de 44px (p-3.5 com -m-3.5), mas o anel de foco envolve só o ícone e só aparece no foco do teclado.
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none p-3.5 -m-3.5 data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="group absolute top-4 right-4 p-3.5 -m-3.5 opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none focus:outline-hidden data-[state=open]:text-muted-foreground"
           >
-            <XIcon />
+            <span className="flex items-center justify-center rounded-xs ring-offset-background group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+              <XIcon />
+            </span>
             <span className="sr-only">Fechar</span>
           </DialogPrimitive.Close>
         )}
@@ -123,7 +126,8 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-none font-semibold", className)}
+      // Folga dos dois lados no celular (título centralizado) e só à direita no desktop: o X não passa por baixo.
+      className={cn("px-8 text-lg leading-none font-semibold sm:px-0 sm:pr-8", className)}
       {...props}
     />
   )
