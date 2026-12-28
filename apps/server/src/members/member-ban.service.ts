@@ -39,8 +39,10 @@ export class MemberBanService {
   ) {}
 
   /**
-   * Bane e tenta tirar os cargos no Discord. A resposta espera no máximo o prazo do `BanRoleRemovalService`;
-   * o que sobra segue em segundo plano e a timeline publica o resultado completo quando termina.
+   * Bane e tenta tirar os cargos no Discord. Duas linhas na timeline (TASK-113, ajuste 1): `account.banned` sai logo
+   * depois do commit, sem esperar o Discord, porque quem baniu não pode depender de uma queda ou espera longa;
+   * `account.ban_roles_removed` sai quando a passada termina, com quem saiu e quem não saiu e por quê.
+   * A resposta espera no máximo o prazo do `BanRoleRemovalService`.
    */
   async ban(userId: string, actorId: string, reason: string): Promise<BanOutcome> {
     const result = await banUser(this.handle.db, { userId, actorId, reason });
@@ -48,12 +50,12 @@ export class MemberBanService {
 
     await addUserNote(this.handle.db, { userId, authorId: actorId, kind: "system", body: `Banido. Motivo: ${reason}` });
     this.logger.warn(`Usuário ${userId} banido por ${actorId}; ${result.sessionsRevoked} sessão(ões) revogada(s).`);
+    await this.publish("account.banned", "Banido", userId, actorId, [
+      { name: "Motivo", value: reason },
+      { name: "Sessões revogadas", value: String(result.sessionsRevoked) },
+    ]);
     const run = this.roles.run({ userId, discordId: result.discordId, bannedAt: result.bannedAt, reason }, (view) =>
-      this.publish("account.banned", "Banido", userId, actorId, [
-        { name: "Motivo", value: reason },
-        { name: "Sessões revogadas", value: String(result.sessionsRevoked) },
-        ...roleDetails(view),
-      ]),
+      this.publish("account.ban_roles_removed", "Cargos tirados no banimento", userId, actorId, roleDetails(view)),
     );
     return { ok: true, bannedAt: result.bannedAt, roleRemoval: await run.view };
   }
@@ -100,7 +102,7 @@ export class MemberBanService {
   }
 
   private publish(
-    action: "account.banned" | "account.unbanned" | "account.ban_roles_retried",
+    action: "account.banned" | "account.unbanned" | "account.ban_roles_removed" | "account.ban_roles_retried",
     verb: string,
     userId: string,
     actorId: string,

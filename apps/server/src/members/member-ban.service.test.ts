@@ -34,13 +34,17 @@ const BANNED_AT = new Date("2026-12-28T12:00:00Z");
 const removed = (name: string, roleId: string) => ({ roleId, name, status: "removed" as const, reason: null });
 const kept = (name: string, roleId: string, reason: string) => ({ roleId, name, status: "not_removed" as const, reason });
 
-/** Serviço de remoção de mentira: devolve um desfecho fixo e guarda o que foi pedido. */
-function fakeRoles(view: BanRoleRemovalView) {
+/**
+ * Serviço de remoção de mentira: devolve um desfecho fixo e guarda o que foi pedido. `hangs` simula Discord mudo:
+ * a resposta sai no prazo (`view`) e a passada nunca termina, então `onDone` nunca roda.
+ */
+function fakeRoles(view: BanRoleRemovalView, hangs = false) {
   const targets: BanRoleTarget[] = [];
   const service = {
     targets,
     run: vi.fn((target: BanRoleTarget, onDone: (v: BanRoleRemovalView) => Promise<void> | void) => {
       targets.push(target);
+      if (hangs) return { view: Promise.resolve(view), done: new Promise<BanRoleRemovalView>(() => {}) };
       const done = Promise.resolve(view).then(async (v) => {
         await onDone(v);
         return v;
@@ -62,7 +66,7 @@ const COMPLETE: BanRoleRemovalView = {
  * nada de kick, nada de guild ban, nada de devolver cargo no desbanir.
  */
 describe("MemberBanService (TASK-050, TASK-113)", () => {
-  function setup(view: BanRoleRemovalView = COMPLETE) {
+  function setup(view: BanRoleRemovalView = COMPLETE, hangs = false) {
     for (const fn of [mocked.banUser, mocked.unbanUser, mocked.getBanStatus]) fn.mockReset();
     mocked.getBanStatus.mockResolvedValue(null);
     mocked.addUserNote.mockClear();
@@ -70,7 +74,7 @@ describe("MemberBanService (TASK-050, TASK-113)", () => {
     mocked.isBanTargetProtected.mockReset().mockResolvedValue(false);
     mocked.findDiscordIdByUserId.mockReset().mockResolvedValue("400000000000000001");
     const timeline = new FakeTimelinePublisher();
-    const roles = fakeRoles(view);
+    const roles = fakeRoles(view, hangs);
     const service = new MemberBanService(handle, timeline, roles);
     return { service, timeline, roles };
   }
@@ -101,12 +105,10 @@ describe("MemberBanService (TASK-050, TASK-113)", () => {
     await expect(service.ban("u1", "actor", "motivo suficiente")).resolves.toMatchObject({ ok: true, roleRemoval: { outcome: "discord_unavailable" } });
   });
 
-  it("timeline: o banimento sai com motivo, sessões e os cargos que saíram e os que não saíram (TASK-113, item 8)", async () => {
+  it("timeline: a linha do banimento sai logo depois do commit, com motivo e sessões, sem esperar os cargos (ajuste 1)", async () => {
     const { service, timeline } = setup();
     mocked.banUser.mockResolvedValue({ ok: true, discordId: "400000000000000001", sessionsRevoked: 2, bannedAt: BANNED_AT });
     await service.ban("u1", "actor", "roubou o loot do split");
-    // A publicação roda quando a passada termina, não na resposta: espera o registro chegar.
-    await vi.waitFor(() => expect(timeline.entries).toHaveLength(1));
     expect(timeline.only("account.banned")).toEqual({
       action: "account.banned",
       summary: "Banido: nick-u1",
@@ -115,23 +117,50 @@ describe("MemberBanService (TASK-050, TASK-113)", () => {
       details: [
         { name: "Motivo", value: "roubou o loot do split" },
         { name: "Sessões revogadas", value: "2" },
-        { name: "Cargos removidos", value: "Diretoria, Membro" },
-        { name: "Cargos que não saíram", value: "Impulsionador (Cargo de integração)" },
       ],
     });
   });
 
-  it("timeline: bot desligado sai como 'Cargos' com o desfecho, nunca como 'nenhum cargo'", async () => {
+  it("timeline: Discord que nunca responde ainda gera a linha do banimento, e nenhuma linha de cargos", async () => {
+    const stuck: BanRoleRemovalView = { outcome: "in_progress", message: "segundo plano", roles: [] };
+    const { service, timeline } = setup(stuck, true);
+    mocked.banUser.mockResolvedValue({ ok: true, discordId: "400000000000000001", sessionsRevoked: 1, bannedAt: BANNED_AT });
+    await expect(service.ban("u1", "actor", "motivo suficiente")).resolves.toMatchObject({ ok: true });
+    expect(timeline.only("account.banned").details).toEqual([
+      { name: "Motivo", value: "motivo suficiente" },
+      { name: "Sessões revogadas", value: "1" },
+    ]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(timeline.ofAction("account.ban_roles_removed")).toEqual([]);
+  });
+
+  it("timeline: os cargos saem numa segunda linha com ação própria; remoção que falha leva o motivo", async () => {
+    const failed: BanRoleRemovalView = {
+      outcome: "completed",
+      message: "Remoção de cargos concluída.",
+      roles: [removed("Diretoria", "r-d"), kept("Membro", "r-m", "O Discord recusou: o bot não tem permissão para tirar este cargo.")],
+    };
+    const { service, timeline } = setup(failed);
+    mocked.banUser.mockResolvedValue({ ok: true, discordId: "400000000000000001", sessionsRevoked: 2, bannedAt: BANNED_AT });
+    await service.ban("u1", "actor", "roubou o loot do split");
+    await vi.waitFor(() => expect(timeline.entries).toHaveLength(2));
+    expect(timeline.actions()).toEqual(["account.banned", "account.ban_roles_removed"]);
+    expect(timeline.only("account.ban_roles_removed")).toMatchObject({
+      summary: "Cargos tirados no banimento: nick-u1",
+      details: [
+        { name: "Cargos removidos", value: "Diretoria" },
+        { name: "Cargos que não saíram", value: "Membro (O Discord recusou: o bot não tem permissão para tirar este cargo.)" },
+      ],
+    });
+  });
+
+  it("timeline: bot desligado sai na segunda linha como 'Cargos', nunca como 'nenhum cargo'", async () => {
     const botOff: BanRoleRemovalView = { outcome: "bot_off", message: "Bot desligado: os cargos não foram verificados.", roles: [] };
     const { service, timeline } = setup(botOff);
     mocked.banUser.mockResolvedValue({ ok: true, discordId: "400000000000000001", sessionsRevoked: 0, bannedAt: BANNED_AT });
     await service.ban("u1", "actor", "motivo suficiente");
-    await vi.waitFor(() => expect(timeline.entries).toHaveLength(1));
-    expect(timeline.only("account.banned").details).toEqual([
-      { name: "Motivo", value: "motivo suficiente" },
-      { name: "Sessões revogadas", value: "0" },
-      { name: "Cargos", value: "Bot desligado: os cargos não foram verificados." },
-    ]);
+    await vi.waitFor(() => expect(timeline.entries).toHaveLength(2));
+    expect(timeline.only("account.ban_roles_removed").details).toEqual([{ name: "Cargos", value: "Bot desligado: os cargos não foram verificados." }]);
   });
 
   it("timeline: falha ao montar o registro não derruba o banimento", async () => {
@@ -140,7 +169,9 @@ describe("MemberBanService (TASK-050, TASK-113)", () => {
     vi.spyOn(service["logger"], "warn").mockImplementation(() => {});
     mocked.banUser.mockResolvedValue({ ok: true, discordId: "400000000000000001", sessionsRevoked: 0, bannedAt: BANNED_AT });
     await expect(service.ban("u1", "actor", "motivo suficiente")).resolves.toMatchObject({ ok: true });
-    expect(timeline.entries).toEqual([]);
+    // Só a linha afetada some (a consulta que falhou era a dela); a operação segue e a linha de cargos sai.
+    expect(timeline.ofAction("account.banned")).toEqual([]);
+    await vi.waitFor(() => expect(timeline.ofAction("account.ban_roles_removed")).toHaveLength(1));
   });
 
   it("desbanir grava o motivo antigo na nota, não devolve cargo e traz os que saíram no banimento", async () => {
