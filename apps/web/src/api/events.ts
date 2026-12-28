@@ -36,6 +36,13 @@ export const updateEvent = (eventId: string, body: { name: string; description: 
 export const setEventEntryFee = (eventId: string, entryFee: bigint): Promise<EventDto> =>
   api(`/api/events/${eventId}/entry-fee`, { method: "PATCH", body: JSON.stringify({ entryFee: entryFee.toString() }) });
 
+/**
+ * Vagas de uma role do evento já criado (TASK-091). A API recusa com 409 a frase de quem precisa sair
+ * antes, ou de estado que não aceita mudança; o painel mostra essa frase tal qual.
+ */
+export const setEventRoleSlots = (eventId: string, slotId: string, slots: number): Promise<EventDto> =>
+  api(`/api/events/${eventId}/roles/${slotId}/slots`, { method: "PATCH", body: JSON.stringify({ slots }) });
+
 export const transferEventOwner = (eventId: string, ownerUserId: string): Promise<EventDto> =>
   api(`/api/events/${eventId}/owner`, { method: "POST", body: JSON.stringify({ ownerUserId }) });
 

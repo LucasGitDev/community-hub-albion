@@ -9,6 +9,7 @@ import {
   type EventDto,
   type EventMemberDto,
   type EventSignupDto,
+  type EventStatus,
   type EventTemplateDto,
   type EventTransition,
 } from "@albion-hub/shared";
@@ -20,6 +21,7 @@ import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
+import { RoleSlotsEditor } from "@/components/role-slots-editor";
 import { RoleTargetButton } from "@/components/role-target-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canSettle, showsSettlement, toSettle } from "@/lib/settlement";
@@ -33,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/auth/AuthProvider";
 import {
   availableTransitions,
+  canEditRoleSlots,
   canManageRoster,
   canSummonAbsentees,
   canSetEntryFee,
@@ -403,6 +406,10 @@ function EventDetail({
               canTransfer={canTransfer}
               onMove={move}
               onTransfer={transferOwner}
+              slotsEditable={canEditRoleSlots(event, ability)}
+              eventId={event.id}
+              eventStatus={event.status}
+              onSlotsSaved={refreshAll}
             />
           ))}
           {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">O template deste evento não tinha nenhuma role.</p>}
@@ -598,6 +605,10 @@ function RoleRoster({
   canTransfer,
   onMove,
   onTransfer,
+  slotsEditable,
+  eventId,
+  eventStatus,
+  onSlotsSaved,
 }: {
   role: RoleView;
   roles: RoleView[];
@@ -608,6 +619,10 @@ function RoleRoster({
   canTransfer: boolean;
   onMove: (signup: EventSignupDto, target: { target: "waitlist" } | { target: "role"; slotId: string }, what: string) => Promise<void>;
   onTransfer: (signup: EventSignupDto) => Promise<void>;
+  slotsEditable: boolean;
+  eventId: string;
+  eventStatus: EventStatus;
+  onSlotsSaved: () => void;
 }) {
   const confirmed = signups.filter((s) => s.status === "confirmed");
   // `position` é a posição real da fila desde a TASK-066 (o repo renumera a espera a cada saída), então
@@ -622,6 +637,7 @@ function RoleRoster({
           {role.confirmed}/{role.slots}
         </span>
       </div>
+      <RoleSlotsEditor eventId={eventId} eventStatus={eventStatus} role={role} editable={slotsEditable} onSaved={onSlotsSaved} />
       {/* A descrição (TASK-039) fica sob o nome no roster: é por ela que o caller julga se a pessoa
           certa está na role certa antes de mover alguém. */}
       {role.description && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{role.description}</p>}

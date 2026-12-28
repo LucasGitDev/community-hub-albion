@@ -4,6 +4,7 @@ import {
   EVENT_TRANSITION_ACTIONS,
   entryFeeEditable,
   eventEditBlocked,
+  roleSlotsEditable,
   freeSlots,
   type AppAbility,
   type EventDto,
@@ -131,6 +132,13 @@ export const canManageRoster = (event: EventDto, ability: AppAbility): boolean =
  */
 export const canSummonAbsentees = (event: EventDto, ability: AppAbility): boolean =>
   event.status === "running" && ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
+
+/**
+ * Mudar as vagas de uma role é `update Event` (owner ou staff) em rascunho, aberto, fechado ou em
+ * andamento (TASK-091, ME3). Finalizado, cancelado e arquivado ficam só de leitura; a API recusa igual.
+ */
+export const canEditRoleSlots = (event: EventDto, ability: AppAbility): boolean =>
+  roleSlotsEditable(event.status) && ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
 
 /**
  * Mexer na taxa de entrada é `update Event` (owner ou staff) **enquanto as inscrições estão abertas**
