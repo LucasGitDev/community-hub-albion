@@ -22,16 +22,24 @@ import {
   entryFeeEditable,
   entryFeeFrozenError,
   eventCancelSchema,
+  eventReopenSchema,
   eventRoleSlotsSchema,
   eventCreateSchema,
   eventEntryFeeSchema,
+  eventScheduleSchema,
   eventUpdateSchema,
   eventTransferOwnerSchema,
   firstIssue,
   isEventTransition,
   parseEventListQuery,
+  REOPEN_CLOSING_PASSED_ERROR,
+  REOPEN_STARTED_ERROR,
+  reopenError,
   roleSlotsFrozenError,
   roleSlotsReductionError,
+  scheduleEditable,
+  scheduleFrozenError,
+  SIGNUPS_CLOSE_AFTER_START_ERROR,
   transitionError,
   EVENT_TRANSITIONS,
   EVENT_TRANSITION_ACTIONS,
@@ -203,6 +211,53 @@ export class EventsController {
     if (result.reason === "unknown_role") throw new NotFoundException(ROLE_NOT_FOUND);
     if (result.reason === "not_editable") throw new ConflictException(roleSlotsFrozenError(result.status));
     throw new ConflictException(roleSlotsReductionError(result));
+  }
+
+  /**
+   * Início e fechamento das inscrições (TASK-094, ME7). Mesmo corte de "Mudar vagas": `update` em `Event`,
+   * com a condição de dono, para o caller e a staff. Vale em rascunho, aberto e fechado. Em andamento,
+   * finalizado, cancelado e arquivado recusam com 409 dizendo o estado. Fechamento depois do início é 400.
+   * Cada campo é ausente (não mexe), `null` (limpa) ou uma data.
+   */
+  @Patch(":id/schedule")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize("update", "Event")
+  async setSchedule(@Param("id") id: string, @Body() body: unknown, @CurrentAuth() auth: Auth): Promise<EventDto> {
+    const input = parseBody(eventScheduleSchema, body);
+    const event = await this.load(id);
+    this.assertCan(auth, "update", event);
+    assertEventEditable(event);
+    if (!scheduleEditable(event.status)) throw new ConflictException(scheduleFrozenError(event.status));
+    const result = await this.events.changeSchedule(event.id, input, auth.user.id);
+    if (result.ok) return result.edit.event;
+    if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
+    if (result.reason === "not_editable") throw new ConflictException(scheduleFrozenError(result.status));
+    throw new BadRequestException(SIGNUPS_CLOSE_AFTER_START_ERROR);
+  }
+
+  /**
+   * Reabre inscrições fechadas antes do início (TASK-094, ME7). Mantém confirmados, espera e taxas: nada é
+   * cobrado nem devolvido. Só de `closed` (409 com o estado). Fechamento já passado exige um horário novo
+   * ou `null` **na mesma chamada**, senão reabriria para fechar de novo no próximo tick (409). Início já
+   * passado também recusa (409). Mesmo corte de "Mudar vagas".
+   */
+  @Post(":id/reopen")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize("update", "Event")
+  async reopen(@Param("id") id: string, @Body() body: unknown, @CurrentAuth() auth: Auth): Promise<EventDto> {
+    const input = parseBody(eventReopenSchema, body ?? {});
+    const event = await this.load(id);
+    this.assertCan(auth, "update", event);
+    assertEventEditable(event);
+    const result = await this.events.reopen(event.id, input, auth.user.id);
+    if (result.ok) return result.event;
+    if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
+    if (result.reason === "not_closed") throw new ConflictException(reopenError(result.status));
+    if (result.reason === "started") throw new ConflictException(REOPEN_STARTED_ERROR);
+    if (result.reason === "closing_passed") throw new ConflictException(REOPEN_CLOSING_PASSED_ERROR);
+    throw new BadRequestException(SIGNUPS_CLOSE_AFTER_START_ERROR);
   }
 
   /**
