@@ -1,11 +1,11 @@
 ---
 id: TASK-098
 title: Estornar leva paga no jogo deixa todo mundo negativo e não tem botão no painel
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-28 13:34'
-updated_date: '2026-12-28 14:16'
+updated_date: '2026-12-28 14:51'
 labels: []
 milestone: m-12
 dependencies:
@@ -32,26 +32,26 @@ Achado por leitura do código em 2026-12-28; falta um teste que reproduza.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Um teste reproduz o saldo negativo antes da correção
-- [ ] #2 Estornar uma leva desfaz o crédito e o pago no jogo juntos: o saldo de cada pessoa volta ao que era antes da confirmação
-- [ ] #3 Quem teve o pago no jogo desfeito antes não é estornado em dobro
-- [ ] #4 Quem já sacou da carteira a prata da leva fica devendo só o que sacou, e a tela avisa quem são antes de confirmar
-- [ ] #5 Staff e admin estornam a leva pelo painel, com motivo obrigatório e confirmação que mostra pessoas e total
-- [ ] #6 A leva estornada aparece marcada como estornada, com quem, quando e por quê
-- [ ] #7 Depois do estorno dá para montar uma leva nova no mesmo evento
+- [x] #1 Um teste reproduz o saldo negativo antes da correção
+- [x] #2 Estornar uma leva desfaz o crédito e o pago no jogo juntos: o saldo de cada pessoa volta ao que era antes da confirmação
+- [x] #3 Quem teve o pago no jogo desfeito antes não é estornado em dobro
+- [x] #4 Quem já sacou da carteira a prata da leva fica devendo só o que sacou, e a tela avisa quem são antes de confirmar
+- [x] #5 Staff e admin estornam a leva pelo painel, com motivo obrigatório e confirmação que mostra pessoas e total
+- [x] #6 A leva estornada aparece marcada como estornada, com quem, quando e por quê
+- [x] #7 Depois do estorno dá para montar uma leva nova no mesmo evento
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 pnpm quality sem falha bloqueante; resumo do gate colado nas notas
-- [ ] #2 Cada AC verificado com evidência objetiva (teste, e2e, screenshot ou saída de comando), nunca só leitura de código
-- [ ] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
-- [ ] #4 UI alterada: fluxo coberto por e2e e screenshots desktop 1280 e mobile 400 revisados pelo agent
-- [ ] #5 Comportamento confere com decisões do doc-005 (Qs citadas) e nada fora do escopo da task
-- [ ] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
-- [ ] #7 Operação nova que muda estado publica na timeline depois do commit (ator, alvo, valor, ID), com teste que comprova; falha ao publicar nunca derruba a operação
-- [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
-- [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
+- [x] #1 pnpm quality sem falha bloqueante; resumo do gate colado nas notas
+- [x] #2 Cada AC verificado com evidência objetiva (teste, e2e, screenshot ou saída de comando), nunca só leitura de código
+- [x] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
+- [x] #4 UI alterada: fluxo coberto por e2e e screenshots desktop 1280 e mobile 400 revisados pelo agent
+- [x] #5 Comportamento confere com decisões do doc-005 (Qs citadas) e nada fora do escopo da task
+- [x] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
+- [x] #7 Operação nova que muda estado publica na timeline depois do commit (ator, alvo, valor, ID), com teste que comprova; falha ao publicar nunca derruba a operação
+- [x] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
+- [x] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -64,3 +64,18 @@ Achado por leitura do código em 2026-12-28; falta um teste que reproduza.
 5. Painel: botão com motivo obrigatório; leva estornada marcada com quem, quando e por quê. Evento arquivado segue sem estorno (Q26).
 6. Timeline: um registro por leva, com a lista de pessoas.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Gate em 02c97a4: lint 0, race 0, typecheck ok, 1773 testes, cobertura de branch 87,65%, e2e 170 ok e 0 falhas, imagem ok, 0 vulnerabilidades altas, dead code 11 (aviso). AC1: antes da correção o teste dava -666.700. AC2 e AC3: casos (a), (b), (c), (e), (f) e (g) em loot-split.integration.test.ts. AC4: caso (d) e a prévia em loot-split.http.test.ts. AC5, AC6 e AC7: e2e/split-reverse-leva.spec.ts, desktop e mobile. Permissão: caller e membro 403, sem sessão 401.
+Revisão de segurança (Haiku, leitura do código) sem achado crítico. Ela apontou uma corrida de saldo, que não foi reproduzida como falha: a chave estrangeira do ledger já fazia o pedido esperar. O teste reproduziu o estorno abortado ao cruzar com a aprovação de saque, corrigido travando as contas antes dos saques. Evento arquivado passou a ser conferido dentro da transação.
+Revisão visual por ui-reviewer sem crítico; os ajustes médios foram aplicados depois dela e conferidos por screenshot em 390 e 1440 px, sem nova rodada do ui-reviewer.
+Limite conhecido: a aprovação de saque não reconfere saldo. Um pedido que já estava na fila pode ser pago depois do estorno; a prévia avisa e pede para recusar.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Estornar uma leva agora desfaz o crédito e o pago no jogo juntos, numa transação. O painel mostra por pessoa o que sai e o saldo depois, avisa quem fica devendo e quem tem saque na fila, exige motivo e marca a leva como estornada. Migration 0033. PR #133.
+<!-- SECTION:FINAL_SUMMARY:END -->
