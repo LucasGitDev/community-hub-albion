@@ -251,7 +251,7 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
  * Achar o membro quando o diálogo é aberto da fila, onde não existe linha de onde tirar o nome. Usa a
  * mesma busca da lista de jogadores (servidor é a autoridade; nada é filtrado aqui).
  */
-function MemberPicker({ onPick }: { onPick: (member: StaffWithdrawTarget) => void }) {
+export function MemberPicker({ onPick }: { onPick: (member: StaffWithdrawTarget) => void }) {
   const [search, setSearch] = useState("");
   /** Resultado do termo que o servidor respondeu: guardar o termo junto evita mostrar a lista antiga. */
   const [found, setFound] = useState<{ term: string; members: AdminMember[] } | null>(null);
