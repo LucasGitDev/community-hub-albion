@@ -1,9 +1,11 @@
 ---
 id: TASK-098
 title: Estornar leva paga no jogo deixa todo mundo negativo e não tem botão no painel
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:34'
+updated_date: '2026-12-28 14:16'
 labels: []
 milestone: m-12
 dependencies:
@@ -51,3 +53,14 @@ Achado por leitura do código em 2026-12-28; falta um teste que reproduza.
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teste que reproduz o saldo negativo antes de corrigir.
+2. Migration 0033: loot_splits ganha reversed_at, reversed_by e reversal_reason, preenchidos para levas já estornadas a partir dos lançamentos de estorno.
+3. reverseLootSplit estorna, na mesma transação e na mesma trava, os créditos da leva e os pagos no jogo ainda ativos. Pago já desfeito fica de fora.
+4. Prévia só para staff e admin: por pessoa, o que sai, o que volta e o saldo final; quem ficaria negativo aparece antes de confirmar.
+5. Painel: botão com motivo obrigatório; leva estornada marcada com quem, quando e por quê. Evento arquivado segue sem estorno (Q26).
+6. Timeline: um registro por leva, com a lista de pessoas.
+<!-- SECTION:PLAN:END -->
