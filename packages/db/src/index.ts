@@ -330,3 +330,11 @@ export {
   type SettleReferralResult,
 } from "./referral-repo.js";
 export { listTimelineUsers, type TimelineUser } from "./timeline-users-repo.js";
+export {
+  bumpNickSyncFailure,
+  clearNickSyncFailure,
+  listNickSyncFailures,
+  listNickSyncFailuresOfUser,
+  recordNickSyncFailure,
+  type NickSyncFailureRow,
+} from "./nick-sync-failures-repo.js";
