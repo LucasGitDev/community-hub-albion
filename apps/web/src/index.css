@@ -116,10 +116,10 @@
 
   --success: oklch(0.52 0.13 155);
   /* estado, não ação: croma baixo para não competir com o CTA */
-  --warning: oklch(0.58 0.08 70);
+  --warning: oklch(0.52 0.08 70);
   --info: oklch(0.5 0.14 255);
-  /* Buffunfa: ouro escuro o suficiente para ler sobre branco */
-  --brand: oklch(0.58 0.11 92);
+  /* Buffunfa e aviso: 4,5:1 sobre o fundo, o card e os selos de 10% (medido em scratchpad/099/calc) */
+  --brand: oklch(0.52 0.11 92);
   --brand-foreground: oklch(1 0 0);
 
   /* densidade: altura de linha das listas/tabelas */
