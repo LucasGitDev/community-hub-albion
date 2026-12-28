@@ -1,6 +1,6 @@
-import { ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
+import { canReadAnyWallet, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
 import { NavLink, Outlet, useLocation } from "react-router";
-import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, PackageCheck, ScrollText, Shield, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
+import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, PackageCheck, ReceiptText, ScrollText, Shield, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,8 @@ interface NavItem {
   can?: [Action, SubjectType];
   /** Contador ao lado do item (ex.: fila pendente). */
   count?: number;
+  /** Regra que não cabe em `can` (ex.: qualquer carteira, não só a própria). Vence `can` quando existe. */
+  visible?: boolean;
 }
 
 export function AppShell() {
@@ -31,7 +33,7 @@ export function AppShell() {
   const { items: queueItems } = useWithdrawalQueue();
   const { orders: shopQueue } = useShopOrderQueue();
   const { pathname } = useLocation();
-  const allowed = (item: NavItem) => !item.can || ability.can(item.can[0], item.can[1]);
+  const allowed = (item: NavItem) => (item.visible !== undefined ? item.visible : !item.can || ability.can(item.can[0], item.can[1]));
 
   const myOpen = withdrawals.filter((w) => w.status === "pending" || w.status === "approved").length;
   const queue = queueItems.filter((w) => w.status === "pending").length;
@@ -50,6 +52,8 @@ export function AppShell() {
       { to: "/staff/saques", label: "Fila de saques", icon: <Vault />, can: ["approve", "Withdrawal"], count: queue },
       { to: "/staff/pedidos", label: "Fila de pedidos", icon: <PackageCheck />, can: ["fulfill", "ShopOrder"], count: shopOpen },
       { to: "/staff/eventos", label: "Central de eventos", icon: <CalendarPlus />, can: ["create", "Event"] },
+      // TASK-099: qualquer carteira, não `read Wallet` (que o membro também tem, para a própria).
+      { to: "/staff/extrato", label: "Extrato da guilda", icon: <ReceiptText />, visible: canReadAnyWallet(ability) },
       { to: "/staff/templates", label: "Templates", icon: <LayoutTemplate />, can: ["update", "EventTemplate"] },
       { to: "/staff/roles", label: "Roles", icon: <Shield />, can: ["update", "EventTemplate"] },
       { to: "/staff/membros", label: "Membros", icon: <Users />, can: ["approve", "MemberRequest"] },
