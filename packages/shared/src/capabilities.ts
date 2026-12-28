@@ -156,6 +156,13 @@ export const CAPABILITIES = catalog(
     grant: (can) => can("ban", "Ban"),
   },
   {
+    name: "blacklist:manage",
+    area: "members",
+    label: "Gerir a blacklist",
+    help: "Vê, adiciona, edita e tira pessoas da blacklist. Tirar a entrada de um banimento só depois de desbanir.",
+    grant: (can) => can("manage", "Blacklist"),
+  },
+  {
     name: "shop:manage" satisfies ShopCapability,
     area: "shop",
     label: "Gerir os itens da loja",
@@ -214,6 +221,7 @@ export const CAPABILITY_SETS = {
     "members:view",
     "members:edit",
     "bans:manage",
+    "blacklist:manage",
     "shop:manage",
     "shop:fulfill",
     "referrals:view",

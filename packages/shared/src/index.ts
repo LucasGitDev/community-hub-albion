@@ -25,6 +25,7 @@ export * from "./loot-split-payments.js";
 export * from "./loot-split-board.js";
 export * from "./event-attendance.js";
 export * from "./ban.js";
+export * from "./blacklist.js";
 export * from "./guild-cleanup.js";
 export * from "./referral.js";
 export * from "./version.js";

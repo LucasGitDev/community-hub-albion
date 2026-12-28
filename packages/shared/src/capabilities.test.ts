@@ -86,6 +86,10 @@ const EXPECTED: Record<CapabilityName, { can: Check[]; cannot: Check[] }> = {
     can: [["ban", "Ban"]],
     cannot: [["read", "MemberProfile"], ["update", "MemberProfile"]],
   },
+  "blacklist:manage": {
+    can: [["create", "Blacklist"], ["read", "Blacklist"], ["update", "Blacklist"], ["delete", "Blacklist"]],
+    cannot: [["ban", "Ban"], ["read", "MemberProfile"], ["read", "Wallet", "other"]],
+  },
   "shop:manage": {
     can: [["manage", "ShopItem"]],
     cannot: [["fulfill", "ShopOrder"], ["read", "ShopOrder", "other"]],

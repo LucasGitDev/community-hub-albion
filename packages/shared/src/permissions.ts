@@ -53,6 +53,11 @@ interface SubjectFields {
    * porta que cria outro admin, e continua só do admin.
    */
   MemberProfile: Record<never, never>;
+  /**
+   * Blacklist de pessoas (TASK-114.01, BL8). Subject próprio: a lista não é banimento nem ficha de membro, e
+   * a permissão é de staff e admin. Quem lê a lista lê a nota interna (a leitura é `read` deste subject).
+   */
+  Blacklist: Record<never, never>;
   /** Item do catálogo da loja (TASK-059). Quem publica e precifica é `shop:manage` (F6-25). */
   ShopItem: Record<never, never>;
   /** Pedido da loja. O dono é quem comprou: o membro lê o próprio, a staff lê e entrega qualquer um. */
