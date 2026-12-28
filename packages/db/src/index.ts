@@ -137,6 +137,7 @@ export {
 export { claimEventSummons, findEventSummon } from "./event-summons-repo.js";
 export {
   addLateEventSignup,
+  changeEventRoleSlots,
   findEventRoleSlot,
   joinEventRole,
   leaveEvent,
@@ -148,6 +149,7 @@ export {
   listUserEventSignups,
   moveEventSignup,
   type AddLateEventSignupResult,
+  type ChangeEventRoleSlotsResult,
   type EventFreeRoleSlot,
   type EventSignupChange,
   type EventSignupMember,

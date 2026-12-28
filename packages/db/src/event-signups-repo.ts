@@ -1,8 +1,9 @@
-import { ACTIVE_EVENT_SIGNUP_STATUSES, ENTRY_FEE_REFUND_REASONS, NO_ENTRY_FEE, type EventMemberDto, type EventOccupancyDto, type EventSignupDto, type EventSignupStatus, type EventStatus } from "@albion-hub/shared";
+import { ACTIVE_EVENT_SIGNUP_STATUSES, ENTRY_FEE_REFUND_REASONS, NO_ENTRY_FEE, roleSlotsEditable, type EventDto, type EventMemberDto, type EventOccupancyDto, type EventSignupDto, type EventSignupStatus, type EventStatus } from "@albion-hub/shared";
 import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { refundEntryFee } from "./entry-fee-repo.js";
 import { spendCurrencyTx } from "./ledger-repo.js";
+import { getEvent } from "./events-repo.js";
 import { memberNick } from "./member-nick.js";
 import { eventRoleSlots, eventSignups, events, users } from "./schema.js";
 
@@ -469,4 +470,61 @@ export async function addLateEventSignup(
     });
     return { ok: true as const, signup: await reload(tx, signup.id), promoted: null, charged, presenceFrom: at };
   });
+}
+
+/* ------------------------------------------- vagas da role depois de criado o evento (TASK-091) */
+
+export type ChangeEventRoleSlotsResult =
+  | { ok: true; changed: boolean; roleName: string; before: number; after: number; promoted: EventSignupDto[]; event: EventDto }
+  | { ok: false; reason: "not_found" | "unknown_role" }
+  | { ok: false; reason: "not_editable"; status: EventStatus }
+  /** Reduzir abaixo dos confirmados: nada muda e o número diz quantos precisam sair (ME3). */
+  | { ok: false; reason: "below_confirmed"; roleName: string; slots: number; confirmed: number };
+
+/** O que a transação decide, antes de o evento ser relido. */
+type ChangeOutcome =
+  | { ok: true; changed: boolean; roleName: string; before: number; after: number; promoted: EventSignupDto[] }
+  | { ok: false; reason: "not_found" | "unknown_role" }
+  | { ok: false; reason: "not_editable"; status: EventStatus }
+  | { ok: false; reason: "below_confirmed"; roleName: string; slots: number; confirmed: number };
+
+/**
+ * Muda o número de vagas de uma role do evento já criado (TASK-091, ME1 a ME5).
+ *
+ * Uma transação, nesta ordem:
+ * 1. trava o evento com a mesma trava das inscrições. É isso que impede uma inscrição e esta mudança
+ *    de passarem juntas e deixarem a role com mais confirmados que vagas (AC5);
+ * 2. confere o estado (`roleSlotsEditable`) e que a role é deste evento;
+ * 3. reduzir abaixo dos confirmados recusa, sem escolher quem sai (ME3);
+ * 4. aumentar com inscrições abertas ou fechadas promove a espera daquela role, em ordem, até encher ou
+ *    acabar a fila, e renumera o que sobrou (ME4). Em andamento não promove ninguém (ME5).
+ *
+ * Nenhum lançamento é criado: a taxa foi paga ao entrar na espera, e o início só devolve a de quem
+ * ficou esperando (F6-42), que não entra de novo por aqui. Mesmo valor não muda nada: `changed` é falso
+ * e quem chama não publica timeline nem embed.
+ */
+export async function changeEventRoleSlots(db: Database, input: { eventId: string; slotId: string; slots: number; at?: Date }): Promise<ChangeEventRoleSlotsResult> {
+  const at = input.at ?? new Date();
+  const outcome = await db.transaction(async (tx): Promise<ChangeOutcome> => {
+    const event = await lockEvent(tx, input.eventId);
+    if (!event) return { ok: false, reason: "not_found" };
+    if (!roleSlotsEditable(event.status)) return { ok: false, reason: "not_editable", status: event.status };
+    const slot = await findSlot(tx, input.eventId, input.slotId);
+    if (!slot) return { ok: false, reason: "unknown_role" };
+    const confirmed = await confirmedCount(tx, slot.id);
+    if (input.slots < confirmed) return { ok: false, reason: "below_confirmed", roleName: slot.name, slots: input.slots, confirmed };
+    if (input.slots === slot.slots) return { ok: true, changed: false, roleName: slot.name, before: slot.slots, after: slot.slots, promoted: [] };
+
+    await tx.update(eventRoleSlots).set({ slots: input.slots }).where(eq(eventRoleSlots.id, slot.id));
+    const promoted: EventSignupDto[] = [];
+    if (input.slots > slot.slots && (event.status === "open" || event.status === "closed")) {
+      // `promoteFirstWaiting` lê o limite já gravado nesta transação e para sozinho quando a role enche.
+      for (let next = await promoteFirstWaiting(tx, slot.id, at); next; next = await promoteFirstWaiting(tx, slot.id, at)) promoted.push(next);
+      await resequenceWaitlist(tx, slot.id, at);
+    }
+    return { ok: true, changed: true, roleName: slot.name, before: slot.slots, after: input.slots, promoted };
+  });
+  if (!outcome.ok) return outcome;
+  // Relido depois do commit: o evento volta com as vagas e a espera já na forma final.
+  return { ...outcome, event: (await getEvent(db, input.eventId))! };
 }
