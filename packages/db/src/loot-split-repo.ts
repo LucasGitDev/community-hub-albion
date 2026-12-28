@@ -26,6 +26,7 @@ import type { Database } from "./client.js";
 import type { EventTx } from "./events-repo.js";
 import { getLedgerBalance, listLedgerEntriesByReference, reverseLedgerEntry } from "./ledger-repo.js";
 import { memberNick } from "./member-nick.js";
+import { lockUser } from "./withdrawals-repo.js";
 import { eventPresenceOverrides, eventSignups, events, ledgerEntries, lootSplitLines, lootSplits, users, voiceSessions, withdrawals } from "./schema.js";
 import { overlapMs } from "./voice-repo.js";
 
@@ -834,8 +835,9 @@ async function undoPaidInGameRows(tx: EventTx, rows: readonly WithdrawalRow[], i
  *
  * **Uma vez só**: a linha do split fica travada (`lockSplit`), então duas chamadas simultâneas andam em
  * fila e a segunda já lê `reversed_at` preenchido — ela não credita nada. O índice único de `reversal_of`
- * no ledger é a segunda trava. Não trava a linha do usuário: o estorno só **aumenta** o saldo, então um
- * pedido de saque concorrente nunca sai maior do que devia.
+ * no ledger é a segunda trava. Não trava a linha do usuário: aqui o estorno só **aumenta** o saldo, então um
+ * pedido de saque concorrente nunca sai maior do que devia. Isso **não** vale para `reverseLootSplit`, que
+ * tira crédito da carteira: lá a linha do usuário é travada antes (ver o comentário de lá).
  */
 export async function reversePaidInGame(db: Database, splitId: string, input: ReversePaidInGameInput): Promise<ReversePaidInGameResult> {
   const at = input.at ?? new Date();
@@ -886,6 +888,8 @@ export type ReverseLootSplitResult =
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "not_confirmed"; status: LootSplitStatus }
   | { ok: false; reason: "already_reversed" }
+  /** Evento arquivado (Q26): o estorno não roda, nem depois da leitura do serviço. */
+  | { ok: false; reason: "event_not_editable"; status: EventStatus }
   /** Há pago no jogo a desfazer e nenhum ator para assinar o saque: o banco exige quem desfez (TASK-097). */
   | { ok: false; reason: "actor_required" };
 
@@ -911,14 +915,32 @@ export async function reverseLootSplit(db: Database, splitId: string, options: {
     if (!ctx) return { ok: false as const, reason: "not_found" as const };
     if (ctx.status !== "confirmed") return { ok: false as const, reason: "not_confirmed" as const, status: ctx.status };
     if (ctx.reversedAt) return { ok: false as const, reason: "already_reversed" as const };
-    // Trava os pagos no jogo ainda ativos antes de ler, na mesma ordem (por id) que `reversePaidInGame`.
-    await tx
+    // Conferido aqui, dentro da trava: o serviço confere antes, mas o evento pode ser arquivado entre a leitura e a transação.
+    if (ctx.eventStatus === "archived") return { ok: false as const, reason: "event_not_editable" as const, status: ctx.eventStatus };
+    // Quem é afetado: as pessoas dos créditos e dos pagos no jogo. A lista não muda sob a trava da leva
+    // (só `confirmLootSplit` cria créditos, e ele trava a mesma leva).
+    const probe = await pendingLootSplitWork(tx, splitId);
+    const affected = [...new Set([...probe.credits.map((entry) => entry.userId), ...probe.paid.map((row) => row.userId)])].sort();
+    // Trava as linhas de `users` antes dos saques e antes de ler os créditos, na ordem de id. É a mesma ordem
+    // de `lockWithdrawal` (usuário, depois saque): sem ela, um estorno que trava o saque e depois o usuário
+    // (para o ledger) cruza com aprovar/recusar/liquidar, que travam usuário e depois saque, e pode dar deadlock.
+    // Também faz o pedido de saque concorrente esperar o estorno: ou ele vê o saldo antes (e fica na fila,
+    // visível na prévia) ou vê depois (e é recusado por saldo).
+    for (const userId of affected) await lockUser(tx, userId);
+    // Trava os pagos no jogo ainda ativos, na mesma ordem (por id) que `reversePaidInGame`.
+    const locked = await tx
       .select({ id: withdrawals.id })
       .from(withdrawals)
       .where(and(eq(withdrawals.lootSplitId, splitId), isNull(withdrawals.reversedAt)))
       .orderBy(asc(withdrawals.id))
       .for("update");
+    // Leitura final, depois das travas. Se apareceu alguém que não estava travado, aborta: nada é gravado.
     const { credits, paid } = await pendingLootSplitWork(tx, splitId);
+    const lockedUsers = new Set(affected);
+    for (const entry of [...credits, ...paid]) {
+      if (!lockedUsers.has(entry.userId)) throw new Error(`estorno do split ${splitId}: pessoa ${entry.userId} sem trava`);
+    }
+    if (locked.length !== paid.length) throw new Error(`estorno do split ${splitId}: pagos no jogo mudaram sob a trava`);
     if (paid.length > 0 && options.actorUserId === null) return { ok: false as const, reason: "actor_required" as const };
     for (const entry of credits) {
       const result = await reverseLedgerEntry(tx, entry.id, { reason: options.reason, actorUserId: options.actorUserId });

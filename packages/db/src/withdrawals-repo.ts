@@ -36,7 +36,7 @@ import { ledgerEntries, users, withdrawals } from "./schema.js";
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /** Prende a linha do usuário até o fim da transação. `false` = usuário não existe. */
-async function lockUser(tx: Tx, userId: string): Promise<boolean> {
+export async function lockUser(tx: Tx, userId: string): Promise<boolean> {
   const [row] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
   return !!row;
 }

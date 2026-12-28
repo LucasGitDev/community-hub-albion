@@ -1,4 +1,4 @@
-import { Inject, Injectable, type OnModuleInit } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import {
   confirmLootSplit,
   createLootSplit,
@@ -25,6 +25,7 @@ import {
   type UpdateLootSplitResult,
 } from "@albion-hub/db";
 import {
+  eventEditBlocked,
   eventStatusLabel,
   feeFromDto,
   formatAmount,
@@ -296,6 +297,8 @@ export class LootSplitService implements OnModuleInit {
   async reverse(event: EventDto, splitId: string, reason: string, actorUserId: string | null): Promise<ReverseLootSplitResult> {
     assertEventEditable(event);
     const result = await reverseLootSplit(this.handle.db, splitId, { reason, actorUserId });
+    // Arquivado entre a leitura do serviço e a trava do repositório: mesma frase do `assertEventEditable`.
+    if (!result.ok && result.reason === "event_not_editable") throw new ConflictException(eventEditBlocked(result.status) ?? "Evento arquivado não pode mais ser editado.");
     if (result.ok) await this.publishReversed(event, splitId, reason, result, actorUserId);
     return result;
   }
