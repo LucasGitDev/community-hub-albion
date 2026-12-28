@@ -1,6 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Query, Res, UseGuards } from "@nestjs/common";
 import {
   asSubject,
+  canReadAnyWithdrawal,
   firstIssue,
   parseWithdrawalListQuery,
   withdrawalApproveSchema,
@@ -139,9 +140,9 @@ export class MyWithdrawalsController {
 export class WithdrawalsController {
   constructor(@Inject(WithdrawalService) private readonly withdrawals: WithdrawalService) {}
 
-  /** `true` quando o usuário é staff para efeito de saque: enxerga a fila inteira. */
+  /** `true` para quem lê saque dos outros (aprovar, recusar, pagar ou só ver): enxerga a fila inteira. */
   private canSeeAll(auth: Auth): boolean {
-    return auth.ability.can("approve", "Withdrawal");
+    return canReadAnyWithdrawal(auth.ability);
   }
 
   /**
