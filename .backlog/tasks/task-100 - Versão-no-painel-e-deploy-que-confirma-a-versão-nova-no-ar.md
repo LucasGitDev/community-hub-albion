@@ -1,9 +1,11 @@
 ---
 id: TASK-100
 title: Versão no painel e deploy que confirma a versão nova no ar
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:50'
+updated_date: '2026-12-28 14:15'
 labels: []
 milestone: m-12
 dependencies: []
@@ -48,3 +50,13 @@ Diferença do hub: o deploy normal sai do GitHub Actions, com build nativo por a
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Dockerfile: APP_VERSION, APP_COMMIT e APP_BUILT_AT como build-arg e ENV só no estágio final, fora do Turbo.
+2. GET /api/version lê o env em tempo de execução; ausente vira null. O JSON do health não muda.
+3. Painel mostra versão e commit curto em lugar discreto, lendo a rota.
+4. scripts/verify-deploy.mjs, único, usado pelo Actions e pelo pipeline local: espera o commit publicado responder; prazo esgotado falha dizendo qual commit está no ar; commit mais novo que contém o publicado conta como substituído.
+5. Testes do script com servidor HTTP falso.
+<!-- SECTION:PLAN:END -->
