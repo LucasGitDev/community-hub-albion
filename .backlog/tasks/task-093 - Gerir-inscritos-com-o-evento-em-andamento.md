@@ -1,10 +1,10 @@
 ---
 id: TASK-093
 title: Gerir inscritos com o evento em andamento
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:25'
-updated_date: '2026-12-28 15:21'
+updated_date: '2026-12-28 15:44'
 labels: []
 milestone: m-12
 dependencies:
@@ -51,6 +51,12 @@ Decisões ME1, ME5 e ME8 no doc-005, junto de PE8, PE17 e F6-42. Hoje mover insc
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Parte 1, servidor: mover, aceitar da espera, adicionar e tirar com o evento em andamento, preservando presence_from e sem cobrar em dobro; rotas, timeline e embed. Parte 2, painel: ações na lista de inscritos, aviso de taxa e busca de membro. Decisões ME1, ME5, ME8, PE8, PE17, F6-13 e F6-42.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
