@@ -1,27 +1,27 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ORIGIN } from "./session";
+import { discordId, ORIGIN } from "./session";
 
 /**
  * Smoke do painel (TASK-033, login real desde TASK-010). Cada teste anexa screenshot: evidência visual
  * pro agent/revisor em desktop e mobile (artifact no CI).
  */
 
-/** Membros de demonstração (mesmos Discord IDs do seed do painel). */
+/** Membros de demonstração: o Discord ID sai do helper, por arquivo e projeto. */
 const PEOPLE = {
-  ravenmoor: { discordId: "300000000000000101", roles: [] },
-  thalya: { discordId: "300000000000000102", roles: ["caller"] },
-  grimwald: { discordId: "300000000000000103", roles: ["staff"] },
-  kestrel: { discordId: "300000000000000104", roles: [] },
-  orin: { discordId: "300000000000000105", roles: [] },
-  valdris: { discordId: "300000000000000106", roles: ["admin"] },
-  brann: { discordId: "300000000000000107", roles: [] },
+  ravenmoor: { roles: [] },
+  thalya: { roles: ["caller"] },
+  grimwald: { roles: ["staff"] },
+  kestrel: { roles: [] },
+  orin: { roles: [] },
+  valdris: { roles: ["admin"] },
+  brann: { roles: [] },
 } as const;
 
 /** Sessão real via dev-login (AUTH_DEV_LOGIN só em dev/e2e); cookie fica no contexto da página. */
 async function loginAs(page: Page, name: keyof typeof PEOPLE) {
   const person = PEOPLE[name];
   const res = await page.request.post("/api/auth/dev-login", {
-    data: { discordId: person.discordId, username: name, roles: person.roles },
+    data: { discordId: discordId(name), username: name, roles: person.roles },
     headers: { Origin: ORIGIN },
   });
   expect(res.status()).toBe(204);

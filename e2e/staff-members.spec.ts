@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ORIGIN } from "./session";
+import { discordId, ORIGIN } from "./session";
 
 /** Aprovação de nick pela staff (TASK-013, Q14/Q31). Discord IDs por projeto: desktop e mobile rodam em paralelo no mesmo banco. */
 
 async function login(page: Page, base: string, username: string, roles: string[] = []) {
   const suffix = test.info().project.name === "mobile" ? "9" : "8";
   const res = await page.request.post("/api/auth/dev-login", {
-    data: { discordId: `${base}${suffix}`, username: `${username}${suffix}`, roles },
+    data: { discordId: discordId(base), username: `${username}${suffix}`, roles },
     headers: { Origin: ORIGIN },
   });
   expect(res.status()).toBe(204);

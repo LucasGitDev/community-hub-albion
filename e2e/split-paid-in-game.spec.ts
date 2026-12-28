@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ORIGIN } from "./session";
+import { discordId, ORIGIN } from "./session";
 
 /**
  * Split pago no jogo (TASK-081, SP1 a SP6): na confirmação, o modal traz todo mundo marcado como pago no
@@ -12,7 +12,7 @@ const tag = () => (test.info().project.name === "mobile" ? "M" : "D");
 async function login(page: Page, base: string, username: string, roles: string[] = []) {
   const suffix = tag() === "M" ? "9" : "8";
   const res = await page.request.post("/api/auth/dev-login", {
-    data: { discordId: `${base}${suffix}`, username: `${username}${suffix}`, roles },
+    data: { discordId: discordId(base), username: `${username}${suffix}`, roles },
     headers: { Origin: ORIGIN },
   });
   expect(res.status()).toBe(204);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ORIGIN } from "./session";
+import { discordId, ORIGIN } from "./session";
 import { actionsTrigger, rowAction } from "./row-actions";
 
 /**
@@ -11,7 +11,7 @@ import { actionsTrigger, rowAction } from "./row-actions";
 async function login(page: Page, base: string, username: string, roles: string[] = []) {
   const suffix = test.info().project.name === "mobile" ? "9" : "8";
   const res = await page.request.post("/api/auth/dev-login", {
-    data: { discordId: `${base}${suffix}`, username: `${username}${suffix}`, roles },
+    data: { discordId: discordId(base), username: `${username}${suffix}`, roles },
     headers: { Origin: ORIGIN },
   });
   expect(res.status()).toBe(204);
