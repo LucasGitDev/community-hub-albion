@@ -59,11 +59,13 @@ export interface GuildLedgerQuery {
   from?: string;
   to?: string;
   eventId?: string;
+  /** Um lançamento só (o original de um estorno, aberto pelo link). Combina com os outros filtros. */
+  entryId?: string;
   cursor?: { createdAt: Date; id: string };
   limit: number;
 }
 
-const KNOWN_KEYS = ["userId", "kind", "currency", "from", "to", "eventId", "cursor", "limit"] as const;
+const KNOWN_KEYS = ["userId", "kind", "currency", "from", "to", "eventId", "entryId", "cursor", "limit"] as const;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -135,6 +137,7 @@ const guildLedgerQuerySchema = z
     from: dayField("Data inicial").optional(),
     to: dayField("Data final").optional(),
     eventId: uuidField("Evento").optional(),
+    entryId: uuidField("Lançamento").optional(),
     cursor: z.string({ error: "Cursor do extrato inválido." }).optional(),
     limit: z
       .number({ error: `O limite do extrato vai de 1 a ${GUILD_LEDGER_PAGE_MAX}.` })
@@ -178,6 +181,7 @@ export function parseGuildLedgerQuery(query: Record<string, unknown>): { ok: tru
       from: data.from,
       to: data.to,
       eventId: data.eventId,
+      entryId: data.entryId,
       cursor,
       limit: data.limit ?? GUILD_LEDGER_PAGE_DEFAULT,
     },

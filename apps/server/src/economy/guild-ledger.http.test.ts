@@ -207,6 +207,22 @@ describe.skipIf(!baseUrl)("GET /api/admin/ledger e /api/admin/ledger.csv (TASK-0
     expect(res.text).not.toContain("'-20");
   });
 
+  it("entryId devolve só o lançamento pedido, em qualquer caixa; id inválido é 400; membro recebe 403 (link de estorno)", async () => {
+    const staff = await user(["member", "staff"]);
+    const alvo = await user(["member"], "AlvoEstorno");
+    const original = await insertLedgerEntry(handle.db, { currency: "silver", userId: alvo.id, amount: 7n, kind: "adjustment", createdBy: staff.id, memo: "original" });
+    await insertLedgerEntry(handle.db, { currency: "silver", userId: alvo.id, amount: 8n, kind: "adjustment", createdBy: staff.id, memo: "outro" });
+    const porId = await get(`${JSON_PATH}?entryId=${original.id.toUpperCase()}`, staff.cookie);
+    expect(porId.status).toBe(200);
+    expect((porId.body as GuildLedgerPageDto).entries.map((e) => e.id)).toEqual([original.id]);
+    const invalido = await get(`${JSON_PATH}?entryId=nao-e-uuid`, staff.cookie);
+    expect(invalido.status).toBe(400);
+    expect(invalido.body.message).toContain("Lançamento inválido");
+    const membro = await user(["member"]);
+    expect((await get(`${JSON_PATH}?entryId=${original.id}`, membro.cookie)).status).toBe(403);
+    expect((await get(`${CSV_PATH}?entryId=${original.id}`, membro.cookie)).status).toBe(403);
+  });
+
   it("CSV com mais de 200 linhas sai completo, em lotes pelo cursor (AC#6)", async () => {
     const staff = await user(["member", "staff"]);
     const grande = await user(["member"], "Muitos");

@@ -229,6 +229,12 @@ describe.skipIf(!baseUrl)("extrato geral da guilda (TASK-099, Postgres real)", (
     expectIds((await list({ kind: ["split_payout", "withdrawal"] })).entries, ["cA1", "dA4", "bB1", "pA3", "wB2"]);
   });
 
+  it("filtra por um lançamento só (entryId) e combina com os outros filtros como E", async () => {
+    expectIds((await list({ entryId: id.rP! })).entries, ["rP"]);
+    expectIds((await list({ entryId: id.cA1!, kind: ["withdrawal"] })).entries, []);
+    expectIds((await list({ entryId: id.cA1!, kind: ["split_payout"] })).entries, ["cA1"]);
+  });
+
   it("filtra por moeda: prata, Buffunfa e as duas (sem somar nada)", async () => {
     expectIds((await list({ currency: "buffunfa" })).entries, ["fA5", "fA6", "eB3"]);
     expect((await list({ currency: "silver" })).entries).toHaveLength(all.length - 3);
