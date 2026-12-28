@@ -1061,17 +1061,17 @@ describe.skipIf(!url)("@albion-hub/db (Postgres real)", () => {
       });
     });
 
-    it("caller ainda organiza com a inscrição fechada, mas não depois do start (AC#4)", async () => {
+    it("caller ainda organiza com a inscrição fechada; com o evento em andamento não manda confirmado para a espera (AC#4, TASK-093)", async () => {
       const { event, tank, healer } = await openEvent("Ajuste pós-fechamento");
       const membro = await user();
       await joinEventRole(handle.db, { eventId: event.id, userId: membro, slotId: tank.id });
       await applyEventTransition(handle.db, event.id, "closed");
       expect(await moveEventSignup(handle.db, { eventId: event.id, userId: membro, target: { kind: "role", slotId: healer.id }, actorUserId: owner })).toMatchObject({ ok: true });
       await applyEventTransition(handle.db, event.id, "running");
+      // Com o evento em andamento a mudança existe (TASK-093), mas espera não existe mais: confirmado não volta para a fila.
       expect(await moveEventSignup(handle.db, { eventId: event.id, userId: membro, target: { kind: "waitlist" }, actorUserId: owner })).toEqual({
         ok: false,
-        reason: "closed_event",
-        status: "running",
+        reason: "waitlist_while_running",
       });
     });
 
