@@ -231,6 +231,38 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
     });
   });
 
+  describe("banimento e movimentos com o evento em andamento (TASK-093, servidor)", () => {
+    it("recusa aceitar da espera quem foi banido: 403 com o motivo, sem cobrar e sem publicar", async () => {
+      const { event, tank } = await openPaidEvent("Aceite banido pela API");
+      const titular = await freshMember(100n);
+      const espera = await freshMember(100n);
+      expect((await join(titular.cookie, event.id, tank.id)).status).toBe(200);
+      expect((await join(espera.cookie, event.id, tank.id)).body.status).toBe("waitlist");
+      expect((await start(event.id)).status).toBe(200);
+      expect((await send("delete", `/api/events/${event.id}/signups/${titular.id}`, caller)).status).toBe(200);
+      await banUser(handle.db, { userId: espera.id, actorId: callerId, reason: "teste de aceite" });
+      timeline.clear();
+      const before = await balance(espera.id);
+      const res = await send("patch", `/api/events/${event.id}/signups/${espera.id}`, caller, { target: "role", slotId: tank.id });
+      expect(res.status).toBe(403);
+      expect(res.body.message).toBe("Esta conta está banida e não pode se inscrever em eventos. Motivo: teste de aceite");
+      expect(await balance(espera.id)).toBe(before);
+      expect((await signupOf(caller, event.id, espera.id))?.status).toBe("waitlist");
+      expect(timeline.entries).toEqual([]);
+    });
+
+    it("troca de role de confirmado banido continua permitida", async () => {
+      const { event, tank, healer } = await openPaidEvent("Troca de banido pela API");
+      const titular = await freshMember(100n);
+      expect((await join(titular.cookie, event.id, tank.id)).status).toBe(200);
+      expect((await start(event.id)).status).toBe(200);
+      await banUser(handle.db, { userId: titular.id, actorId: callerId, reason: "teste de troca" });
+      const res = await send("patch", `/api/events/${event.id}/signups/${titular.id}`, caller, { target: "role", slotId: healer.id });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ roleName: "Healer", status: "confirmed" });
+    });
+  });
+
   describe("adição de membro não inscrito (item 4)", () => {
     it("o dono adiciona alguém pelo painel: cobra, grava presença, publica e avisa o embed", async () => {
       const { event, healer } = await runningWithHolder("Adição pela API");

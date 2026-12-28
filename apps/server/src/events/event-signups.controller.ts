@@ -139,6 +139,7 @@ export class EventSignupsController {
     const target = parsed.data.target === "waitlist" ? ({ kind: "waitlist" } as const) : ({ kind: "role", slotId: parsed.data.slotId } as const);
     const result = await this.signups.move(event.id, userId, target, auth.user.id);
     if (result.ok) return result.signup;
+    if (result.reason === "banned") throw new ForbiddenException(SIGNUP_ERRORS.banned(result.banReason));
     if (result.reason === "closed_event") throw new ConflictException(SIGNUP_ERRORS.frozen(eventStatusLabel(result.status)));
     if (result.reason === "unknown_role") throw new BadRequestException(SIGNUP_ERRORS.unknownRole);
     if (result.reason === "not_signed_up") throw new ConflictException(SIGNUP_ERRORS.notSignedUp);
