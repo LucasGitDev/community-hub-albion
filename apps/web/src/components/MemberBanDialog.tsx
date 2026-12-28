@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { CircleCheck, Clock, Loader2, RefreshCw, ShieldCheck, TriangleAlert, Ban, Check, X } from "lucide-react";
-import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, validateBanReason, type BanRoleRemovalView, type BanRoleView } from "@albion-hub/shared";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Ban, Check, CircleCheck, Clock, Loader2, RefreshCw, ShieldCheck, TriangleAlert, X } from "lucide-react";
+import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, BAN_ROLE_PENDING_REASON, validateBanReason, type BanRoleRemovalView, type BanRoleView } from "@albion-hub/shared";
 import { banMember, fetchBanOf, retryBanRoles, unbanMember, type AdminMember } from "@/api/members";
 import { errorText } from "@/api/http";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,11 @@ import {
   banOutcomeCopy,
   banRoleReportState,
   banRoleSummary,
-  keptReasonText,
-  splitBanRoles,
+  type BanOutcomeCopy,
+  type BanOutcomeSource,
   UNBAN_ROLES_WARNING,
   UNVERIFIED_ROLES_TEXT,
   unbanRolesText,
-  type BanOutcomeCopy,
 } from "@/lib/ban-roles";
 import { formatDateTime } from "@/lib/format";
 
@@ -25,18 +24,16 @@ import { formatDateTime } from "@/lib/format";
  *
  * Banir é destrutivo e mal compreendido: a janela de banir explica o que acontece e o que **não** acontece.
  * Depois de gravar, o diálogo **não fecha em silêncio**: mostra o que aconteceu com os cargos. O banimento já
- * vale em todos os casos, e o texto diz isso. Tudo saiu: resumo curto e só "Fechar". Algo não saiu: o motivo de
- * cada um e "Tentar de novo". Passada ainda rodando: "Atualizar".
+ * vale em todos os casos, e o texto diz isso. Enquanto grava, Esc, clique fora e Fechar não fazem nada.
  *
- * O resultado (`notice`) fica no diálogo e não na lista: a linha do membro muda para "banido" logo após banir, e
- * sem essa memória o diálogo trocaria de tela e apagaria a resposta que a staff precisa ler.
- *
- * A confirmação de banir continua sendo o próprio motivo digitado: sem motivo válido o botão não liga.
+ * O resultado (`notice`) fica no diálogo e não na linha: a linha muda para "banido" logo após banir, e sem essa
+ * memória o diálogo trocaria de tela e apagaria a resposta que a staff precisa ler.
  */
 
 type Ban = NonNullable<AdminMember["ban"]>;
+type Busy = "retry" | "refresh" | "unban" | null;
 
-/** Resposta mais recente de uma ação no diálogo. `id` muda a cada resposta: o bloco de resultado remonta e recebe o foco. */
+/** Resposta mais recente de uma ação. `id` muda a cada resposta: o bloco de resultado remonta e recebe o foco. */
 interface Notice {
   memberId: string;
   id: number;
@@ -46,6 +43,17 @@ interface Notice {
   hadStoredRoles: boolean;
 }
 type NoticeInput = Omit<Notice, "memberId" | "id">;
+
+interface ErrorNote {
+  text: string;
+  id: number;
+}
+
+let sequence = 0;
+const nextId = () => {
+  sequence += 1;
+  return sequence;
+};
 
 export function MemberBanDialog({
   member,
@@ -59,22 +67,23 @@ export function MemberBanDialog({
   onUnbanned: () => void;
 }) {
   const [notice, setNotice] = useState<Notice | null>(null);
-  const seq = useRef(0);
+  const [busy, setBusy] = useState(false);
   // Guarda o membro da última vez que o diálogo esteve aberto: ao fechar, `member` já é null e o foco precisa de um alvo.
   const lastId = useRef<string | null>(null);
   useEffect(() => {
     if (member) lastId.current = member.id;
   }, [member]);
 
+  // Enquanto grava, nada fecha o diálogo: a resposta ainda não chegou e fechar agora esconderia o resultado.
   const close = () => {
+    if (busy) return;
     setNotice(null);
     onClose();
   };
   const current = member && notice?.memberId === member.id ? notice : null;
   const publish = (input: NoticeInput) => {
     if (!member) return;
-    seq.current += 1;
-    setNotice({ ...input, memberId: member.id, id: seq.current });
+    setNotice({ ...input, memberId: member.id, id: nextId() });
   };
 
   return (
@@ -82,6 +91,16 @@ export function MemberBanDialog({
       <DialogContent
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
         showCloseButton={false}
+        onEscapeKeyDown={(e) => busy && e.preventDefault()}
+        onPointerDownOutside={(e) => busy && e.preventDefault()}
+        onInteractOutside={(e) => busy && e.preventDefault()}
+        // O foco inicial é o caminho seguro: "Voltar" na gestão do banido, o motivo no formulário de banir.
+        onOpenAutoFocus={(e) => {
+          const target = document.querySelector<HTMLElement>('[role="dialog"] [data-initial-focus]');
+          if (!target) return;
+          e.preventDefault();
+          target.focus();
+        }}
         // Volta ao "Ações" da linha. O item de menu que abriu o diálogo já saiu do DOM, então o foco nativo se perderia.
         onCloseAutoFocus={(e) => {
           const id = lastId.current;
@@ -94,9 +113,9 @@ export function MemberBanDialog({
           (current?.kind === "unban" ? (
             <UnbanDone key={`${member.id}-${current.id}`} member={member} notice={current} onClose={close} />
           ) : member.ban ? (
-            <BannedBody key={member.id} member={member} ban={member.ban} notice={current} onNotice={publish} onBanUpdated={onBanUpdated} onUnbanned={onUnbanned} onClose={close} />
+            <BannedBody key={member.id} member={member} ban={member.ban} notice={current} onNotice={publish} onBanUpdated={onBanUpdated} onUnbanned={onUnbanned} onClose={close} onBusy={setBusy} />
           ) : (
-            <BanForm key={member.id} member={member} onClose={close} onBanned={(ban, view) => {
+            <BanForm key={member.id} member={member} onClose={close} onBusy={setBusy} onBanned={(ban, view) => {
               publish({ kind: "ban", view, removedRoles: [], hadStoredRoles: false });
               onBanUpdated(ban);
             }} />
@@ -108,25 +127,40 @@ export function MemberBanDialog({
 
 const memberName = (member: AdminMember) => member.gameNick || member.displayName || member.discordUsername;
 
-/** Bloco de resultado: ganha o foco ao aparecer, e o leitor de tela anuncia (`status`, ou `alert` quando algo não saiu). */
-function Announce({ tone, children }: { tone: "success" | "warning" | "pending" | "info"; children: ReactNode }) {
+/** Título e resumo do resultado. `alert` só para aviso (algo não saiu); sucesso e andamento são `status`. Foco ao aparecer. */
+function Announce({ tone, children }: { tone: BanOutcomeCopy["tone"]; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.focus();
   }, []);
   return (
-    <div ref={ref} tabIndex={-1} role={tone === "warning" ? "alert" : "status"} className="space-y-4 outline-none">
+    <div ref={ref} tabIndex={-1} role={tone === "warning" ? "alert" : "status"} className="space-y-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {children}
     </div>
   );
 }
 
-const TARGET = "min-h-11 sm:min-h-9";
+/** Erro de uma ação: recebe o foco ao aparecer, para quem usa teclado ou leitor ouvir o motivo. */
+function ErrorMessage({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <p ref={ref} role="alert" tabIndex={-1} className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {text}
+    </p>
+  );
+}
 
-function BanForm({ member, onClose, onBanned }: { member: AdminMember; onClose: () => void; onBanned: (ban: Ban, view: BanRoleRemovalView) => void }) {
+/** Altura de botão do painel no desktop; no celular, alvo de 44px. */
+const TARGET = "h-auto min-h-11 py-2 whitespace-normal text-center break-words sm:h-9 sm:min-h-0 sm:py-0";
+const TITLE = "flex items-start gap-2 text-left [overflow-wrap:anywhere]";
+
+function BanForm({ member, onClose, onBanned, onBusy }: { member: AdminMember; onClose: () => void; onBanned: (ban: Ban, view: BanRoleRemovalView) => void; onBusy: (busy: boolean) => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorNote | null>(null);
   const reasonId = useId();
   const name = memberName(member);
   const check = validateBanReason(reason);
@@ -136,23 +170,27 @@ function BanForm({ member, onClose, onBanned }: { member: AdminMember; onClose: 
   async function submit() {
     if (!check.ok) return;
     setBusy(true);
+    onBusy(true);
     setError(null);
     try {
       const { ban, roleRemoval } = await banMember(member.id, check.reason);
+      // Gravado: o formulário sai da tela, e o diálogo precisa de novo poder de fechar.
+      onBusy(false);
       onBanned({ bannedAt: ban.bannedAt, reason: ban.banReason, byName: ban.bannedByName, roles: roleRemoval.roles }, roleRemoval);
     } catch (e) {
-      // O banimento só falha aqui se o banco recusou: nada foi gravado, então o formulário continua preenchido.
-      setError(errorText(e, "Não foi possível banir esse membro"));
+      // Recusa de banco: nada foi gravado, então o formulário continua preenchido e o erro recebe o foco.
+      setError({ text: errorText(e, "Não foi possível banir esse membro"), id: nextId() });
       setBusy(false);
+      onBusy(false);
     }
   }
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          <Ban className="size-5 shrink-0 text-destructive" aria-hidden />
-          Banir {name}?
+      <DialogHeader className="text-left">
+        <DialogTitle className={TITLE}>
+          <Ban className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
+          <span className="min-w-0">Banir {name}?</span>
         </DialogTitle>
         <DialogDescription>
           A conta continua na lista, marcada como banida, com o motivo, quem baniu e quando. Dá para desbanir depois.
@@ -160,7 +198,7 @@ function BanForm({ member, onClose, onBanned }: { member: AdminMember; onClose: 
       </DialogHeader>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Consequences tone="destructive" title="O que acontece" items={BAN_EFFECTS} />
+        <Consequences tone="destructive" title="O que acontece" items={[...BAN_EFFECTS, "Ao desbanir, os cargos tirados não voltam sozinhos."]} />
         <Consequences tone="muted" title="O que não acontece" items={BAN_NON_EFFECTS} />
       </div>
 
@@ -168,6 +206,7 @@ function BanForm({ member, onClose, onBanned }: { member: AdminMember; onClose: 
         <Label htmlFor={reasonId}>Motivo do banimento</Label>
         <Textarea
           id={reasonId}
+          data-initial-focus
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={BAN_REASON_MAX_LENGTH}
@@ -182,19 +221,15 @@ function BanForm({ member, onClose, onBanned }: { member: AdminMember; onClose: 
         </p>
       </div>
 
-      {error && (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
-          {error}
-        </p>
-      )}
+      {error && <ErrorMessage key={error.id} text={error.text} />}
 
-      <DialogFooter>
-        <Button variant="ghost" className={TARGET} onClick={onClose} disabled={busy}>
-          Voltar
-        </Button>
+      <DialogFooter className="sm:flex-row-reverse sm:justify-start">
         <Button variant="destructive" className={`press ${TARGET}`} disabled={busy || !check.ok} onClick={() => void submit()}>
           {busy ? <Loader2 className="animate-spin" /> : <Ban />}
           {busy ? "Banindo…" : `Banir ${name}`}
+        </Button>
+        <Button variant="ghost" className={TARGET} onClick={onClose} disabled={busy}>
+          Voltar
         </Button>
       </DialogFooter>
     </>
@@ -202,8 +237,8 @@ function BanForm({ member, onClose, onBanned }: { member: AdminMember; onClose: 
 }
 
 /**
- * Banido: o resultado de banir (ou de tentar de novo) quando há `notice`, e a gestão do banido quando não há.
- * Os dois compartilham o relatório de cargos e os botões de nova tentativa e atualização.
+ * Banido: o resultado de banir ou de tentar de novo quando há `notice`, e a gestão do banido quando não há.
+ * Os dois usam o mesmo relatório de cargos e as mesmas ações de nova tentativa e atualização.
  */
 function BannedBody({
   member,
@@ -213,6 +248,7 @@ function BannedBody({
   onBanUpdated,
   onUnbanned,
   onClose,
+  onBusy,
 }: {
   member: AdminMember;
   ban: Ban;
@@ -221,123 +257,113 @@ function BannedBody({
   onBanUpdated: (ban: AdminMember["ban"]) => void;
   onUnbanned: () => void;
   onClose: () => void;
+  onBusy: (busy: boolean) => void;
 }) {
-  const [busy, setBusy] = useState<"retry" | "refresh" | "unban" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [error, setError] = useState<ErrorNote | null>(null);
+  // Último "Atualizar" devolveu a mesma lista: não dá para afirmar que a remoção segue.
+  const [stale, setStale] = useState(false);
   const name = memberName(member);
   const roles = ban.roles;
   const state = banRoleReportState(roles);
-  const justBanned = notice?.kind === "ban";
-  const copy: BanOutcomeCopy | null = notice?.kind === "ban" || notice?.kind === "roles" ? banOutcomeCopy({ name, mode: justBanned ? "ban" : "retry", roles, outcome: notice.view?.outcome ?? null, message: notice.view?.message }) : null;
-  // Sem resposta nova (tela aberta pela lista), o que aparece é o estado do relatório, não um desfecho antigo.
+  const source: BanOutcomeSource = notice?.kind === "ban" ? "ban" : notice?.kind === "roles" ? "retry" : "list";
+  const copy = banOutcomeCopy({ name, source, roles, outcome: notice?.view?.outcome ?? null, message: notice?.view?.message, stale });
   const showRetry = copy ? copy.retry : state === "partial";
-  const showRefresh = copy ? copy.refresh : state === "in_progress";
-
-  async function refresh() {
-    setBusy("refresh");
-    setError(null);
-    try {
-      const fresh = await fetchBanOf(member);
-      if (fresh) onBanUpdated(fresh.ban);
-    } catch (e) {
-      setError(errorText(e, "Não foi possível atualizar agora"));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function retry() {
-    setBusy("retry");
-    setError(null);
-    try {
-      const { roleRemoval } = await retryBanRoles(member.id);
-      // A resposta da nova tentativa pode vir sem a lista quando o bot está desligado; a lista guardada é a verdade.
-      const fresh = await fetchBanOf(member);
-      if (fresh) onBanUpdated(fresh.ban);
-      onNotice({ kind: justBanned ? "ban" : "roles", view: roleRemoval, removedRoles: [], hadStoredRoles: false });
-    } catch (e) {
-      // Recusa da API (403 de staff sobre staff ou admin, por exemplo) chega aqui com a frase em português.
-      setError(errorText(e, "Não foi possível tentar de novo"));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function unban() {
-    setBusy("unban");
-    setError(null);
-    try {
-      const { removedRoles } = await unbanMember(member.id);
-      onNotice({ kind: "unban", view: null, removedRoles, hadStoredRoles: roles.length > 0 });
-      onUnbanned();
-    } catch (e) {
-      setError(errorText(e, "Não foi possível desbanir esse membro"));
-      setBusy(null);
-    }
-  }
-
-  // "Tirar cargos no Discord" é só para banido antigo, sem resultado nenhum na tela. Depois de banir (ou tentar de novo), é "Tentar de novo".
+  const showRefresh = copy ? copy.refresh : false;
   const legacy = state === "unverified" && notice === null;
+
+  /** Uma ação por vez: enquanto grava, o diálogo não fecha e os botões ficam travados. */
+  async function run(kind: Exclude<Busy, null>, action: () => Promise<void>, failure: string) {
+    setBusy(kind);
+    onBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError({ text: errorText(e, failure), id: nextId() });
+    } finally {
+      setBusy(null);
+      onBusy(false);
+    }
+  }
+
+  const retry = () =>
+    run(
+      "retry",
+      async () => {
+        const { roleRemoval } = await retryBanRoles(member.id);
+        // A resposta traz os cargos do banco, também com o bot desligado. Resposta vazia não apaga a lista que já havia.
+        const fresh = roleRemoval.roles.length > 0 ? roleRemoval.roles : roles;
+        setStale(false);
+        onBanUpdated({ ...ban, roles: fresh });
+        onNotice({ kind: source === "ban" ? "ban" : "roles", view: roleRemoval, removedRoles: [], hadStoredRoles: false });
+      },
+      "Não foi possível tentar de novo",
+    );
+
+  const refresh = () =>
+    run(
+      "refresh",
+      async () => {
+        const before = JSON.stringify(roles);
+        const fresh = await fetchBanOf(member);
+        if (!fresh) throw new Error("Não deu para atualizar: a pessoa não apareceu na lista de banidos.");
+        onBanUpdated(fresh.ban);
+        setStale(fresh.ban !== null && JSON.stringify(fresh.ban.roles) === before);
+      },
+      "Não deu para atualizar agora.",
+    );
+
+  const unban = () =>
+    run(
+      "unban",
+      async () => {
+        const { removedRoles } = await unbanMember(member.id);
+        onNotice({ kind: "unban", view: null, removedRoles, hadStoredRoles: roles.length > 0 });
+        onUnbanned();
+      },
+      "Não foi possível desbanir esse membro",
+    );
+
   const retryLabel = busy === "retry" ? "Tentando de novo…" : legacy ? "Tirar cargos no Discord" : "Tentar de novo";
-  const retryButton = (
-    <Button variant={legacy ? "outline" : "destructive"} className={`press ${TARGET}`} disabled={busy !== null} onClick={() => void retry()}>
+  const retryButton = showRetry || legacy ? (
+    <Button variant="outline" className={`press ${TARGET}`} disabled={busy !== null} onClick={() => void retry()}>
       {busy === "retry" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
       {retryLabel}
     </Button>
-  );
-  const refreshButton = (
+  ) : null;
+  const refreshButton = showRefresh ? (
     <Button variant="outline" className={`press ${TARGET}`} disabled={busy !== null} onClick={() => void refresh()}>
       {busy === "refresh" ? <Loader2 className="animate-spin" /> : <RefreshCw />}
       {busy === "refresh" ? "Atualizando…" : "Atualizar"}
     </Button>
-  );
+  ) : null;
 
-  const reasonBlock = (
-    <dl className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
-      <div className="flex items-start gap-2">
-        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-        <div className="min-w-0">
-          <dt className="text-xs font-medium text-muted-foreground">Motivo do banimento</dt>
-          <dd className="break-words">{ban.reason}</dd>
-        </div>
-      </div>
-      <div className="pl-6">
-        <dt className="text-xs font-medium text-muted-foreground">Quando e por quem</dt>
-        <dd className="num text-xs">
-          {formatDateTime(ban.bannedAt)}
-          {ban.byName ? ` · ${ban.byName}` : ""}
-        </dd>
-      </div>
-    </dl>
-  );
+  const errorBlock = error && <ErrorMessage key={error.id} text={error.text} />;
 
-  const errorBlock = error && (
-    <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
-      {error}
-    </p>
-  );
-
-  if (justBanned) {
-    const tone = copy?.tone ?? "success";
+  if (source === "ban") {
+    // Resultado de banir: relatório só quando algo ficou de fora, e "Tentar de novo" ou "Atualizar" conforme o caso.
     return (
       <>
-        <Announce key={notice?.id} tone={tone}>
-          <DialogHeader>
-            <DialogTitle className="flex items-start gap-2">
-              <StatusIcon tone={tone} />
-              <span className="min-w-0 break-words">{copy?.title ?? `${name} foi banido`}</span>
-            </DialogTitle>
-            <DialogDescription>{copy?.body ?? "O banimento já vale."}</DialogDescription>
-          </DialogHeader>
-          {state !== "complete" && roles.length > 0 && <RoleReport roles={roles} />}
-        </Announce>
+        {copy && (
+          <Announce key={notice?.id} tone={copy.tone}>
+            <DialogHeader className="text-left">
+              <DialogTitle className={TITLE}>
+                <ResultIcon tone={copy.tone} />
+                <span className="min-w-0">{copy.title}</span>
+              </DialogTitle>
+              <DialogDescription>{copy.body}</DialogDescription>
+            </DialogHeader>
+          </Announce>
+        )}
+        {state !== "complete" && roles.length > 0 && <RoleReport roles={roles} />}
         {errorBlock}
-        <DialogFooter>
-          {copy?.refresh && refreshButton}
-          {copy?.retry && retryButton}
-          <Button variant="outline" className={TARGET} onClick={onClose} disabled={busy !== null}>
+        <DialogFooter className="sm:flex-row-reverse sm:justify-start">
+          <Button variant="ghost" className={TARGET} onClick={onClose} disabled={busy !== null}>
             Fechar
           </Button>
+          {retryButton}
+          {refreshButton}
         </DialogFooter>
       </>
     );
@@ -345,58 +371,68 @@ function BannedBody({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          <ShieldCheck className="size-5 shrink-0" aria-hidden />
-          Desbanir {name}?
+      <DialogHeader className="text-left">
+        <DialogTitle className={TITLE}>
+          <ShieldCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <span className="min-w-0">Desbanir {name}?</span>
         </DialogTitle>
         <DialogDescription>O acesso volta na hora: login, inscrição em evento e pedido de saque liberados de novo.</DialogDescription>
       </DialogHeader>
 
-      {reasonBlock}
+      <dl className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+        <div className="flex items-start gap-2">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+          <div className="min-w-0">
+            <dt className="text-xs font-medium text-muted-foreground">Motivo do banimento</dt>
+            <dd className="break-words [overflow-wrap:anywhere]">{ban.reason}</dd>
+          </div>
+        </div>
+        <div className="pl-6">
+          <dt className="text-xs font-medium text-muted-foreground">Quando e por quem</dt>
+          <dd className="num text-xs">
+            {formatDateTime(ban.bannedAt)}
+            {ban.byName ? ` · ${ban.byName}` : ""}
+          </dd>
+        </div>
+      </dl>
 
       <section className="space-y-3" aria-labelledby={`${member.id}-cargos`}>
         <h3 id={`${member.id}-cargos`} className="text-sm font-semibold">
           Cargos no Discord
         </h3>
         {copy && (
-          <Announce key={notice?.id} tone={copy.tone}>
+          <Announce key={notice?.id ?? "lista"} tone={copy.tone}>
             <div className="space-y-1">
-              <p className="flex items-start gap-2 text-sm font-medium">
-                <StatusIcon tone={copy.tone} />
-                <span className="min-w-0 break-words">{copy.title}</span>
+              <p className={`${TITLE} text-sm font-medium`}>
+                <ResultIcon tone={copy.tone} />
+                <span className="min-w-0">{copy.title}</span>
               </p>
               <p className="pl-6 text-sm text-muted-foreground">{copy.body}</p>
             </div>
           </Announce>
         )}
-        {state === "unverified" ? (
-          <div className="space-y-3 rounded-lg border bg-muted/40 p-3">
-            <p className="flex items-start gap-2 text-sm">
-              <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0">{UNVERIFIED_ROLES_TEXT}</span>
-            </p>
-            {retryButton}
-          </div>
-        ) : (
-          <>
-            <RoleReport roles={roles} />
-            {(showRetry || showRefresh) && <div className="flex flex-wrap gap-2">{showRefresh && refreshButton}{showRetry && retryButton}</div>}
-          </>
-        )}
+        {legacy && state === "unverified" ? (
+          <p className="flex items-start gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+            <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0">{UNVERIFIED_ROLES_TEXT}</span>
+          </p>
+        ) : state !== "unverified" ? (
+          <RoleReport roles={roles} />
+        ) : null}
+        {(refreshButton || retryButton) && <div className="flex flex-wrap gap-2">{refreshButton}{retryButton}</div>}
       </section>
 
       {errorBlock}
 
-      <div className="space-y-3">
+      {splitRemoved(roles) > 0 && (
         <p className="flex items-start gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
           <span className="min-w-0">{UNBAN_ROLES_WARNING}</span>
         </p>
-      </div>
+      )}
 
       <DialogFooter>
-        <Button variant="ghost" className={TARGET} onClick={onClose} disabled={busy !== null}>
+        <Button variant="ghost" className={TARGET} data-initial-focus onClick={onClose} disabled={busy !== null}>
           Voltar
         </Button>
         <Button className={`press ${TARGET}`} disabled={busy !== null} onClick={() => void unban()}>
@@ -408,6 +444,8 @@ function BannedBody({
   );
 }
 
+const splitRemoved = (roles: readonly BanRoleView[]) => roles.filter((r) => r.status === "removed").length;
+
 /** Depois de desbanir: o que saiu, para devolver à mão. Sem cargo guardado, o texto diz isso em vez de mostrar lista vazia. */
 function UnbanDone({ member, notice, onClose }: { member: AdminMember; notice: Notice; onClose: () => void }) {
   const name = memberName(member);
@@ -415,18 +453,18 @@ function UnbanDone({ member, notice, onClose }: { member: AdminMember; notice: N
   return (
     <>
       <Announce tone="success">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <ShieldCheck className="size-5 shrink-0" aria-hidden />
-            {name} foi desbanido
+        <DialogHeader className="text-left">
+          <DialogTitle className={TITLE}>
+            <ShieldCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
+            <span className="min-w-0">{name} foi desbanido</span>
           </DialogTitle>
           <DialogDescription>Pode entrar no painel, se inscrever em evento e pedir saque de novo.</DialogDescription>
         </DialogHeader>
-        {notice.removedRoles.length > 0 && <RoleList title="Cargos que saíram no banimento" roles={notice.removedRoles} />}
-        {text && <p className="text-sm text-muted-foreground">{text}</p>}
       </Announce>
-      <DialogFooter>
-        <Button variant="outline" className={TARGET} onClick={onClose}>
+      {notice.removedRoles.length > 0 && <RoleList title="Cargos que saíram no banimento" roles={notice.removedRoles} />}
+      <p className="text-sm text-muted-foreground">{text}</p>
+      <DialogFooter className="sm:flex-row-reverse sm:justify-start">
+        <Button variant="ghost" className={TARGET} onClick={onClose}>
           Fechar
         </Button>
       </DialogFooter>
@@ -434,40 +472,64 @@ function UnbanDone({ member, notice, onClose }: { member: AdminMember; notice: N
   );
 }
 
-function StatusIcon({ tone }: { tone: "success" | "warning" | "pending" | "info" }) {
-  if (tone === "success") return <CircleCheck className="mt-0.5 size-5 shrink-0 text-success" aria-hidden />;
-  if (tone === "warning") return <TriangleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />;
-  return <Clock className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />;
+function ResultIcon({ tone }: { tone: BanOutcomeCopy["tone"] }) {
+  const cls = "mt-0.5 size-5 shrink-0";
+  if (tone === "success") return <CircleCheck className={`${cls} text-success`} aria-hidden />;
+  if (tone === "warning") return <TriangleAlert className={`${cls} text-warning`} aria-hidden />;
+  return <Clock className={`${cls} text-muted-foreground`} aria-hidden />;
+}
+
+/** Só rola (e só então recebe foco de teclado) quando a lista não cabe na altura máxima. */
+function useOverflows(ref: RefObject<HTMLUListElement | null>, roles: readonly BanRoleView[]): boolean {
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // O ResizeObserver chama a checagem de forma assíncrona, logo ao observar: não há setState síncrono no efeito.
+    const observer = new ResizeObserver(() => setOverflows(el.scrollHeight > el.clientHeight + 1));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, roles]);
+  return overflows;
 }
 
 /**
- * Relatório de cargos do banido: resumo em texto, e a lista com status escrito (nunca só cor). Quem não saiu e quem
- * falta vêm primeiro; o que já saiu desce. A lista rola dentro do diálogo: 15 cargos não empurram a tela.
+ * Relatório de cargos do banido: resumo em texto e a lista com status. Ícone com texto acessível, nunca só cor.
+ * Quem não saiu e quem falta vêm primeiro. A lista rola dentro do diálogo: 15 cargos não empurram a tela.
  */
 function RoleReport({ roles }: { roles: BanRoleView[] }) {
-  const { removed, kept, pending } = splitBanRoles(roles);
-  const ordered = [...kept, ...pending, ...removed];
+  const ref = useRef<HTMLUListElement>(null);
+  const overflows = useOverflows(ref, roles);
+  const ordered = [...roles.filter((r) => r.status === "not_removed"), ...roles.filter((r) => r.status === "removed")];
   return (
     <div className="space-y-2">
       <p className="num text-xs text-muted-foreground">{banRoleSummary(roles)}</p>
-      <ul aria-label="Cargos do banido" tabIndex={0} className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
+      <ul ref={ref} aria-label="Cargos do banido" tabIndex={overflows ? 0 : undefined} className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
         {ordered.map((role) => {
-          const isPending = role.status === "not_removed" && !kept.includes(role);
-          const isKept = kept.includes(role);
+          const pending = role.status === "not_removed" && role.reason === BAN_ROLE_PENDING_REASON;
+          const kept = role.status === "not_removed" && !pending;
           return (
             <li key={role.roleId} className="flex min-w-0 items-start gap-2 px-3 py-2">
-              {isKept ? (
-                <X className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
-              ) : isPending ? (
-                <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              {kept ? (
+                <>
+                  <X className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+                  <span className="sr-only">Não saiu</span>
+                </>
+              ) : pending ? (
+                <>
+                  <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="sr-only">Pendente</span>
+                </>
               ) : (
-                <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                <>
+                  <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  <span className="sr-only">Tirado</span>
+                </>
               )}
               <div className="min-w-0 flex-1">
-                <p className="break-words font-medium">{role.name}</p>
-                <p className="break-words text-xs text-muted-foreground">
-                  {isKept ? `Não saiu: ${keptReasonText(role)}` : isPending ? "Ainda não tentado" : "Tirado"}
-                </p>
+                <p className="font-medium break-words [overflow-wrap:anywhere]">{role.name}</p>
+                {kept && <p className="text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">{role.reason ?? "motivo não informado"}</p>}
+                {pending && <p className="text-xs text-muted-foreground">Ainda não tentado</p>}
               </div>
             </li>
           );
@@ -477,16 +539,19 @@ function RoleReport({ roles }: { roles: BanRoleView[] }) {
   );
 }
 
-/** Lista simples de cargos (depois de desbanir). Mesma rolagem do relatório. */
+/** Lista simples de cargos (depois de desbanir). Mesma rolagem condicional do relatório. */
 function RoleList({ title, roles }: { title: string; roles: BanRoleView[] }) {
+  const ref = useRef<HTMLUListElement>(null);
+  const overflows = useOverflows(ref, roles);
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">{title}</p>
-      <ul aria-label={title} tabIndex={0} className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
+      <ul ref={ref} aria-label={title} tabIndex={overflows ? 0 : undefined} className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
         {roles.map((role) => (
           <li key={role.roleId} className="flex min-w-0 items-start gap-2 px-3 py-2">
             <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-            <span className="min-w-0 break-words font-medium">{role.name}</span>
+            <span className="sr-only">Tirado</span>
+            <span className="min-w-0 font-medium break-words [overflow-wrap:anywhere]">{role.name}</span>
           </li>
         ))}
       </ul>
