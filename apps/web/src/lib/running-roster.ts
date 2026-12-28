@@ -6,6 +6,16 @@ import type { RoleView } from "./events";
  * desenha o que sai daqui, e o teste cobre as regras sem navegador.
  */
 
+/**
+ * Texto do diálogo de adicionar quando quem está logado só conduz os próprios eventos (TASK-093): a busca
+ * só acha quem está na call agora. Staff e admin seguem com a busca de sempre.
+ */
+export const CALL_ONLY_HINT = "Só aparece quem está na call do evento agora. Para adicionar outra pessoa, chame a staff.";
+
+/** Estado vazio da busca: para o caller, a mesma explicação da dica; para a staff, o texto de sempre. */
+export const addSearchEmptyText = (callOnly: boolean): string =>
+  callOnly ? "Ninguém na call com esse nome agora. Para adicionar outra pessoa, chame a staff." : "Ninguém encontrado com esse nome. Quem já está inscrito não aparece aqui.";
+
 /** O que o caller faz com uma pessoa da lista em andamento. `add` é quem não estava inscrito. */
 export type RunningAction = "change_role" | "accept" | "add" | "remove";
 

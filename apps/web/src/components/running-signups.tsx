@@ -1,4 +1,5 @@
 import type { EventDto, EventMemberDto, EventSignupCandidateDto, EventSignupListItemDto } from "@albion-hub/shared";
+import { addSearchEmptyText, CALL_ONLY_HINT } from "@/lib/running-roster";
 import { Check, Crown, Loader2, MoreHorizontal, Search, UserMinus, UserPlus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -341,6 +342,7 @@ export function AddSignupDialog({
   fee,
   busy,
   isListed,
+  callOnly,
   onAdd,
   onClose,
 }: {
@@ -348,6 +350,8 @@ export function AddSignupDialog({
   roles: RoleView[];
   fee: bigint;
   busy: boolean;
+  /** Quem só conduz o evento: a busca acha só quem está na call agora (TASK-093). Staff e admin: `false`. */
+  callOnly: boolean;
   /** Quem já está inscrito neste evento: se a pessoa escolhida entrou em outro lugar, só "Voltar" faz sentido. */
   isListed: (userId: string) => boolean;
   onAdd: (candidate: EventSignupCandidateDto, role: RoleView) => Promise<Outcome>;
@@ -447,6 +451,7 @@ export function AddSignupDialog({
                   <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                   <Input id={searchId} autoFocus value={raw} onChange={(e) => setRaw(e.target.value)} maxLength={64} placeholder="Nick ou usuário do Discord" className="pl-9" />
                 </div>
+                {callOnly && <p className="mt-1.5 text-xs text-muted-foreground">{CALL_ONLY_HINT}</p>}
               </div>
               <SearchResults
                 term={term}
@@ -454,6 +459,7 @@ export function AddSignupDialog({
                 error={searchError?.message ?? null}
                 list={current?.list ?? null}
                 fee={fee}
+                callOnly={callOnly}
                 onRetry={retrySearch}
                 onPick={(candidate) => setPicked(candidate)}
               />
@@ -541,6 +547,7 @@ function SearchResults({
   error,
   list,
   fee,
+  callOnly,
   onRetry,
   onPick,
 }: {
@@ -549,6 +556,7 @@ function SearchResults({
   error: string | null;
   list: EventSignupCandidateDto[] | null;
   fee: bigint;
+  callOnly: boolean;
   onRetry: () => void;
   onPick: (candidate: EventSignupCandidateDto) => void;
 }) {
@@ -569,7 +577,7 @@ function SearchResults({
         </Button>
       </div>
     );
-  if (list === null || list.length === 0) return <p className="px-1 py-2 text-sm text-muted-foreground">Ninguém encontrado com esse nome. Quem já está inscrito não aparece aqui.</p>;
+  if (list === null || list.length === 0) return <p className="px-1 py-2 text-sm text-muted-foreground">{addSearchEmptyText(callOnly)}</p>;
   return (
     <ul className="divide-y rounded-lg border">
       {list.map((candidate) => (
