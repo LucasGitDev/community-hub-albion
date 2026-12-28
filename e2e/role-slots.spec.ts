@@ -108,18 +108,37 @@ test("caller aumenta vagas promovendo da espera, vê a recusa ao reduzir, e com 
   await page.getByRole("region", { name: "Eventos", exact: true }).getByRole("button", { name: new RegExp(eventName) }).click();
   const roster = detail.getByRole("region", { name: "Role Tank" });
   await expect(roster.getByText("Lista de espera desta role")).toBeVisible();
-  await shot(page, "aberto-com-espera", roster);
+
+  // Fechado: só o cabeçalho com "Mudar vagas", sem campo nem Salvar.
+  const toggle = roster.getByRole("button", { name: "Mudar vagas de Tank" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(roster.getByLabel("Vagas de Tank", { exact: true })).toHaveCount(0);
+  await shot(page, "fechado", roster);
+  if (test.info().project.name === "mobile") {
+    // DoD: o botão de abrir também tem alvo de toque de 44px no celular.
+    const box = await toggle.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  // Abre o editor só ao tocar em "Mudar vagas".
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
   // AC#1/AC#3: aumentar em 2 diz o efeito antes de salvar.
-  const vagas = roster.getByLabel("Vagas de Tank");
+  const vagas = roster.getByLabel("Vagas de Tank", { exact: true });
   await expect(vagas).toHaveValue("1");
   await roster.getByRole("button", { name: "Acrescentar uma vaga em Tank" }).click();
   await roster.getByRole("button", { name: "Acrescentar uma vaga em Tank" }).click();
   await expect(vagas).toHaveValue("3");
   await expect(roster.getByText("2 da espera entram.")).toBeVisible();
   await shot(page, "aumento-antes-de-salvar", roster);
-      await roster.getByRole("button", { name: "Salvar vagas" }).click();
-  await expect(page.getByText("Tank: 3 vagas")).toBeVisible();
+  await roster.getByRole("button", { name: "Salvar vagas" }).click();
+  await expect(page.getByText("Tank: 3 vagas", { exact: true })).toBeVisible();
+  // Salvou: o editor recolhe e o foco volta ao botão "Mudar vagas".
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(roster.getByLabel("Vagas de Tank", { exact: true })).toHaveCount(0);
+  await expect(roster.getByText("3/3")).toBeVisible();
 
   // Promovidos em ordem (B e C), D continua na espera e vira 1º.
   const signups = (await (await page.request.get(`/api/events/${eventId}/signups`)).json()).signups as { roleName: string; status: string; position: number; userId: string }[];
@@ -128,13 +147,14 @@ test("caller aumenta vagas promovendo da espera, vê a recusa ao reduzir, e com 
   expect(tank.find((s) => s.status === "waitlist")).toMatchObject({ position: 1 });
 
   // AC#2: com 3 confirmados em Tank, reduzir abaixo é recusado e o motivo fica na tela.
+  await toggle.click();
   await expect(roster.getByText("Para tirar mais vagas, tire um confirmado antes.")).toBeVisible();
   await expect(roster.getByRole("button", { name: "Tirar uma vaga de Tank" })).toBeDisabled();
   await vagas.fill("1");
   await expect(roster.getByText("Não dá para reduzir para 1: há 3 confirmados em Tank. Tire 2 antes.")).toBeVisible();
   await expect(roster.getByRole("button", { name: "Salvar vagas" })).toBeDisabled();
   await shot(page, "redução-bloqueada", roster);
-      if (test.info().project.name === "mobile") {
+  if (test.info().project.name === "mobile") {
     // DoD: alvos de toque de 44px no celular, e nenhuma rolagem horizontal da página.
     const minus = await roster.getByRole("button", { name: "Tirar uma vaga de Tank" }).boundingBox();
     expect(minus!.height).toBeGreaterThanOrEqual(44);
@@ -144,28 +164,34 @@ test("caller aumenta vagas promovendo da espera, vê a recusa ao reduzir, e com 
   }
   await vagas.fill("3");
   await expect(roster.getByRole("button", { name: "Salvar vagas" })).toBeDisabled();
+  // Cancelar fecha sem gravar e devolve o foco ao botão.
+  await roster.getByRole("button", { name: "Cancelar" }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
 
   // AC#4: com o evento em andamento, aumentar não promove ninguém sozinho.
   await detail.getByRole("button", { name: "Iniciar evento" }).click();
   await expect(detail.getByRole("button", { name: "Finalizar evento" })).toBeVisible();
+  await toggle.click();
   await roster.getByRole("button", { name: "Acrescentar uma vaga em Tank" }).click();
   await expect(roster.getByText("Ninguém entra sozinho com o evento em andamento.")).toBeVisible();
   await shot(page, "em-andamento", roster);
   await roster.getByRole("button", { name: "Salvar vagas" }).click();
-  await expect(page.getByText("Tank: 4 vagas")).toBeVisible();
+  await expect(page.getByText("Tank: 4 vagas", { exact: true })).toBeVisible();
   const after = (await (await page.request.get(`/api/events/${eventId}/signups`)).json()).signups as { roleName: string; status: string; position: number }[];
   expect(after.filter((s) => s.roleName === "Tank" && s.status === "waitlist")).toHaveLength(1);
   expect(after.filter((s) => s.roleName === "Tank" && s.status === "confirmed")).toHaveLength(3);
-    
+
   // AC#6 do painel: finalizado vira só leitura, sem campo nem Salvar.
   await detail.getByRole("button", { name: "Finalizar evento" }).click();
   await expect(page.getByText("Evento finalizado").first()).toBeVisible();
   // Finalizado abre na aba do acerto; o roster fica na aba "Inscritos".
   await detail.getByRole("tab", { name: "Inscritos" }).click();
-  await expect(roster.getByLabel("Vagas de Tank")).toHaveCount(0);
+  await expect(roster.getByLabel("Vagas de Tank", { exact: true })).toHaveCount(0);
+  await expect(roster.getByRole("button", { name: "Mudar vagas de Tank" })).toHaveCount(0);
   await expect(roster.getByRole("button", { name: "Salvar vagas" })).toHaveCount(0);
   await expect(roster.getByText("3/4")).toBeVisible();
   await shot(page, "so-leitura", roster);
-    
+
   await Promise.all([a, b, c, d].map((ctx) => ctx.close()));
 });
