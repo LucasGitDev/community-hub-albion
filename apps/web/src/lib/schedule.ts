@@ -68,10 +68,26 @@ export function scheduleInputInvalid(draft: ScheduleDraft): boolean {
   return brasiliaInputToIso(draft.startsAt) === undefined || brasiliaInputToIso(draft.signupsCloseAt) === undefined;
 }
 
+/** Horário gravado de cada campo, para o instante efetivo: o formulário só tem minuto, o gravado tem segundos. */
+export interface CurrentSchedule {
+  startsAt: string | null;
+  signupsCloseAt: string | null;
+}
+
+/**
+ * Instante efetivo de um campo. Enquanto o texto é o mesmo que o gravado mostra (no minuto), vale o instante
+ * gravado com segundos: senão um fechamento às 10:30:30 viraria 10:30:00 e pareceria já passado às 10:30:10.
+ * Texto mudado vira o que foi digitado. `undefined` = texto inválido.
+ */
+export function effectiveInstant(draftValue: string, stored: string | null): string | null | undefined {
+  if (draftValue === isoToBrasiliaInput(stored)) return stored;
+  return brasiliaInputToIso(draftValue);
+}
+
 /** Frase da ordem entre fechamento e início, a mesma da API, ou `null`. Só confere quando os dois valores estão no formulário. */
-export function scheduleOrderError(draft: ScheduleDraft): string | null {
-  const start = brasiliaInputToIso(draft.startsAt);
-  const close = brasiliaInputToIso(draft.signupsCloseAt);
+export function scheduleOrderError(draft: ScheduleDraft, current?: CurrentSchedule): string | null {
+  const start = current ? effectiveInstant(draft.startsAt, current.startsAt) : brasiliaInputToIso(draft.startsAt);
+  const close = current ? effectiveInstant(draft.signupsCloseAt, current.signupsCloseAt) : brasiliaInputToIso(draft.signupsCloseAt);
   if (!start || !close) return null;
   return signupsCloseAfterStart(new Date(start), new Date(close)) ? SIGNUPS_CLOSE_AFTER_START_ERROR : null;
 }
@@ -80,8 +96,8 @@ export function scheduleOrderError(draft: ScheduleDraft): string | null {
  * Aviso antes de salvar: inscrição aberta com fechamento que já passou. O servidor fecha no próximo ciclo
  * automático, então o texto diz "em instantes", não "agora".
  */
-export function closingPassedWhileOpen(status: EventStatus, draft: ScheduleDraft, now: number): boolean {
-  const close = brasiliaInputToIso(draft.signupsCloseAt);
+export function closingPassedWhileOpen(status: EventStatus, draft: ScheduleDraft, now: number, current?: CurrentSchedule): boolean {
+  const close = current ? effectiveInstant(draft.signupsCloseAt, current.signupsCloseAt) : brasiliaInputToIso(draft.signupsCloseAt);
   return status === "open" && typeof close === "string" && new Date(close).getTime() <= now;
 }
 
@@ -92,9 +108,9 @@ export interface ReopenBlockers {
 }
 
 /** Bloqueios de reabertura a partir do que está **no formulário**, não do gravado: é isso que libera o botão. */
-export function reopenBlockers(draft: ScheduleDraft, now: number): ReopenBlockers {
-  const start = brasiliaInputToIso(draft.startsAt);
-  const close = brasiliaInputToIso(draft.signupsCloseAt);
+export function reopenBlockers(draft: ScheduleDraft, now: number, current?: CurrentSchedule): ReopenBlockers {
+  const start = current ? effectiveInstant(draft.startsAt, current.startsAt) : brasiliaInputToIso(draft.startsAt);
+  const close = current ? effectiveInstant(draft.signupsCloseAt, current.signupsCloseAt) : brasiliaInputToIso(draft.signupsCloseAt);
   return {
     startedPassed: typeof start === "string" && new Date(start).getTime() <= now,
     closingPassed: typeof close === "string" && new Date(close).getTime() <= now,

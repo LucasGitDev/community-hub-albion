@@ -1,5 +1,5 @@
 import type { EventDto } from "@albion-hub/shared";
-import { eventStatusLabel } from "@albion-hub/shared";
+import { eventStatusLabel, REOPEN_CLOSING_PASSED_ERROR, REOPEN_STARTED_ERROR } from "@albion-hub/shared";
 import { CalendarClock, DoorOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -25,27 +25,28 @@ import {
  * Diálogos de horário e de reabertura da Central (TASK-094). Os dois seguem a mesma regra de gravação:
  * enquanto a API responde, nada fecha (Esc, clique fora, X); o envio é único; erro mostra a frase da API,
  * mantém o formulário e leva o foco para a mensagem. Evento que mudou de estado com o diálogo aberto
- * desliga o envio e diz o estado novo: quem decide é a API, a tela só não deixa mandar às cegas.
+ * desliga o envio e diz o estado novo.
+ *
+ * "Agora" é recalculado a cada edição e a cada recusa da API: o relógio da abertura envelhece, e um
+ * fechamento que passa com o diálogo aberto precisa virar campo para a pessoa resolver, não um botão morto.
  */
 
-/** Política de fechar e foco compartilhada pelos dois diálogos. */
-function useGuardedSave(busy: boolean) {
-  return {
-    guardClose: (open: boolean, onClose: () => void) => {
-      if (!open && !busy) onClose();
-    },
-    /** Esc e clique fora não fecham enquanto a gravação corre. */
-    guardDismiss: (e: Event) => {
-      if (busy) e.preventDefault();
-    },
+/** Relógio do diálogo, lido só em handler (nunca no render): o "agora" do diálogo é estado, recontado a cada edição e recusa. */
+function clockNow(): number {
+  return Date.now();
+}
+
+/** Esc e clique fora não fecham enquanto a gravação corre. */
+function guardDismiss(busy: boolean) {
+  return (e: Event) => {
+    if (busy) e.preventDefault();
   };
 }
 
-/** Foco de volta ao botão que abriu. Se ele sumiu (estado mudou), cai no botão de fallback, que continua na tela. */
-function returnFocus(e: Event, ids: { returnId: string; fallbackId?: string }) {
+/** Foco de volta ao elemento pelo id. Se ele sumiu, nada é focado (o diálogo já fechou). */
+function returnFocus(e: Event, id: string) {
   e.preventDefault();
-  const target = document.getElementById(ids.returnId) ?? (ids.fallbackId ? document.getElementById(ids.fallbackId) : null);
-  target?.focus();
+  document.getElementById(id)?.focus();
 }
 
 /** Mudança de estado com o diálogo aberto: a tela congela a edição e diz em que estado o evento está agora. */
@@ -80,16 +81,16 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
   const [openedStatus] = useState(event.status);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const startRef = useRef<HTMLInputElement>(null);
-  const [now] = useState(() => Date.now());
-  const { guardClose, guardDismiss } = useGuardedSave(busy);
 
   const body = scheduleBody(event, draft);
-  const orderError = scheduleOrderError(draft);
+  const orderError = scheduleOrderError(draft, event);
   const invalid = scheduleInputInvalid(draft);
   const stale = event.status !== openedStatus;
   const canSave = !busy && !stale && hasScheduleChange(body) && !orderError && !invalid;
-  const warnClosingPassed = closingPassedWhileOpen(event.status, draft, now);
+  const warnClosingPassed = closingPassedWhileOpen(event.status, draft, now, event);
+
 
   async function save() {
     if (!canSave) return;
@@ -97,27 +98,28 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
     setError(null);
     try {
       await api.changeEventSchedule(event.id, body);
-      toast.success("Horário salvo", { description: "O embed do Discord já mostra o horário novo." });
+      toast.success("Horário salvo");
       onSaved();
     } catch (e) {
+      setNow(clockNow());
       setError({ message: errorText(e, "Não foi possível salvar o horário.") });
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open onOpenChange={(open) => guardClose(open, onClose)}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
         showCloseButton={!busy}
-        onEscapeKeyDown={guardDismiss}
-        onPointerDownOutside={guardDismiss}
-        onInteractOutside={guardDismiss}
+        onEscapeKeyDown={guardDismiss(busy)}
+        onPointerDownOutside={guardDismiss(busy)}
+        onInteractOutside={guardDismiss(busy)}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           startRef.current?.focus();
         }}
-        onCloseAutoFocus={(e) => returnFocus(e, { returnId: `${event.id}-schedule`, fallbackId: `${event.id}-schedule` })}
+        onCloseAutoFocus={(e) => returnFocus(e, `${event.id}-schedule`)}
       >
         <DialogHeader>
           <DialogTitle>Mudar horário</DialogTitle>
@@ -134,7 +136,17 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
           className="space-y-4"
         >
           {stale && <StaleNotice openedStatus={openedStatus} currentStatus={event.status} />}
-          <ScheduleFields value={draft} onChange={setDraft} disabled={busy || stale} closeError={orderError} startsRef={startRef} />
+          {/* Cada edição reconta o "agora": o aviso de fechamento passado vale para o horário que está na tela. */}
+          <ScheduleFields
+            value={draft}
+            onChange={(next) => {
+              setDraft(next);
+              setNow(clockNow());
+            }}
+            disabled={busy || stale}
+            closeError={orderError}
+            startsRef={startRef}
+          />
           {warnClosingPassed && (
             <p role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
               <CalendarClock className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
@@ -157,42 +169,51 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
   );
 }
 
+/** Frases da API que pedem horário na reabertura: quando uma delas volta, o diálogo mostra os campos. */
+const REOPEN_SCHEDULE_REFUSALS: readonly string[] = [REOPEN_STARTED_ERROR, REOPEN_CLOSING_PASSED_ERROR];
+
 /**
  * Reabre inscrições fechadas antes do início. Horário ainda válido: diálogo curto de confirmação. Início ou
  * fechamento já passados: pede horário novo ou "Sem horário" para cada um, com o motivo escrito, e só libera
  * o botão quando nada mais estiver passado.
+ *
+ * Os campos entram uma vez e ficam: decidido na abertura, ou quando uma recusa da API mostra que algo já
+ * passou. Resolver um motivo tira a linha dele e libera o botão, mas não some com o campo nem com o foco
+ * de quem está digitando.
  */
 export function ReopenEventDialog({
   event,
   onClose,
   onDone,
   returnFocusId,
-  fallbackFocusId,
+  successFocusId,
 }: {
   event: EventDto;
   onClose: () => void;
   onDone: () => void;
+  /** Botão que abriu o diálogo: o foco volta a ele se o evento ainda estiver fechado. */
   returnFocusId: string;
-  fallbackFocusId: string;
+  /** Depois de reabrir o botão de reabrir some: o foco vai para este (Mudar horário). */
+  successFocusId: string;
 }) {
   const [draft, setDraft] = useState<ScheduleDraft>(() => draftFromEvent(event));
   const [openedStatus] = useState(event.status);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string } | null>(null);
-  const [now] = useState(() => Date.now());
-  const [askedAtOpen] = useState(() => needsReopenSchedule(reopenBlockers(draftFromEvent(event), now)));
+  const [now, setNow] = useState(() => Date.now());
+  const [asks, setAsks] = useState(() => needsReopenSchedule(reopenBlockers(draftFromEvent(event), now, event)));
   const startRef = useRef<HTMLInputElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
-  /** Após reabrir, o botão de reabrir some no mesmo render: o foco vai para o botão de fallback (Mudar horário). */
   const closeTargetRef = useRef<string>(returnFocusId);
-  const { guardClose, guardDismiss } = useGuardedSave(busy);
 
-  const blockers = reopenBlockers(draft, now);
+  const blockers = reopenBlockers(draft, now, event);
   const needsSchedule = needsReopenSchedule(blockers);
-  // Sempre o diff do formulário: no caso simples o rascunho é o gravado, então o corpo sai vazio. Filtrar por
-  // `needsSchedule` mandava `{}` justo quando o horário ficava resolvido, e a API recusava de novo.
+  // Uma vez que o horário foi pedido, fica pedido: os campos não somem enquanto a pessoa digita.
+  if (needsSchedule && !asks) setAsks(true);
+  const showSchedule = asks || needsSchedule;
+  // Sempre o diff do formulário: no caso simples o rascunho é o gravado, então o corpo sai vazio.
   const body = scheduleBody(event, draft);
-  const orderError = scheduleOrderError(draft);
+  const orderError = scheduleOrderError(draft, event);
   const invalid = scheduleInputInvalid(draft);
   const stale = event.status !== openedStatus;
   const canReopen = !busy && !stale && !needsSchedule && !orderError && !invalid;
@@ -203,34 +224,38 @@ export function ReopenEventDialog({
     setError(null);
     try {
       await api.reopenEvent(event.id, body);
-      closeTargetRef.current = fallbackFocusId;
+      closeTargetRef.current = successFocusId;
       toast.success(`${event.name}: inscrições abertas de novo`, { description: "Confirmados, espera e taxas ficaram como estavam." });
       onDone();
     } catch (e) {
-      setError({ message: errorText(e, "Não foi possível reabrir as inscrições.") });
+      const message = errorText(e, "Não foi possível reabrir as inscrições.");
+      // Recontar o "agora" e, se a API disse que algo já passou, mostrar os campos com a frase dela.
+      setNow(clockNow());
+      if (REOPEN_SCHEDULE_REFUSALS.includes(message)) setAsks(true);
+      setError({ message });
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open onOpenChange={(open) => guardClose(open, onClose)}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
         showCloseButton={!busy}
-        onEscapeKeyDown={guardDismiss}
-        onPointerDownOutside={guardDismiss}
-        onInteractOutside={guardDismiss}
+        onEscapeKeyDown={guardDismiss(busy)}
+        onPointerDownOutside={guardDismiss(busy)}
+        onInteractOutside={guardDismiss(busy)}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
-          (askedAtOpen ? startRef.current : backRef.current)?.focus();
+          (showSchedule ? startRef.current : backRef.current)?.focus();
         }}
-        onCloseAutoFocus={(e) => returnFocus(e, { returnId: closeTargetRef.current, fallbackId: fallbackFocusId })}
+        onCloseAutoFocus={(e) => returnFocus(e, closeTargetRef.current)}
       >
         <DialogHeader>
-          <DialogTitle>{needsSchedule ? "Escolha o horário antes de reabrir" : `Reabrir inscrições de ${event.name}?`}</DialogTitle>
+          <DialogTitle>{showSchedule ? "Escolha o horário antes de reabrir" : `Reabrir inscrições de ${event.name}?`}</DialogTitle>
           <DialogDescription>
-            {needsSchedule
-              ? "Confirmados, espera e taxas continuam como estão. Só o horário que já passou precisa mudar."
+            {showSchedule
+              ? "Confirmados, espera e taxas continuam como estão. Escolha um horário ou deixe sem horário para o que já passou."
               : "Confirmados, espera e taxas ficam como estão. Quem está na espera ocupa vaga livre, se houver. O horário não muda."}
           </DialogDescription>
         </DialogHeader>
@@ -243,13 +268,25 @@ export function ReopenEventDialog({
           className="space-y-4"
         >
           {stale && <StaleNotice openedStatus={openedStatus} currentStatus={event.status} />}
-          {needsSchedule && (
+          {showSchedule && (
             <>
-              <ScheduleFields value={draft} onChange={setDraft} disabled={busy || stale} closeError={orderError} startsRef={startRef} />
-              <ul className="space-y-1.5 text-sm text-foreground">
-                {blockers.startedPassed && <li className="flex gap-2">{REOPEN_BLOCKER_TEXT.startedPassed}</li>}
-                {blockers.closingPassed && <li className="flex gap-2">{REOPEN_BLOCKER_TEXT.closingPassed}</li>}
-              </ul>
+              {/* Cada edição reconta o "agora", para o bloqueio refletir o horário que está na tela. */}
+              <ScheduleFields
+                value={draft}
+                onChange={(next) => {
+                  setDraft(next);
+                  setNow(clockNow());
+                }}
+                disabled={busy || stale}
+                closeError={orderError}
+                startsRef={startRef}
+              />
+              {(blockers.startedPassed || blockers.closingPassed) && (
+                <ul className="space-y-1.5 text-sm text-foreground">
+                  {blockers.startedPassed && <li>{REOPEN_BLOCKER_TEXT.startedPassed}</li>}
+                  {blockers.closingPassed && <li>{REOPEN_BLOCKER_TEXT.closingPassed}</li>}
+                </ul>
+              )}
             </>
           )}
           <SaveError error={error} />
@@ -262,7 +299,7 @@ export function ReopenEventDialog({
               {busy ? "Reabrindo…" : "Reabrir inscrições"}
             </Button>
           </DialogFooter>
-          {needsSchedule && !canReopen && !busy && !stale && (
+          {showSchedule && !canReopen && !busy && !stale && (
             <p className="text-right text-xs text-muted-foreground">
               {orderError ?? (invalid ? "Corrija o horário digitado." : "Escolha um horário ou deixe sem horário para liberar.")}
             </p>
