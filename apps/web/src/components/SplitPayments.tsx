@@ -1,4 +1,4 @@
-import { PackageCheck, Undo2, Wallet } from "lucide-react";
+import { LoaderCircle, PackageCheck, Undo2, Wallet } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import type { LootSplitDto } from "@albion-hub/shared";
@@ -32,6 +32,7 @@ export function SplitPayments({ eventId, split, index, onChanged }: { eventId: s
   const selected = paid.filter((r) => picked.has(r.key));
   const allSelected = paid.length > 0 && selected.length === paid.length;
   const headingId = useId();
+  const hintId = useId();
 
   const toggle = (key: string) =>
     setPicked((current) => {
@@ -68,10 +69,24 @@ export function SplitPayments({ eventId, split, index, onChanged }: { eventId: s
             />
             Selecionar todos os pagos
           </label>
-          <Button variant="outline" size="sm" disabled={selected.length === 0} onClick={() => setConfirming(true)}>
-            <Undo2 />
-            Desfazer pago no jogo{selected.length > 0 && <span className="num"> ({selected.length})</span>}
-          </Button>
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            {selected.length === 0 && (
+              <span id={hintId} className="text-xs text-muted-foreground">
+                Marque quem não recebeu para desfazer.
+              </span>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-sm:min-h-11"
+              disabled={selected.length === 0}
+              aria-describedby={selected.length === 0 ? hintId : undefined}
+              onClick={() => setConfirming(true)}
+            >
+              <Undo2 />
+              Desfazer pago no jogo{selected.length > 0 && <span className="num"> ({selected.length})</span>}
+            </Button>
+          </div>
         </div>
       )}
 
@@ -261,11 +276,11 @@ function UndoDialog({
           )}
 
           <DialogFooter>
-            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+            <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={onClose}>
               Voltar
             </Button>
-            <Button type="submit" disabled={busy || !ready}>
-              <Undo2 />
+            <Button type="submit" className="max-sm:min-h-11" disabled={busy || !ready} aria-busy={busy}>
+              {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Undo2 />}
               {busy ? "Desfazendo…" : "Desfazer e devolver"}
             </Button>
           </DialogFooter>
