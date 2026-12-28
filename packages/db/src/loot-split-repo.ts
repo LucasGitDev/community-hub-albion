@@ -23,7 +23,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
 import type { EventTx } from "./events-repo.js";
-import { listLedgerEntriesByReference, reverseLedgerEntry } from "./ledger-repo.js";
+import { getLedgerBalance, listLedgerEntriesByReference, reverseLedgerEntry } from "./ledger-repo.js";
 import { memberNick } from "./member-nick.js";
 import { eventPresenceOverrides, eventSignups, events, ledgerEntries, lootSplitLines, lootSplits, users, voiceSessions, withdrawals } from "./schema.js";
 import { overlapMs } from "./voice-repo.js";
@@ -423,7 +423,13 @@ async function loadSplits(db: Database, where: SQL): Promise<LootSplitDto[]> {
     .orderBy(asc(lootSplitLines.shareBp), asc(lootSplitLines.discordUserId));
 
   const splitIds = rows.map((r) => r.id);
-  const [payments, cuts] = await Promise.all([loadPayments(db, splitIds), loadOwnerCuts(db, splitIds)]);
+  const reverserIds = [...new Set(rows.map((r) => r.reversedBy).filter((id): id is string => id !== null))];
+  const [payments, cuts, reversers] = await Promise.all([
+    loadPayments(db, splitIds),
+    loadOwnerCuts(db, splitIds),
+    reverserIds.length > 0 ? db.select({ id: users.id, nick: memberNick(users) }).from(users).where(inArray(users.id, reverserIds)) : Promise.resolve([]),
+  ]);
+  const reverserNick = new Map(reversers.map((r) => [r.id, r.nick]));
   const paymentOf = (splitId: string, lineId: string | null): LootSplitPaymentDto | null =>
     payments.find((p) => p.splitId === splitId && p.lineId === lineId)?.payment ?? null;
   const ownerCutOf = (splitId: string): LootSplitOwnerCutDto | null => {
@@ -446,6 +452,9 @@ async function loadSplits(db: Database, where: SQL): Promise<LootSplitDto[]> {
     ownerCut: ownerCutOf(split.id),
     confirmedByUserId: split.confirmedBy,
     confirmedAt: split.confirmedAt?.toISOString() ?? null,
+    reversal: split.reversedAt
+      ? { byNick: split.reversedBy ? (reverserNick.get(split.reversedBy) ?? null) : null, at: split.reversedAt.toISOString(), reason: split.reversalReason! }
+      : null,
     createdAt: split.createdAt.toISOString(),
     updatedAt: split.updatedAt.toISOString(),
     lines: lines
@@ -503,6 +512,8 @@ interface SplitContext {
   ownerUserId: string;
   totalSilver: bigint;
   fee: EventFee;
+  /** Quando a leva foi estornada (TASK-098); null enquanto vale. */
+  reversedAt: Date | null;
 }
 
 /**
@@ -516,7 +527,7 @@ async function lockSplit(tx: EventTx, splitId: string): Promise<SplitContext | n
   const [event] = await tx.select({ status: events.status, ownerUserId: events.ownerUserId }).from(events).where(eq(events.id, head.eventId)).for("update");
   if (!event) return null;
   const [split] = await tx
-    .select({ status: lootSplits.status, totalSilver: lootSplits.totalSilver, feeType: lootSplits.feeType, feeValue: lootSplits.feeValue })
+    .select({ status: lootSplits.status, totalSilver: lootSplits.totalSilver, feeType: lootSplits.feeType, feeValue: lootSplits.feeValue, reversedAt: lootSplits.reversedAt })
     .from(lootSplits)
     .where(eq(lootSplits.id, splitId))
     .for("update");
@@ -528,6 +539,7 @@ async function lockSplit(tx: EventTx, splitId: string): Promise<SplitContext | n
     ownerUserId: event.ownerUserId,
     totalSilver: split.totalSilver,
     fee: { type: split.feeType, value: split.feeValue },
+    reversedAt: split.reversedAt,
   };
 }
 
@@ -788,12 +800,36 @@ export interface ReversePaidInGameInput {
   at?: Date;
 }
 
+type WithdrawalRow = typeof withdrawals.$inferSelect;
+
+/**
+ * Estorna o débito de cada saque pago no jogo da lista e marca o saque como desfeito. Roda **dentro** da
+ * transação de quem chama, depois de a leva estar travada (`lockSplit`): é a parte que `reversePaidInGame`
+ * e `reverseLootSplit` dividem, para que as duas desfaçam do mesmo jeito. Saque já desfeito é pulado.
+ */
+async function undoPaidInGameRows(tx: EventTx, rows: readonly WithdrawalRow[], input: { reason: string; actorUserId: string | null; at: Date }): Promise<PaidInGameWithdrawal[]> {
+  const reversed: PaidInGameWithdrawal[] = [];
+  for (const row of rows) {
+    if (row.reversedAt) continue;
+    const result = await reverseLedgerEntry(tx, row.ledgerEntryId!, { reason: paidInGameReversalMemo(input.reason), actorUserId: input.actorUserId });
+    if (!result.ok) throw new Error(`desfazer o saque ${row.id} falhou: ${result.reason}`);
+    await tx
+      .update(withdrawals)
+      .set({ reversedAt: input.at, reversedBy: input.actorUserId, reversalReason: input.reason, updatedAt: input.at })
+      .where(eq(withdrawals.id, row.id));
+    reversed.push({ withdrawalId: row.id, ledgerEntryId: result.entry.id, userId: row.userId, amount: row.amount, lineId: row.lootSplitLineId });
+  }
+  return reversed;
+}
+
 /**
  * Desfaz o "pago no jogo" (TASK-097): estorna o **débito** do saque de cada pagamento escolhido, o que
  * devolve à carteira exatamente aquele valor, e marca o saque como desfeito. O crédito do split fica como
  * está — a pessoa ganhou a prata, só não a recebeu.
  *
- * Vale em evento arquivado: não muda nada do evento, corrige o registro de um pagamento.
+ * Vale em evento arquivado: não muda nada do evento, corrige o registro de um pagamento. Também vale numa
+ * leva já estornada pela versão antiga do estorno (TASK-098): o pago no jogo que ficou ativo é desfeito
+ * daqui, e é assim que a staff corrige uma leva estornada antes da TASK-098.
  *
  * **Uma vez só**: a linha do split fica travada (`lockSplit`), então duas chamadas simultâneas andam em
  * fila e a segunda já lê `reversed_at` preenchido — ela não credita nada. O índice único de `reversal_of`
@@ -816,52 +852,162 @@ export async function reversePaidInGame(db: Database, splitId: string, input: Re
       .for("update");
     // Pagamento de outra leva (ou inventado) é pedido errado: nada é desfeito.
     if (rows.length !== ids.length) return { ok: false as const, reason: "unknown_payments" as const };
-
-    const reversed: PaidInGameWithdrawal[] = [];
-    for (const row of rows) {
-      if (row.reversedAt) continue;
-      const result = await reverseLedgerEntry(tx, row.ledgerEntryId!, { reason: paidInGameReversalMemo(reason), actorUserId: input.actorUserId });
-      if (!result.ok) throw new Error(`desfazer o saque ${row.id} falhou: ${result.reason}`);
-      await tx.update(withdrawals).set({ reversedAt: at, reversedBy: input.actorUserId, reversalReason: reason, updatedAt: at }).where(eq(withdrawals.id, row.id));
-      reversed.push({ withdrawalId: row.id, ledgerEntryId: result.entry.id, userId: row.userId, amount: row.amount, lineId: row.lootSplitLineId });
-    }
+    const reversed = await undoPaidInGameRows(tx, rows, { reason, actorUserId: input.actorUserId, at });
     return { ok: true as const, reversed };
   });
 }
 
+/**
+ * O que ainda vale numa leva confirmada: os créditos sem estorno (`split_payout` e `split_fee`) e os saques
+ * pagos no jogo ainda não desfeitos. O estorno e a prévia leem **daqui**, então o que a tela promete é o que
+ * o estorno faz de fato. Quem chama com escrita trava os saques antes (ver `reverseLootSplit`).
+ */
+async function pendingLootSplitWork(db: Database | EventTx, splitId: string) {
+  const all = await listLedgerEntriesByReference(db, "loot_split", splitId);
+  const reversedIds = new Set(all.filter((entry) => entry.reversalOf !== null).map((entry) => entry.reversalOf!));
+  const credits = all.filter((entry) => entry.kind !== "reversal" && !reversedIds.has(entry.id));
+  const paid = await db
+    .select()
+    .from(withdrawals)
+    .where(and(eq(withdrawals.lootSplitId, splitId), isNull(withdrawals.reversedAt)))
+    .orderBy(asc(withdrawals.id));
+  return { credits, paid };
+}
+
+/** Um crédito da leva que o estorno tira de uma pessoa. */
+export interface LootSplitReversedCredit {
+  userId: string;
+  amount: bigint;
+}
+
 export type ReverseLootSplitResult =
-  | { ok: true; reversed: number }
+  | { ok: true; reversed: number; credits: LootSplitReversedCredit[]; paidInGame: PaidInGameWithdrawal[] }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "not_confirmed"; status: LootSplitStatus }
+  | { ok: false; reason: "already_reversed" }
+  /** Há pago no jogo a desfazer e nenhum ator para assinar o saque: o banco exige quem desfez (TASK-097). */
+  | { ok: false; reason: "actor_required" };
+
+/**
+ * Estorna um split confirmado: a **única** correção possível (Q24).
+ *
+ * Na mesma transação e depois da mesma trava da leva (`lockSplit`), desfaz **tudo** o que a leva deu:
+ * 1. cada crédito ainda válido (`split_payout` e `split_fee`) ganha o seu inverso via `reverseLedgerEntry`;
+ * 2. cada "pago no jogo" ainda ativo (TASK-081/097) ganha o estorno do débito do saque, pelo mesmo caminho
+ *    de `reversePaidInGame`. Quem já foi desfeito antes fica de fora: não é estornado em dobro.
+ * Ao fim, a leva recebe `reversed_at`, `reversed_by` e `reversal_reason`. Nada é editado nem apagado no
+ * ledger; o split continua `confirmed` (ele aconteceu, e o extrato mostra as duas metades).
+ *
+ * Quem tirou a prata da carteira e já sacou da fila (`withdrawals` sem `loot_split_id`) não é tocado: esse
+ * saque é do jogador e fica devendo apenas o que sacou.
+ *
+ * Tudo numa transação: um split meio estornado seria pior do que um não estornado.
+ */
+export async function reverseLootSplit(db: Database, splitId: string, options: { reason: string; actorUserId: string | null }): Promise<ReverseLootSplitResult> {
+  const at = new Date();
+  return db.transaction(async (tx) => {
+    const ctx = await lockSplit(tx, splitId);
+    if (!ctx) return { ok: false as const, reason: "not_found" as const };
+    if (ctx.status !== "confirmed") return { ok: false as const, reason: "not_confirmed" as const, status: ctx.status };
+    if (ctx.reversedAt) return { ok: false as const, reason: "already_reversed" as const };
+    // Trava os pagos no jogo ainda ativos antes de ler, na mesma ordem (por id) que `reversePaidInGame`.
+    await tx
+      .select({ id: withdrawals.id })
+      .from(withdrawals)
+      .where(and(eq(withdrawals.lootSplitId, splitId), isNull(withdrawals.reversedAt)))
+      .orderBy(asc(withdrawals.id))
+      .for("update");
+    const { credits, paid } = await pendingLootSplitWork(tx, splitId);
+    if (paid.length > 0 && options.actorUserId === null) return { ok: false as const, reason: "actor_required" as const };
+    for (const entry of credits) {
+      const result = await reverseLedgerEntry(tx, entry.id, { reason: options.reason, actorUserId: options.actorUserId });
+      if (!result.ok) throw new Error(`estorno do split ${splitId} falhou em ${entry.id}: ${result.reason}`);
+    }
+    const paidInGame = await undoPaidInGameRows(tx, paid, { reason: options.reason, actorUserId: options.actorUserId, at });
+    await tx
+      .update(lootSplits)
+      .set({ reversedAt: at, reversedBy: options.actorUserId, reversalReason: options.reason })
+      .where(eq(lootSplits.id, splitId));
+    return {
+      ok: true as const,
+      reversed: credits.length,
+      credits: credits.map((entry) => ({ userId: entry.userId, amount: entry.amount })),
+      paidInGame,
+    };
+  });
+}
+
+/** Uma pessoa na prévia do estorno: o que sai, o que volta e o saldo antes e depois. Já somada por pessoa. */
+export interface LootSplitReversalPreviewPerson {
+  userId: string;
+  nick: string | null;
+  /** Crédito da leva que sai da carteira (positivo: é o valor a retirar). */
+  creditSilver: bigint;
+  /** Pago no jogo ainda ativo que volta à carteira. Zero quando a prata já foi sacada ou nunca foi paga no jogo. */
+  paidInGameSilver: bigint;
+  balanceSilver: bigint;
+  balanceAfterSilver: bigint;
+}
+
+export interface LootSplitReversalPreview {
+  splitId: string;
+  /** Quem ficaria devendo primeiro, depois por nome. */
+  people: LootSplitReversalPreviewPerson[];
+  totalCreditSilver: bigint;
+  totalPaidInGameSilver: bigint;
+}
+
+export type PreviewLootSplitReversalResult =
+  | { ok: true; preview: LootSplitReversalPreview }
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "not_confirmed"; status: LootSplitStatus }
   | { ok: false; reason: "already_reversed" };
 
 /**
- * Estorna um split confirmado: a **única** correção possível (Q24).
- *
- * Cada lançamento do split ganha o seu inverso via `reverseLedgerEntry`, que é quem sabe ligar o
- * estorno ao original e recusar o segundo estorno do mesmo lançamento. Nada é editado nem apagado —
- * nem no ledger, nem no split. Tudo numa transação: um split meio estornado seria pior do que um não
- * estornado, porque o saldo de alguns participantes já teria voltado e o de outros não.
- *
- * O split continua `confirmed` depois do estorno: ele aconteceu, e o extrato mostra as duas metades.
+ * Prévia do estorno (TASK-098): mostra, por pessoa, o que o estorno da leva faz, sem gravar nada. Lê os
+ * mesmos créditos e os mesmos pagos no jogo ainda ativos que `reverseLootSplit` vai desfazer (`pendingLootSplitWork`),
+ * então o saldo depois daqui é o saldo depois do estorno. Uma pessoa com mais de uma linha (dono com
+ * participação e taxa) aparece uma vez só.
  */
-export async function reverseLootSplit(db: Database, splitId: string, options: { reason: string; actorUserId: string | null }): Promise<ReverseLootSplitResult> {
-  return db.transaction(async (tx) => {
-    const ctx = await lockSplit(tx, splitId);
-    if (!ctx) return { ok: false as const, reason: "not_found" as const };
-    if (ctx.status !== "confirmed") return { ok: false as const, reason: "not_confirmed" as const, status: ctx.status };
-    const all = await listLedgerEntriesByReference(tx, "loot_split", splitId);
-    // Quem já tem estorno fica de fora **antes** de tentar: no Postgres uma violação de unicidade
-    // aborta a transação inteira, então descobrir pelo erro custaria o estorno dos outros.
-    const reversedIds = new Set(all.filter((entry) => entry.reversalOf !== null).map((entry) => entry.reversalOf!));
-    const pending = all.filter((entry) => entry.kind !== "reversal" && !reversedIds.has(entry.id));
-    if (pending.length === 0) return { ok: false as const, reason: "already_reversed" as const };
-    for (const entry of pending) {
-      const result = await reverseLedgerEntry(tx, entry.id, { reason: options.reason, actorUserId: options.actorUserId });
-      if (!result.ok) throw new Error(`estorno do split ${splitId} falhou em ${entry.id}: ${result.reason}`);
-    }
-    return { ok: true as const, reversed: pending.length };
+export async function previewLootSplitReversal(db: Database, splitId: string): Promise<PreviewLootSplitReversalResult> {
+  const [split] = await db.select({ status: lootSplits.status, reversedAt: lootSplits.reversedAt }).from(lootSplits).where(eq(lootSplits.id, splitId));
+  if (!split) return { ok: false, reason: "not_found" };
+  if (split.status !== "confirmed") return { ok: false, reason: "not_confirmed", status: split.status };
+  if (split.reversedAt) return { ok: false, reason: "already_reversed" };
+
+  const { credits, paid } = await pendingLootSplitWork(db, splitId);
+  const byUser = new Map<string, { creditSilver: bigint; paidInGameSilver: bigint }>();
+  const slot = (userId: string) => {
+    const found = byUser.get(userId);
+    if (found) return found;
+    const created = { creditSilver: 0n, paidInGameSilver: 0n };
+    byUser.set(userId, created);
+    return created;
+  };
+  for (const entry of credits) slot(entry.userId).creditSilver += entry.amount;
+  for (const payment of paid) slot(payment.userId).paidInGameSilver += payment.amount;
+
+  const userIds = [...byUser.keys()];
+  const [nicks, balances] = await Promise.all([
+    userIds.length > 0 ? db.select({ id: users.id, nick: memberNick(users) }).from(users).where(inArray(users.id, userIds)) : Promise.resolve([]),
+    Promise.all(userIds.map((userId) => getLedgerBalance(db, userId, "silver"))),
+  ]);
+  const nickOf = new Map(nicks.map((row) => [row.id, row.nick]));
+  const people: LootSplitReversalPreviewPerson[] = userIds.map((userId, index) => {
+    const { creditSilver, paidInGameSilver } = byUser.get(userId)!;
+    const balanceSilver = balances[index]!;
+    return { userId, nick: nickOf.get(userId) ?? null, creditSilver, paidInGameSilver, balanceSilver, balanceAfterSilver: balanceSilver - creditSilver + paidInGameSilver };
   });
+  people.sort((a, b) => (a.balanceAfterSilver < b.balanceAfterSilver ? -1 : a.balanceAfterSilver > b.balanceAfterSilver ? 1 : (a.nick ?? "").localeCompare(b.nick ?? "")));
+  return {
+    ok: true,
+    preview: {
+      splitId,
+      people,
+      totalCreditSilver: people.reduce((sum, p) => sum + p.creditSilver, 0n),
+      totalPaidInGameSilver: people.reduce((sum, p) => sum + p.paidInGameSilver, 0n),
+    },
+  };
 }
 
 /**

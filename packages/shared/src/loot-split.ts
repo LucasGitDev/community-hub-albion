@@ -287,9 +287,36 @@ export interface LootSplitDto {
   /** Quem confirmou, e quando. Null enquanto o split é rascunho. */
   confirmedByUserId: string | null;
   confirmedAt: string | null;
+  /** Estorno da leva (TASK-098): quem, quando e por quê. `null` enquanto ela ainda vale. */
+  reversal: LootSplitReversalDto | null;
   createdAt: string;
   updatedAt: string;
   lines: LootSplitLineDto[];
+}
+
+/** Leva estornada: a marca que a tela mostra no lugar dos valores (TASK-098). */
+export interface LootSplitReversalDto {
+  byNick: string | null;
+  at: string;
+  reason: string;
+}
+
+/** Uma pessoa na prévia do estorno (TASK-098). Valores em prata, como string. */
+export interface LootSplitReversalPreviewPersonDto {
+  userId: string;
+  nick: string | null;
+  /** Crédito da leva que sai da carteira. */
+  creditSilver: string;
+  /** Pago no jogo ainda ativo que volta à carteira (zero quando já foi sacado ou nunca foi pago no jogo). */
+  paidInGameSilver: string;
+  balanceSilver: string;
+  balanceAfterSilver: string;
+}
+
+export interface LootSplitReversalPreviewDto {
+  people: LootSplitReversalPreviewPersonDto[];
+  totalCreditSilver: string;
+  totalPaidInGameSilver: string;
 }
 
 /** Percentual legível a partir dos basis points: "12,5%". */
