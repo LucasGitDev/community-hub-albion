@@ -11,6 +11,11 @@ import { login, ORIGIN, discordId } from "./session";
  * somem; a frase da API chega ao diálogo com o formulário preservado e o foco na mensagem.
  */
 
+/** Rotas interceptadas não vazam para o teste seguinte: uma busca no ar no fim derrubaria o worker. */
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const tag = () => (test.info().project.name === "mobile" ? "M" : "D");
 const SHOTS = process.env.E2E_SHOTS_DIR;
 /** Horários de teste no futuro distante, para nenhum agendador fechar nada no meio da spec. */
@@ -434,4 +439,75 @@ test("botões de horário: alvos de 44px no celular, sem rolagem lateral e açã
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, "mudar-horario-vazio", d);
   await back.click();
+});
+
+test("reabrir com início passado: digitar horário válido mantém campos e foco, corrige de novo e reabre com o valor certo", async ({ page, browser }) => {
+  const run = `${tag()}${Date.now().toString(36)}`;
+  await login(page, "419", `digita${run}`, { roles: ["caller"] });
+  const templateId = await createTemplate(browser, run, `Digita ${run}`);
+  const eventId = await createEvent(page, templateId, `Digita ${run}`);
+  await transition(page, eventId, "open");
+  await transition(page, eventId, "close");
+  expect((await api(page, "PATCH", `/api/events/${eventId}/schedule`, { startsAt: "2026-12-01T12:00:00.000Z" })).status).toBe(200);
+
+  await openEventPanel(page, eventId);
+  await panel(page).getByRole("button", { name: "Reabrir inscrições" }).click();
+  const d = dialog(page);
+  const starts = d.getByLabel("Início previsto", { exact: true });
+  const confirm = d.getByRole("button", { name: "Reabrir inscrições" });
+  await expect(starts).toBeFocused();
+  await expect(confirm).toBeDisabled();
+
+  // Horário válido: a linha do motivo some, o botão libera, e os campos continuam com o foco.
+  await starts.fill("2027-01-16T10:00");
+  await expect(starts).toBeFocused();
+  await expect(starts).toHaveValue("2027-01-16T10:00");
+  await expect(d.getByRole("heading", { name: "Escolha o horário antes de reabrir" })).toBeVisible();
+  await expect(d.getByText("O horário não muda")).toHaveCount(0);
+  await expect(d.getByText("O horário de início já passou")).toHaveCount(0);
+  await expect(confirm).toBeEnabled();
+
+  // Corrige de novo: continua editável, e o valor final é o que vai ao servidor.
+  await starts.fill("2027-01-17T10:00");
+  await expect(starts).toBeFocused();
+  await expect(starts).toHaveValue("2027-01-17T10:00");
+  await confirm.click();
+  await expect(page.getByText("inscrições abertas de novo")).toBeVisible();
+  const ev = (await api(page, "GET", `/api/events/${eventId}`)).json;
+  expect(ev.status).toBe("open");
+  expect(ev.startsAt).toBe("2027-01-17T13:00:00.000Z");
+});
+
+test("fechamento passa com o diálogo simples aberto: a recusa da API vira campo, com a frase dela", async ({ page, browser }) => {
+  const run = `${tag()}${Date.now().toString(36)}`;
+  await login(page, "420", `expira${run}`, { roles: ["caller"] });
+  const templateId = await createTemplate(browser, run, `Expira ${run}`);
+  const eventId = await createEvent(page, templateId, `Expira ${run}`);
+  await transition(page, eventId, "open");
+  await transition(page, eventId, "close");
+  // Fechamento daqui a 20 segundos: folga para carregar a tela e abrir o diálogo ainda com horário válido.
+  const closesSoon = new Date(Date.now() + 20_000).toISOString();
+  expect((await api(page, "PATCH", `/api/events/${eventId}/schedule`, { signupsCloseAt: closesSoon })).status).toBe(200);
+
+  await openEventPanel(page, eventId);
+  await panel(page).getByRole("button", { name: "Reabrir inscrições" }).click();
+  const d = dialog(page);
+  await expect(d.getByRole("heading", { name: `Reabrir inscrições de Expira ${run}?` })).toBeVisible();
+  await expect(d.getByLabel("Fechamento das inscrições", { exact: true })).toHaveCount(0);
+
+  // O tempo passa com o diálogo aberto (até o fechamento, mais um pouco); a API recusa e a tela pede horário.
+  await page.waitForTimeout(Math.max(0, Date.parse(closesSoon) - Date.now()) + 1_000);
+  await d.getByRole("button", { name: "Reabrir inscrições" }).click();
+  await expect(d.getByRole("alert")).toHaveText("O fechamento das inscrições já passou: informe um fechamento futuro ou deixe sem horário de fechamento.");
+  await expect(d.getByRole("heading", { name: "Escolha o horário antes de reabrir" })).toBeVisible();
+  await expect(d.getByLabel("Fechamento das inscrições", { exact: true })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Reabrir inscrições" })).toBeDisabled();
+
+  await d.getByRole("button", { name: "Sem horário: Fechamento das inscrições" }).click();
+  await expect(d.getByRole("button", { name: "Reabrir inscrições" })).toBeEnabled();
+  await d.getByRole("button", { name: "Reabrir inscrições" }).click();
+  await expect(page.getByText("inscrições abertas de novo")).toBeVisible();
+  const ev = (await api(page, "GET", `/api/events/${eventId}`)).json;
+  expect(ev.status).toBe("open");
+  expect(ev.signupsCloseAt).toBeNull();
 });
