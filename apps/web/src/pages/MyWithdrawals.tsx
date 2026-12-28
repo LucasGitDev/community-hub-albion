@@ -1,5 +1,5 @@
 import { HandCoins, RefreshCw, TriangleAlert } from "lucide-react";
-import { WITHDRAWAL_STATUSES, type WithdrawalStatus } from "@albion-hub/shared";
+import { WITHDRAWAL_VIEW_STATUSES, type WithdrawalViewStatus } from "@albion-hub/shared";
 import { useWallet } from "@/api/WalletProvider";
 import type { Withdrawal } from "@/api/wallet";
 import { Button } from "@/components/ui/button";
@@ -13,18 +13,19 @@ import { formatDateTime } from "@/lib/format";
  * Meus saques (TASK-031, AC#3): a lista real da API, com o estado de cada pedido e o motivo quando a
  * staff recusa — é o único retorno que o membro tem. O dono vem da sessão (AC#2).
  */
-const countLabel: Record<WithdrawalStatus, string> = {
+const countLabel: Record<WithdrawalViewStatus, string> = {
   pending: "em análise",
   approved: "aprovados",
   rejected: "recusados",
   settled: "entregues",
+  reversed: "desfeitos",
 };
 
 export function MyWithdrawals() {
   const { withdrawals, balance, loading, error, refresh } = useWallet();
   const negative = (balance?.balance ?? 0n) < 0n;
   const canRequest = !!balance && !negative && balance.available > 0n;
-  const counts = WITHDRAWAL_STATUSES.map((status) => ({ status, n: withdrawals.filter((w) => w.status === status).length })).filter((c) => c.n > 0);
+  const counts = WITHDRAWAL_VIEW_STATUSES.map((status) => ({ status, n: withdrawals.filter((w) => w.status === status).length })).filter((c) => c.n > 0);
   const total = withdrawals.filter((w) => w.status === "settled").reduce((s, w) => s + w.amount, 0n);
 
   return (
@@ -103,6 +104,13 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry: () 
 
 /** Linha da história do pedido: quando foi pedido, decidido e entregue. */
 function WithdrawalTimeline({ w }: { w: Withdrawal }) {
+  // Desfeito não foi "entregue": a linha diz que houve a marcação e que ela caiu (TASK-097).
+  if (w.status === "reversed")
+    return (
+      <p className="text-sm text-muted-foreground">
+        Marcado como pago no jogo em {formatDateTime(w.settledAt!)}. Desfeito em {formatDateTime(w.reversedAt!)}: a prata voltou para o seu saldo.
+      </p>
+    );
   return (
     <p className="text-sm text-muted-foreground">
       Pedido em {formatDateTime(w.createdAt)}
@@ -113,7 +121,7 @@ function WithdrawalTimeline({ w }: { w: Withdrawal }) {
 }
 
 function WithdrawalRow({ w }: { w: Withdrawal }) {
-  const note = w.status === "settled" ? (w.settlementNote ?? w.decisionNote) : w.decisionNote;
+  const note = w.status === "reversed" ? w.reversalReason : w.status === "settled" ? (w.settlementNote ?? w.decisionNote) : w.decisionNote;
   return (
     <li
       className={cn(
@@ -123,7 +131,7 @@ function WithdrawalRow({ w }: { w: Withdrawal }) {
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 md:block">
-        <Amount currency="silver" value={w.amount} className={cn("text-2xl font-semibold", w.status === "rejected" && "text-muted-foreground line-through")} />
+        <Amount currency="silver" value={w.amount} className={cn("text-2xl font-semibold", (w.status === "rejected" || w.status === "reversed") && "text-muted-foreground line-through")} />
         <span className="md:mt-1 md:block">
           <StatusBadge status={w.status} />
         </span>
@@ -132,7 +140,7 @@ function WithdrawalRow({ w }: { w: Withdrawal }) {
         <WithdrawalTimeline w={w} />
         {note && (
           <p className={cn("border-l-2 pl-3 text-sm", w.status === "rejected" ? "border-destructive/60" : "border-border")}>
-            {w.status === "rejected" && <span className="font-medium">Motivo: </span>}
+            {(w.status === "rejected" || w.status === "reversed") && <span className="font-medium">Motivo: </span>}
             {note}
           </p>
         )}

@@ -7,6 +7,7 @@ import {
   firstIssue,
   lootSplitConfirmSchema,
   lootSplitCreateSchema,
+  lootSplitPaidReversalSchema,
   lootSplitReversalSchema,
   lootSplitUpdateSchema,
   type Action,
@@ -245,6 +246,29 @@ export class LootSplitController {
     const result = await this.splits.reverse(event, split.id, reason, auth.user.id);
     if (!result.ok) this.refuse(result);
     return { reversed: result.reversed, split: (await this.splits.get(split.id))! };
+  }
+
+  /**
+   * Desfaz o "pago no jogo" de uma, várias ou todas as pessoas da leva (TASK-097), com motivo.
+   *
+   * Mesma permissão do estorno da leva (`manage` em `LootSplit`): desfazer cria prata sacável. Nem o caller
+   * do evento pode. Repetir o pedido responde 200 com `reversed: 0` e não credita nada.
+   */
+  @Post("splits/:splitId/paid-in-game/reversals")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize("manage", "LootSplit")
+  async reversePaid(
+    @Param("eventId") eventId: string,
+    @Param("splitId") splitId: string,
+    @Body() body: unknown,
+    @CurrentAuth() auth: Auth,
+  ): Promise<{ reversed: number; split: LootSplitDto }> {
+    const event = await this.load(eventId);
+    const split = await this.loadSplit(event, splitId);
+    const result = await this.splits.reversePaidInGame(event, split.id, parseBody(lootSplitPaidReversalSchema, body), auth.user.id);
+    if (!result.ok) this.refuse(result);
+    return { reversed: result.reversed.length, split: (await this.splits.get(split.id))! };
   }
 
   /**

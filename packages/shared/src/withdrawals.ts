@@ -26,6 +26,15 @@ export type WithdrawalStatus = (typeof WITHDRAWAL_STATUSES)[number];
 export const TERMINAL_WITHDRAWAL_STATUSES: readonly WithdrawalStatus[] = ["rejected", "settled"];
 
 /**
+ * O estado que a API mostra (TASK-097). `reversed` é o "pago no jogo" desfeito pela staff: **não é estado
+ * gravado** — no banco a linha continua `settled`, que é o registro de que alguém marcou, e `reversed_at`
+ * diz que a marcação foi desfeita por estorno. Toda leitura sai por aqui, então nada que filtre `settled`
+ * conta um saque desfeito como pago.
+ */
+export const WITHDRAWAL_VIEW_STATUSES = [...WITHDRAWAL_STATUSES, "reversed"] as const;
+export type WithdrawalViewStatus = (typeof WITHDRAWAL_VIEW_STATUSES)[number];
+
+/**
  * Estados que **reservam** saldo, isto é, prendem prata que o membro ainda não pode pedir de novo.
  *
  * Só `pending` entra aqui, e é proposital: a partir de `approved` o débito já está lançado no ledger,
@@ -34,25 +43,27 @@ export const TERMINAL_WITHDRAWAL_STATUSES: readonly WithdrawalStatus[] = ["rejec
  */
 export const RESERVING_WITHDRAWAL_STATUSES: readonly WithdrawalStatus[] = ["pending"];
 
-export const WITHDRAWAL_STATUS_LABELS: Record<WithdrawalStatus, string> = {
+export const WITHDRAWAL_STATUS_LABELS: Record<WithdrawalViewStatus, string> = {
   pending: "aguardando aprovação",
   approved: "aprovado",
   rejected: "recusado",
   settled: "pago",
+  reversed: "desfeito",
 };
 
 /** Transições permitidas por estado. Fonte única da máquina (mesma ideia da TASK-021). */
-export const ALLOWED_WITHDRAWAL_TRANSITIONS: Record<WithdrawalStatus, readonly WithdrawalStatus[]> = {
+export const ALLOWED_WITHDRAWAL_TRANSITIONS: Record<WithdrawalViewStatus, readonly WithdrawalStatus[]> = {
   pending: ["approved", "rejected"],
   approved: ["settled"],
   rejected: [],
   settled: [],
+  reversed: [],
 };
 
-export const canTransitionWithdrawal = (from: WithdrawalStatus, to: WithdrawalStatus): boolean => ALLOWED_WITHDRAWAL_TRANSITIONS[from].includes(to);
+export const canTransitionWithdrawal = (from: WithdrawalViewStatus, to: WithdrawalStatus): boolean => ALLOWED_WITHDRAWAL_TRANSITIONS[from].includes(to);
 
 /** Frase PT-BR que explica a recusa da transição (Q18: diz o que dá pra fazer). */
-export function withdrawalTransitionError(from: WithdrawalStatus, to: WithdrawalStatus): string {
+export function withdrawalTransitionError(from: WithdrawalViewStatus, to: WithdrawalStatus): string {
   const next = ALLOWED_WITHDRAWAL_TRANSITIONS[from];
   const base = `O saque está ${WITHDRAWAL_STATUS_LABELS[from]} e não pode ir para ${WITHDRAWAL_STATUS_LABELS[to]}.`;
   if (next.length === 0) return `${base} Esse é um estado final.`;
@@ -187,7 +198,7 @@ export interface WithdrawalDto {
   /** Nick do dono quando a lista é da staff; null na visão do próprio membro. */
   userNick: string | null;
   amount: string;
-  status: WithdrawalStatus;
+  status: WithdrawalViewStatus;
   /** Lançamento de débito criado na aprovação; null enquanto pending ou se foi recusado. */
   ledgerEntryId: string | null;
   /**
@@ -205,6 +216,9 @@ export interface WithdrawalDto {
   settledByUserId: string | null;
   settledAt: string | null;
   settlementNote: string | null;
+  /** Preenchidos só em `reversed`: quando o "pago no jogo" foi desfeito e por quê (TASK-097). */
+  reversedAt: string | null;
+  reversalReason: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -231,7 +245,7 @@ export interface WithdrawalQueueResponse {
 }
 
 export const withdrawalListQuerySchema = z.object({
-  status: z.array(z.enum(WITHDRAWAL_STATUSES)).nonempty().optional(),
+  status: z.array(z.enum(WITHDRAWAL_VIEW_STATUSES)).nonempty().optional(),
   userId: z.uuid("Usuário inválido.").optional(),
 });
 export type WithdrawalListQuery = z.output<typeof withdrawalListQuerySchema>;

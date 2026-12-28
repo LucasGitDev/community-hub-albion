@@ -682,6 +682,20 @@ export const withdrawals = pgTable(
     settledBy: uuid("settled_by").references(() => users.id, { onDelete: "restrict" }),
     settledAt: timestamp("settled_at", { withTimezone: true }),
     settlementNote: text("settlement_note"),
+    /**
+     * Leva que gerou este saque "pago no jogo" (TASK-097). `loot_split_line_id` null com split preenchido =
+     * taxa e sobra do caller. Os dois null = saque que não veio de split.
+     */
+    lootSplitId: uuid("loot_split_id").references((): AnyPgColumn => lootSplits.id, { onDelete: "restrict" }),
+    lootSplitLineId: uuid("loot_split_line_id").references((): AnyPgColumn => lootSplitLines.id, { onDelete: "restrict" }),
+    /**
+     * "Pago no jogo" desfeito pela staff (TASK-097). O status continua `settled` (houve a marcação) e a
+     * API o mostra como `reversed`: **quem consultar `settled` direto no banco precisa de
+     * `reversed_at is null`**. O débito é desfeito por estorno, nunca editado.
+     */
+    reversedAt: timestamp("reversed_at", { withTimezone: true }),
+    reversedBy: uuid("reversed_by").references(() => users.id, { onDelete: "restrict" }),
+    reversalReason: text("reversal_reason"),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -690,7 +704,14 @@ export const withdrawals = pgTable(
     index("withdrawals_status_idx").on(t.status, t.createdAt),
     index("withdrawals_user_idx").on(t.userId, t.createdAt),
     uniqueIndex("withdrawals_ledger_entry_unique").on(t.ledgerEntryId).where(sql`${t.ledgerEntryId} is not null`),
+    index("withdrawals_loot_split_idx").on(t.lootSplitId).where(sql`${t.lootSplitId} is not null`),
     check("withdrawals_amount_positive", sql`${t.amount} > 0`),
+    check("withdrawals_split_line_needs_split", sql`${t.lootSplitLineId} is null or ${t.lootSplitId} is not null`),
+    // Desfeito só existe em liquidado, e sempre com quem, quando e por quê.
+    check(
+      "withdrawals_reversal_consistent",
+      sql`(${t.reversedAt} is null and ${t.reversedBy} is null and ${t.reversalReason} is null) or (${t.status} = 'settled' and ${t.reversedAt} is not null and ${t.reversedBy} is not null and ${t.reversalReason} is not null and length(btrim(${t.reversalReason})) > 0)`,
+    ),
     // Débito no ledger existe exatamente nos estados em que a prata já saiu (Q25).
     check("withdrawals_ledger_entry_consistent", sql`(${t.ledgerEntryId} is not null) = (${t.status} in ('approved', 'settled'))`),
     // Decisão completa: quem, quando e (na recusa) por quê.

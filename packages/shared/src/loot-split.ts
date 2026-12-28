@@ -245,6 +245,27 @@ export interface LootSplitLineDto {
   shareBp: number;
   /** Prata desta linha sobre o distribuível (total menos taxa), como string. */
   amount: string;
+  /** "Pago no jogo" desta linha (TASK-097). `null` = a prata ficou na carteira (ou não houve crédito). */
+  payment: LootSplitPaymentDto | null;
+}
+
+/** Um "pago no jogo" de uma leva: quem marcou, quando e, se foi o caso, quem desfez (TASK-097). */
+export interface LootSplitPaymentDto {
+  /** É o id que o desfazer recebe. */
+  withdrawalId: string;
+  amount: string;
+  markedByNick: string | null;
+  markedAt: string;
+  /** Desfeito pela staff: a prata voltou para a carteira por estorno. `null` = continua pago no jogo. */
+  reversal: { byNick: string | null; at: string; reason: string } | null;
+}
+
+/** Taxa e sobra do caller numa leva confirmada: é um crédito à parte, com pagamento próprio (SP3). */
+export interface LootSplitOwnerCutDto {
+  userId: string;
+  nick: string | null;
+  amount: string;
+  payment: LootSplitPaymentDto | null;
 }
 
 export interface LootSplitDto {
@@ -261,6 +282,8 @@ export interface LootSplitDto {
   /** Sobra do arredondamento reservada ao caller/dono (Q23), creditada junto com a taxa. */
   residualSilver: string;
   createdByUserId: string | null;
+  /** Só em leva confirmada com taxa ou sobra creditada; `null` no resto. */
+  ownerCut: LootSplitOwnerCutDto | null;
   /** Quem confirmou, e quando. Null enquanto o split é rascunho. */
   confirmedByUserId: string | null;
   confirmedAt: string | null;
@@ -469,6 +492,23 @@ export const eventPresenceUpdateSchema = z.object({
     .refine((entries) => new Set(entries.map((e) => e.discordUserId)).size === entries.length, { error: "A mesma pessoa apareceu duas vezes na lista." }),
 });
 export type EventPresenceUpdateInput = z.output<typeof eventPresenceUpdateSchema>;
+
+/**
+ * Desfazer o "pago no jogo" (TASK-097): quais pagamentos da leva e por quê. Só staff. O motivo vai para o
+ * extrato de quem recebeu a prata de volta e para a timeline.
+ */
+export const lootSplitPaidReversalSchema = z.object({
+  withdrawalIds: z
+    .array(z.uuid({ error: "Id de pagamento inválido." }))
+    .min(1, "Escolha pelo menos um pagamento para desfazer.")
+    .max(1001, "Pagamentos demais para uma leva.")
+    .refine((ids) => new Set(ids).size === ids.length, { error: "O mesmo pagamento apareceu duas vezes." }),
+  reason: z.string().trim().min(3, "Explique por que está desfazendo: o motivo fica no extrato.").max(300, "Motivo longo demais."),
+});
+export type LootSplitPaidReversalInput = z.output<typeof lootSplitPaidReversalSchema>;
+
+/** Memo do estorno no extrato de quem recebeu a prata de volta. */
+export const paidInGameReversalMemo = (reason: string): string => `Pagamento no jogo desfeito: ${reason}`;
 
 /** Motivo do estorno: a única correção possível de um split já confirmado. */
 export const lootSplitReversalSchema = z.object({

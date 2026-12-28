@@ -8,9 +8,10 @@ import {
   type WithdrawalListQuery,
   type WithdrawalRefusal,
   type WithdrawalStatus,
+  type WithdrawalViewStatus,
 } from "@albion-hub/shared";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
 import { memberNick } from "./member-nick.js";
@@ -121,6 +122,8 @@ const columns = {
   settledBy: withdrawals.settledBy,
   settledAt: withdrawals.settledAt,
   settlementNote: withdrawals.settlementNote,
+  reversedAt: withdrawals.reversedAt,
+  reversalReason: withdrawals.reversalReason,
   createdAt: withdrawals.createdAt,
   updatedAt: withdrawals.updatedAt,
 };
@@ -132,13 +135,16 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 /** Apelido da tabela de usuários para trazer o nome de quem abriu o saque pelo membro (TASK-083). */
 const openers = alias(users, "withdrawal_opener");
 
+/** Estado que sai do banco para fora: o desfeito (TASK-097) nunca aparece como `settled`. */
+const viewStatus = (row: Pick<Row, "status" | "reversedAt">): WithdrawalViewStatus => (row.reversedAt ? "reversed" : row.status);
+
 const toDto = (row: Row, userNick: string | null = null, openedByNick: string | null = null): WithdrawalDto => ({
   id: row.id,
   userId: row.userId,
   userNick,
   // Prata como string: JSON não tem inteiro grande o bastante (Q20).
   amount: row.amount.toString(),
-  status: row.status,
+  status: viewStatus(row),
   ledgerEntryId: row.ledgerEntryId,
   openedByUserId: row.openedBy,
   openedByNick,
@@ -149,6 +155,8 @@ const toDto = (row: Row, userNick: string | null = null, openedByNick: string | 
   settledByUserId: row.settledBy,
   settledAt: iso(row.settledAt),
   settlementNote: row.settlementNote,
+  reversedAt: iso(row.reversedAt),
+  reversalReason: row.reversalReason,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -310,17 +318,17 @@ export type WithdrawalDecisionResult =
   | { ok: true; withdrawal: WithdrawalDto }
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "note_required" }
-  | { ok: false; reason: "invalid"; from: WithdrawalStatus }
+  | { ok: false; reason: "invalid"; from: WithdrawalViewStatus }
   /** Dono banido: saldo congelado (TASK-050). Só a aprovação é barrada — recusar continua valendo. */
   | { ok: false; reason: "banned"; banReason: string };
 
 /** Trava usuário → saque (sempre nessa ordem) e devolve a linha atual do saque. */
-async function lockWithdrawal(tx: Tx, id: string): Promise<Row | null> {
+async function lockWithdrawal(tx: Tx, id: string): Promise<(Row & { view: WithdrawalViewStatus }) | null> {
   const [owner] = await tx.select({ userId: withdrawals.userId }).from(withdrawals).where(eq(withdrawals.id, id));
   if (!owner) return null;
   await lockUser(tx, owner.userId);
   const [row] = await tx.select(columns).from(withdrawals).where(eq(withdrawals.id, id)).for("update");
-  return row ?? null;
+  return row ? { ...row, view: viewStatus(row) } : null;
 }
 
 const trimmed = (note: string | null | undefined) => (typeof note === "string" && note.trim() ? note.trim() : null);
@@ -337,7 +345,7 @@ export async function approveWithdrawal(db: Database, id: string, options: Decid
   return db.transaction(async (tx) => {
     const current = await lockWithdrawal(tx, id);
     if (!current) return { ok: false as const, reason: "not_found" as const };
-    if (!canTransitionWithdrawal(current.status, "approved")) return { ok: false as const, reason: "invalid" as const, from: current.status };
+    if (!canTransitionWithdrawal(current.view, "approved")) return { ok: false as const, reason: "invalid" as const, from: current.view };
     /**
      * Saldo de banido é congelado (TASK-050). A leitura mora **dentro** desta transação, com a linha do
      * usuário já travada por `lockWithdrawal`: conferir antes, fora daqui, deixaria a janela em que um
@@ -380,7 +388,7 @@ export async function rejectWithdrawal(db: Database, id: string, options: Decide
   return db.transaction(async (tx) => {
     const current = await lockWithdrawal(tx, id);
     if (!current) return { ok: false as const, reason: "not_found" as const };
-    if (!canTransitionWithdrawal(current.status, "rejected")) return { ok: false as const, reason: "invalid" as const, from: current.status };
+    if (!canTransitionWithdrawal(current.view, "rejected")) return { ok: false as const, reason: "invalid" as const, from: current.view };
     const [row] = await tx
       .update(withdrawals)
       .set({ status: "rejected", decidedBy: options.actorUserId, decidedAt: at, decisionNote: note, updatedAt: at })
@@ -402,7 +410,7 @@ export async function settleWithdrawal(db: Database, id: string, options: Decide
   return db.transaction(async (tx) => {
     const current = await lockWithdrawal(tx, id);
     if (!current) return { ok: false as const, reason: "not_found" as const };
-    if (!canTransitionWithdrawal(current.status, "settled")) return { ok: false as const, reason: "invalid" as const, from: current.status };
+    if (!canTransitionWithdrawal(current.view, "settled")) return { ok: false as const, reason: "invalid" as const, from: current.view };
     const [row] = await tx
       .update(withdrawals)
       .set({ status: "settled", settledBy: options.actorUserId, settledAt: at, settlementNote: note, updatedAt: at })
@@ -423,12 +431,21 @@ export async function getWithdrawal(db: Database, id: string): Promise<Withdrawa
   return row ? toDto(row, row.nick, row.openerNick) : null;
 }
 
+/** Filtro por estado **mostrado**: `settled` deixa o desfeito de fora, e `reversed` traz só ele. */
+function byViewStatus(statuses: readonly WithdrawalViewStatus[]): SQL {
+  const stored = statuses.filter((s): s is WithdrawalStatus => s !== "reversed");
+  return or(
+    stored.length > 0 ? and(inArray(withdrawals.status, stored), isNull(withdrawals.reversedAt)) : undefined,
+    statuses.includes("reversed") ? isNotNull(withdrawals.reversedAt) : undefined,
+  )!;
+}
+
 /**
  * Lista saques do mais novo para o mais antigo. `filters.userId` é o que a visão do membro usa — e o
  * controller **sempre** o preenche com o id da sessão, nunca com algo vindo do cliente.
  */
 export async function listWithdrawals(db: Database, filters: WithdrawalListQuery = {}): Promise<WithdrawalDto[]> {
-  const where = [...(filters.userId ? [eq(withdrawals.userId, filters.userId)] : []), ...(filters.status ? [inArray(withdrawals.status, filters.status)] : [])];
+  const where = [...(filters.userId ? [eq(withdrawals.userId, filters.userId)] : []), ...(filters.status ? [byViewStatus(filters.status)] : [])];
   const rows = await db
     .select({ ...columns, nick: memberNick(users), openerNick: memberNick(openers) })
     .from(withdrawals)
