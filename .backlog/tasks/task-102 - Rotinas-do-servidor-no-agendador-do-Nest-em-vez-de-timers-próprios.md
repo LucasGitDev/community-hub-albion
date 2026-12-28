@@ -1,9 +1,11 @@
 ---
 id: TASK-102
 title: Rotinas do servidor no agendador do Nest em vez de timers próprios
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:50'
+updated_date: '2026-12-28 14:48'
 labels: []
 milestone: m-12
 dependencies: []
@@ -27,11 +29,11 @@ Ficam fora: a espera curta que agrupa entradas atrasadas na call e o ritmo de en
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 As três rotinas são registradas no agendador, cada uma com nome
-- [ ] #2 A limpeza diária roda no horário configurado no fuso do Brasil e, se o servidor estava fora do ar nesse horário, roda ao voltar como hoje
-- [ ] #3 Uma passada demorada não se sobrepõe à seguinte
-- [ ] #4 Erro numa passada vai para o log e não impede a próxima
-- [ ] #5 Os intervalos e a presença medida continuam iguais aos de hoje
-- [ ] #6 Testes e e2e não disparam rotina sozinhos, e o servidor encerra sem timer pendente
+- [ ] #2 Uma passada demorada não se sobrepõe à seguinte
+- [ ] #3 Erro numa passada vai para o log e não impede a próxima
+- [ ] #4 Os intervalos e a presença medida continuam iguais aos de hoje
+- [ ] #5 Testes e e2e não disparam rotina sozinhos, e o servidor encerra sem timer pendente
+- [ ] #6 A limpeza diária roda às 4h de Brasília, qualquer que seja o fuso do servidor; subir o servidor não dispara limpeza, e um processo suspenso no horário roda ao acordar, como hoje
 <!-- AC:END -->
 
 ## Definition of Done
@@ -46,3 +48,18 @@ Ficam fora: a espera curta que agrupa entradas atrasadas na call e o ritmo de en
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. @nestjs/schedule, com as três rotinas registradas por nome no SchedulerRegistry a partir dos start() atuais (o batimento só começa depois da reconciliação do bot).
+2. Um ajudante único para não sobrepor passadas, registrar erro e limpar no encerramento.
+3. A limpeza mantém o passo curto de 5 minutos comparando com o relógio; muda o cálculo do próximo horário para America/Sao_Paulo.
+4. Testes com relógio falso em TZ diferentes.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+O critério sobre a limpeza foi corrigido em 2026-12-28: o texto anterior dizia que ela roda ao subir se perdeu o horário, mas o código e o comentário de guild-cleanup.scheduler.ts dizem o contrário, de propósito. O horário de hoje usa a hora local do processo, e o repositório não define TZ para o contêiner.
+<!-- SECTION:NOTES:END -->
