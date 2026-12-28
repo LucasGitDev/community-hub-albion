@@ -23,7 +23,18 @@ import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
-import { AddSignupButton, AddSignupDialog, RunningConfirmDialog, RunningSignupRow, sectionId, useRunningActions, type ConfirmTarget, type RunningRosterControls } from "@/components/running-signups";
+import {
+  AddSignupButton,
+  AddSignupDialog,
+  RunningConfirmDialog,
+  RunningSignupRow,
+  SECTION_FOCUS,
+  sectionId,
+  toastFailure,
+  useRunningActions,
+  type ConfirmTarget,
+  type RunningRosterControls,
+} from "@/components/running-signups";
 import { RoleSlotsEditor } from "@/components/role-slots-editor";
 import { RoleTargetButton } from "@/components/role-target-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -50,7 +61,7 @@ import {
   type EventBoard,
   type RoleView,
 } from "@/lib/events";
-import { canEditRunningRoster, needsConfirmation } from "@/lib/running-roster";
+import { canEditRunningRoster, hasFee, needsConfirmation, waitlistBand } from "@/lib/running-roster";
 import { fetchEventTemplates } from "@/templates/api";
 import { cn } from "@/lib/utils";
 
@@ -368,30 +379,60 @@ function EventDetail({
   const runningEditable = canEditRunningRoster(event, ability);
   const fee = BigInt(event.entryFee);
   const members = roster.data?.members ?? [];
-  const runner = useRunningActions({ event, members, dataKey: roster.data, refresh: roster.refresh });
+  /**
+   * Gravação na lista em andamento recarrega a lista **e** a contagem da tela (board): sem a contagem,
+   * "1/2" e "lotada" ficam velhos até o próximo ciclo do poll.
+   */
+  const refreshAll = () => {
+    roster.refresh();
+    onChanged();
+  };
+  const runner = useRunningActions({ event, members, dataKey: roster.data, refresh: refreshAll });
   /** Ação que precisa de confirmação: cobrar taxa no aceite, ou tirar alguém (sempre). */
   const [confirming, setConfirming] = useState<ConfirmTarget | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const active = (roster.data?.signups ?? []).filter((s) => s.status !== "cancelled");
+  /** Quem o diálogo aberto está mexendo, agora, na lista nova. Sumiu ou já mudou de situação: `gone`. */
+  const confirmNow = confirming ? roster.data?.signups.find((s) => s.id === confirming.signup.id) : undefined;
+  const confirmGone = confirming
+    ? confirming.kind === "accept"
+      ? confirmNow?.status !== "waitlist"
+      : confirmNow === undefined || confirmNow.status === "cancelled"
+    : false;
 
   const runningControls: RunningRosterControls | undefined = runningEditable
     ? {
         busy: runner.busy,
         canTransfer,
-        onChange: (signup, target) => void runner.change(signup, target),
+        hasFee: hasFee(fee),
+        onChange: (signup, target) => void runner.change(signup, target).then(toastFailure),
         onAccept: (signup, target) => {
-          if (needsConfirmation("accept", signup.chargeOnAccept === true)) setConfirming({ kind: "accept", signup, target });
-          else void runner.accept(signup, target);
+          if (needsConfirmation("accept", signup.chargeOnAccept === true)) {
+            setConfirmError(null);
+            setConfirming({ kind: "accept", signup, target });
+          } else void runner.accept(signup, target).then(toastFailure);
         },
-        onRemove: (signup) => setConfirming({ kind: "remove", signup }),
+        onRemove: (signup) => {
+          setConfirmError(null);
+          setConfirming({ kind: "remove", signup });
+        },
       }
     : undefined;
 
+  /** Erro fica no diálogo, que continua aberto; sucesso fecha. A lista já foi recarregada por trás. */
   async function confirmPending() {
     if (!confirming) return;
     const pending = confirming;
-    if (pending.kind === "accept") await runner.accept(pending.signup, pending.target);
-    else await runner.remove(pending.signup);
+    setConfirmError(null);
+    const outcome = pending.kind === "accept" ? await runner.accept(pending.signup, pending.target) : await runner.remove(pending.signup);
+    if (outcome.ok) setConfirming(null);
+    else if (outcome.message) setConfirmError(outcome.message);
+  }
+
+  function closeConfirm() {
     setConfirming(null);
+    setConfirmError(null);
   }
 
   /**
@@ -408,11 +449,6 @@ function EventDetail({
       setSummoning(false);
     }
   }
-
-  const refreshAll = () => {
-    roster.refresh();
-    onChanged();
-  };
 
   async function move(signup: EventSignupDto, target: { target: "waitlist" } | { target: "role"; slotId: string }, what: string) {
     try {
@@ -436,8 +472,6 @@ function EventDetail({
     }
   }
 
-  const active = (roster.data?.signups ?? []).filter((s) => s.status !== "cancelled");
-
   const rosterPanel = (
     <>
       {roster.loading && (
@@ -454,7 +488,8 @@ function EventDetail({
       {roster.data && (
         <div className="divide-y">
           {runningControls && (
-            <div className="flex justify-end px-4 pt-3">
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
+              <h3 className="text-sm font-medium">Inscritos</h3>
               <AddSignupButton onClick={() => setAdding(true)} />
             </div>
           )}
@@ -603,7 +638,9 @@ function EventDetail({
           nick={nickOf(confirming.signup.userId, members)}
           fee={fee}
           busy={runner.busy(confirming.signup.userId)}
-          onClose={() => setConfirming(null)}
+          error={confirmError}
+          gone={confirmGone}
+          onClose={closeConfirm}
           onConfirm={() => void confirmPending()}
         />
       )}
@@ -613,10 +650,11 @@ function EventDetail({
           roles={roles}
           fee={fee}
           busy={runner.busy("add")}
+          isListed={(userId) => active.some((s) => s.userId === userId)}
           onAdd={async (candidate, role) => {
-            const ok = await runner.add(candidate, role);
-            if (ok) setAdding(false);
-            return ok;
+            const outcome = await runner.add(candidate, role);
+            if (outcome.ok) setAdding(false);
+            return outcome;
           }}
           onClose={() => setAdding(false)}
         />
@@ -753,7 +791,7 @@ function RoleRoster({
     );
 
   return (
-    <section id={sectionId(role.slotId)} tabIndex={-1} className="px-4 py-3 outline-none" aria-label={`Role ${role.name}`}>
+    <section id={sectionId(role.slotId)} tabIndex={-1} className={cn("px-4 py-3", SECTION_FOCUS)} aria-label={`Role ${role.name}`}>
       {/* Cabeçalho da role (nome, confirmados/vagas e "Mudar vagas") é do editor; a descrição (TASK-039)
           vem junto, sob o nome, porque é por ela que o caller julga se a pessoa certa está na role. */}
       <RoleSlotsEditor eventId={eventId} eventStatus={eventStatus} role={role} editable={slotsEditable} onSaved={onSlotsSaved} />
@@ -765,10 +803,10 @@ function RoleRoster({
 
       {waitlist.length > 0 && (
         <div className="mt-3 rounded-lg border border-dashed p-2">
-          <p className="mb-1.5 flex items-start gap-1.5 text-xs text-muted-foreground">
-            <ListOrdered className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            {/* Com o evento em andamento o título diz o que a tela não pode esconder: a taxa já voltou e ninguém sobe sozinho. */}
-            {running ? "Espera em andamento: a taxa já foi devolvida no início e ninguém sobe sozinho." : "Lista de espera desta role"}
+          {/* Com o evento em andamento a faixa fala do que muda: com taxa, dar vaga cobra de novo; sem taxa, não se fala de taxa. */}
+          <p className={cn("mb-1.5 flex items-start gap-1.5", running ? "text-sm" : "text-xs text-muted-foreground")}>
+            <ListOrdered className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            {running ? waitlistBand(running.hasFee) : "Lista de espera desta role"}
           </p>
           <ul className="space-y-1.5">{waitlist.map(row)}</ul>
         </div>

@@ -10,13 +10,25 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { nickOf, type RoleView } from "@/lib/events";
-import { allRolesFull, chargeButtonLabel, chargeTitle, needsConfirmation, removeLines, runningTargets, searchTerm, type RunningTarget } from "@/lib/running-roster";
+import {
+  addFeeLabel,
+  allRolesFull,
+  chargeButtonLabel,
+  chargeTitle,
+  hasChangeTargets,
+  needsConfirmation,
+  removeLines,
+  runningTargets,
+  searchTerm,
+  type RunningTarget,
+} from "@/lib/running-roster";
 import { cn } from "@/lib/utils";
 
 /**
  * Lista de inscritos com o evento em andamento (TASK-093, parte 2). Cada pessoa ganha um menu
  * (`Ações de <nick>`); quem está na espera ganha também o botão `Dar vaga`. A taxa é avisada antes de
- * cobrar e tirar alguém sempre confirma. Os ids abaixo são o que o foco usa para voltar a um lugar útil.
+ * cobrar e tirar alguém sempre confirma. Erro de gravação fica dentro do diálogo, que continua aberto.
+ * Os ids abaixo são o que o foco usa para voltar a um lugar útil.
  */
 
 /** Seção de uma role: recebe o foco quando a linha que estava com ele some. */
@@ -30,8 +42,16 @@ export const ADD_TRIGGER_ID = "running-add-trigger";
 /** Chave de quem está ocupado: a pessoa (userId) ou a adição em curso. Uma gravação por chave por vez. */
 const ADD_KEY = "add";
 
-/** Itens de menu com alvo de 44px no celular (regra de toque do painel). */
-const ITEM = "min-h-11 sm:min-h-0";
+/** Itens de menu com alvo de 44px no celular. Lotada não some por opacidade: o texto fica legível. */
+const ITEM = "min-h-11 sm:min-h-0 data-[disabled]:opacity-100 data-[disabled]:text-muted-foreground";
+/** Menu com altura até o espaço disponível e rolagem: uma role a mais não corta a lista. */
+const MENU = "max-h-[min(var(--radix-dropdown-menu-content-available-height),70dvh)] overflow-y-auto";
+/** Botões de diálogo com alvo de 44px no celular. */
+const DIALOG_BUTTON = "h-11 sm:h-9";
+/** Quebra o nome longo no celular; no desktop corta com reticências (o nome inteiro vai no `title`). */
+const NAME = "min-w-0 flex-1 [overflow-wrap:anywhere] sm:truncate sm:[overflow-wrap:normal]";
+/** Seção que recebe o foco: anel visível no foco do teclado, sem contorno padrão. */
+export const SECTION_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring rounded-md";
 
 export interface FocusTarget {
   trigger: string;
@@ -43,13 +63,21 @@ function focusFirst(focus: FocusTarget): void {
   (document.getElementById(focus.trigger) ?? document.getElementById(focus.section))?.focus();
 }
 
+/** Resultado de uma gravação. `message` vazio = pedido repetido que foi ignorado, sem aviso. */
+export type Outcome = { ok: true } | { ok: false; message: string };
+
+/** Erro de gravação fora de diálogo vira toast; dentro de diálogo, a própria tela mostra. */
+export function toastFailure(outcome: Outcome): void {
+  if (!outcome.ok && outcome.message) toast.error(outcome.message);
+}
+
 /** Ação que espera confirmação: dar vaga cobrando taxa, ou tirar alguém (sempre). */
 export type ConfirmTarget = { kind: "accept"; signup: EventSignupListItemDto; target: RunningTarget } | { kind: "remove"; signup: EventSignupListItemDto };
 
 /**
- * Gravações da lista em andamento. Uma por pessoa por vez: clique duplo não manda dois pedidos. Erro
- * mostra a frase da API (toast) e a lista é recarregada. Sucesso devolve o foco depois que a lista nova
- * chega, para o foco não cair num nó que já saiu da tela.
+ * Gravações da lista em andamento. Uma por pessoa por vez: clique duplo não manda dois pedidos. Sucesso
+ * devolve o foco depois que a lista nova chega, para o foco não cair num nó que já saiu da tela. Toda
+ * gravação termina com `refresh`, que deve recarregar a lista **e** a contagem de vagas da tela.
  */
 export function useRunningActions({ event, members, dataKey, refresh }: { event: EventDto; members: EventMemberDto[]; dataKey: unknown; refresh: () => void }) {
   const [busy, setBusy] = useState<string[]>([]);
@@ -63,24 +91,24 @@ export function useRunningActions({ event, members, dataKey, refresh }: { event:
     if (next && next.until > Date.now()) focusFirst(next.focus);
   }, [dataKey]);
 
-  async function run(key: string, focus: FocusTarget, request: () => Promise<unknown>, success: string): Promise<boolean> {
-    if (busyRef.current.has(key)) return false;
+  async function run(key: string, focus: FocusTarget, request: () => Promise<unknown>, success: string): Promise<Outcome> {
+    if (busyRef.current.has(key)) return { ok: false, message: "" };
     busyRef.current.add(key);
     setBusy([...busyRef.current]);
-    let ok = false;
+    let outcome: Outcome;
     try {
       await request();
       toast.success(success);
       pendingFocus.current = { focus, until: Date.now() + 4000 };
-      ok = true;
+      outcome = { ok: true };
     } catch (e) {
-      toast.error(errorText(e, "Não foi possível mudar a lista."));
+      outcome = { ok: false, message: errorText(e, "Não foi possível mudar a lista.") };
     } finally {
       busyRef.current.delete(key);
       setBusy([...busyRef.current]);
       refresh();
     }
-    return ok;
+    return outcome;
   }
 
   const nick = (userId: string) => nickOf(userId, members);
@@ -126,6 +154,8 @@ export function useRunningActions({ event, members, dataKey, refresh }: { event:
 export interface RunningRosterControls {
   busy: (key: string) => boolean;
   canTransfer: boolean;
+  /** Evento com taxa: a faixa da espera muda de texto e o aceite cobra de novo. */
+  hasFee: boolean;
   onChange: (signup: EventSignupListItemDto, target: RunningTarget) => void;
   onAccept: (signup: EventSignupListItemDto, target: RunningTarget) => void;
   onRemove: (signup: EventSignupListItemDto) => void;
@@ -157,10 +187,11 @@ export function RunningSignupRow({
 }) {
   const waiting = signup.status === "waitlist";
   const targets = runningTargets(signup, roles);
+  const changeTargets = waiting ? [] : targets;
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span className="min-w-0 flex-1 truncate text-sm">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-busy={busy || undefined}>
+      <span className={cn(NAME, "text-sm")} title={nick}>
         {waiting && <span className="num mr-1.5 text-muted-foreground">{signup.position}º</span>}
         {nick}
         {isOwner && <Crown className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}
@@ -169,12 +200,12 @@ export function RunningSignupRow({
         {waiting && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button id={acceptTriggerId(signup.id)} size="sm" className="h-11 sm:h-8" disabled={busy} aria-label={`Dar vaga a ${nick}`}>
-                <Check />
+              <Button id={acceptTriggerId(signup.id)} variant="outline" size="sm" className="h-11 sm:h-8" disabled={busy} aria-label={`Dar vaga a ${nick}`}>
+                {busy ? <Loader2 className="animate-spin" /> : <Check />}
                 Dar vaga
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent>
+            <DropdownMenuContent className={MENU}>
               <DropdownMenuLabel className="truncate">Dar vaga a {nick} em</DropdownMenuLabel>
               {targets.map((target) => (
                 <DropdownMenuItem key={target.slotId} disabled={target.full} className={cn(ITEM, "justify-between")} onSelect={() => onAccept(target)}>
@@ -192,15 +223,15 @@ export function RunningSignupRow({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button id={rowTriggerId(signup.id)} variant="outline" size="icon" className="press size-11 sm:size-9" disabled={busy} aria-label={`Ações de ${nick}`}>
-              <MoreHorizontal />
+              {busy ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent>
+          <DropdownMenuContent className={MENU}>
             <DropdownMenuLabel className="truncate">{nick}</DropdownMenuLabel>
-            {!waiting && (
+            {hasChangeTargets(changeTargets) && (
               <>
                 <DropdownMenuLabel>Trocar de role</DropdownMenuLabel>
-                {targets.map((target) => (
+                {changeTargets.map((target) => (
                   <DropdownMenuItem key={target.slotId} disabled={target.full} className={cn(ITEM, "justify-between")} onSelect={() => onChange(target)}>
                     <span>{target.name}</span>
                     {target.full && <span className="text-muted-foreground">lotada</span>}
@@ -228,14 +259,18 @@ export function RunningSignupRow({
 }
 
 /**
- * Diálogo de confirmação: cobrança no aceite (quando a taxa volta a ser cobrada) ou tirar alguém. O
- * botão repete o valor e o nome, então quem clica sabe o que vai acontecer. Não fecha durante a gravação.
+ * Diálogo de confirmação: cobrança no aceite (quando a taxa volta a ser cobrada) ou tirar alguém. Abre
+ * com o foco em "Voltar", nunca no botão que cobra ou tira. Erro de gravação aparece aqui dentro e o
+ * diálogo continua aberto com "Tentar de novo". Se a pessoa já não está na situação que o diálogo
+ * pedia (saiu, ou já tem vaga), só "Voltar" faz sentido.
  */
 export function RunningConfirmDialog({
   pending,
   nick,
   fee,
   busy,
+  error,
+  gone,
   onClose,
   onConfirm,
 }: {
@@ -243,6 +278,8 @@ export function RunningConfirmDialog({
   nick: string;
   fee: bigint;
   busy: boolean;
+  error: string | null;
+  gone: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -266,14 +303,26 @@ export function RunningConfirmDialog({
             </div>
           </DialogDescription>
         </DialogHeader>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {gone && !error && (
+          <p role="status" className="text-sm text-muted-foreground">
+            A lista mudou enquanto este diálogo estava aberto. Feche e confira quem está na lista.
+          </p>
+        )}
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <Button variant="ghost" autoFocus className={DIALOG_BUTTON} disabled={busy} onClick={onClose}>
             Voltar
           </Button>
-          <Button variant={accept ? "default" : "destructive"} autoFocus disabled={busy} onClick={onConfirm}>
-            {busy && <Loader2 className="animate-spin" />}
-            {accept ? chargeButtonLabel(fee) : `Tirar ${nick}`}
-          </Button>
+          {!gone && (
+            <Button variant={accept ? "default" : "destructive"} className={DIALOG_BUTTON} disabled={busy} onClick={onConfirm}>
+              {busy && <Loader2 className="animate-spin" />}
+              {error ? "Tentar de novo" : accept ? chargeButtonLabel(fee) : `Tirar ${nick}`}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -283,13 +332,15 @@ export function RunningConfirmDialog({
 /**
  * Adicionar quem não estava inscrito. Busca com atraso de 250ms, e resposta de termo antigo é ignorada.
  * Passos: achar a pessoa, escolher a role com vaga (lotada aparece desabilitada), e confirmar a taxa se
- * ela existir. Quando todas as roles estão lotadas, a busca nem abre: a tela manda abrir vaga antes.
+ * ela existir. Erro de gravação fica no passo, com "Tentar de novo" ou "Voltar". Quando todas as roles
+ * estão lotadas, a busca nem abre: a tela manda abrir vaga antes.
  */
 export function AddSignupDialog({
   eventId,
   roles,
   fee,
   busy,
+  isListed,
   onAdd,
   onClose,
 }: {
@@ -297,7 +348,9 @@ export function AddSignupDialog({
   roles: RoleView[];
   fee: bigint;
   busy: boolean;
-  onAdd: (candidate: EventSignupCandidateDto, role: RoleView) => Promise<boolean>;
+  /** Quem já está inscrito neste evento: se a pessoa escolhida entrou em outro lugar, só "Voltar" faz sentido. */
+  isListed: (userId: string) => boolean;
+  onAdd: (candidate: EventSignupCandidateDto, role: RoleView) => Promise<Outcome>;
   onClose: () => void;
 }) {
   const searchId = useId();
@@ -308,8 +361,12 @@ export function AddSignupDialog({
   const [failed, setFailed] = useState<{ term: string; message: string } | null>(null);
   const [picked, setPicked] = useState<EventSignupCandidateDto | null>(null);
   const [confirmRole, setConfirmRole] = useState<RoleView | null>(null);
+  const [sending, setSending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lastRole, setLastRole] = useState<RoleView | null>(null);
   const stepRef = useRef<HTMLDivElement>(null);
   const allFull = allRolesFull(roles);
+  const listed = picked !== null && isListed(picked.userId);
 
   useEffect(() => {
     if (!term) return;
@@ -329,8 +386,8 @@ export function AddSignupDialog({
 
   // Resposta só vale para o termo que está na caixa agora; de termo antigo a tela mostra "Procurando…".
   const current = found?.term === term ? found : null;
-  const error = failed?.term === term ? failed : null;
-  const searching = term !== null && current === null && error === null;
+  const searchError = failed?.term === term ? failed : null;
+  const searching = term !== null && current === null && searchError === null;
 
   function retrySearch() {
     setFailed(null);
@@ -338,20 +395,33 @@ export function AddSignupDialog({
   }
 
   async function submit(role: RoleView) {
-    if (!picked) return;
-    const ok = await onAdd(picked, role);
-    // Não deu: a pessoa continua escolhida, e o foco volta ao passo para ela escolher outra role.
-    if (!ok) stepRef.current?.focus();
+    if (!picked || sending) return;
+    setError(null);
+    setLastRole(role);
+    setSending(role.slotId);
+    const outcome = await onAdd(picked, role);
+    setSending(null);
+    if (outcome.ok) return;
+    // Pedido repetido ignorado: nada a mostrar. Erro de verdade fica no passo, com a opção de tentar de novo.
+    if (outcome.message) setError(outcome.message);
+    stepRef.current?.focus();
   }
 
   function chooseRole(role: RoleView) {
-    if (!picked || busy || role.full) return;
+    if (!picked || busy || sending || role.full) return;
+    setError(null);
     if (needsConfirmation("add", picked.chargeOnAdd)) setConfirmRole(role);
     else void submit(role);
   }
 
+  function backToSearch() {
+    setPicked(null);
+    setConfirmRole(null);
+    setError(null);
+  }
+
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !busy && !sending && onClose()}>
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
         onCloseAutoFocus={(e) => {
@@ -364,7 +434,7 @@ export function AddSignupDialog({
           <DialogDescription>Quem não está inscrito entra pelo painel. A presença conta a partir de agora.</DialogDescription>
         </DialogHeader>
 
-        <div ref={stepRef} tabIndex={-1} className="space-y-3 outline-none">
+        <div ref={stepRef} tabIndex={-1} className={cn("space-y-3", SECTION_FOCUS)}>
           {allFull ? (
             <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
               Todas as roles estão lotadas. Use Mudar vagas numa role para abrir uma vaga antes de adicionar alguém.
@@ -381,47 +451,80 @@ export function AddSignupDialog({
               <SearchResults
                 term={term}
                 searching={searching}
-                error={error?.message ?? null}
+                error={searchError?.message ?? null}
                 list={current?.list ?? null}
+                fee={fee}
                 onRetry={retrySearch}
                 onPick={(candidate) => setPicked(candidate)}
               />
             </>
           ) : confirmRole === null ? (
-            <div className="space-y-3">
+            <div className="space-y-3" aria-busy={sending !== null || undefined}>
               <p className="text-sm">
                 Escolha a role de <span className="font-medium">{picked.name}</span>.
               </p>
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              {listed && !error && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Essa pessoa já entrou na lista. Feche e confira quem está inscrito.
+                </p>
+              )}
               <div className="grid gap-2">
                 {roles.map((role) => (
                   <Button
                     key={role.slotId}
                     variant="outline"
                     className="h-11 justify-between aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-background aria-disabled:active:transform-none"
-                    aria-disabled={role.full || busy ? true : undefined}
+                    aria-disabled={role.full || busy || sending !== null ? true : undefined}
                     onClick={() => chooseRole(role)}
                   >
                     <span>{role.name}</span>
-                    <span className="num text-xs text-muted-foreground">{role.full ? "lotada" : `${role.free} ${role.free === 1 ? "livre" : "livres"}`}</span>
+                    <span className="num inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {sending === role.slotId && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+                      {role.full ? "lotada" : `${role.free} ${role.free === 1 ? "livre" : "livres"}`}
+                    </span>
                   </Button>
                 ))}
               </div>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => setPicked(null)}>
-                Escolher outra pessoa
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {error && !listed && lastRole && (
+                  <Button className={DIALOG_BUTTON} disabled={sending !== null} onClick={() => void submit(lastRole)}>
+                    Tentar de novo
+                  </Button>
+                )}
+                <Button variant="ghost" className={DIALOG_BUTTON} disabled={sending !== null} onClick={backToSearch}>
+                  {error ? "Voltar" : "Escolher outra pessoa"}
+                </Button>
+              </div>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3" aria-busy={sending !== null || undefined}>
               <p className="text-sm">{chargeTitle(picked.name, fee)}</p>
               <p className="text-xs text-muted-foreground">Vai para {confirmRole.name}.</p>
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              {listed && !error && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Essa pessoa já entrou na lista. Feche e confira quem está inscrito.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
-                <Button variant="ghost" disabled={busy} onClick={() => setConfirmRole(null)}>
+                <Button variant="ghost" autoFocus className={DIALOG_BUTTON} disabled={sending !== null} onClick={() => { setConfirmRole(null); setError(null); }}>
                   Voltar
                 </Button>
-                <Button disabled={busy} onClick={() => void submit(confirmRole)}>
-                  {busy && <Loader2 className="animate-spin" />}
-                  {chargeButtonLabel(fee)}
-                </Button>
+                {!listed && (
+                  <Button className={DIALOG_BUTTON} disabled={sending !== null} onClick={() => void submit(confirmRole)}>
+                    {sending !== null && <Loader2 className="animate-spin" />}
+                    {error ? "Tentar de novo" : chargeButtonLabel(fee)}
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -437,6 +540,7 @@ function SearchResults({
   searching,
   error,
   list,
+  fee,
   onRetry,
   onPick,
 }: {
@@ -444,6 +548,7 @@ function SearchResults({
   searching: boolean;
   error: string | null;
   list: EventSignupCandidateDto[] | null;
+  fee: bigint;
   onRetry: () => void;
   onPick: (candidate: EventSignupCandidateDto) => void;
 }) {
@@ -459,7 +564,7 @@ function SearchResults({
     return (
       <div role="alert" className="space-y-2 px-1 py-2 text-sm">
         <p className="text-destructive">{error}</p>
-        <Button variant="outline" size="sm" onClick={onRetry}>
+        <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={onRetry}>
           Tentar de novo
         </Button>
       </div>
@@ -470,8 +575,10 @@ function SearchResults({
       {list.map((candidate) => (
         <li key={candidate.userId}>
           <button type="button" className="press flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-accent" onClick={() => onPick(candidate)}>
-            <span className="min-w-0 truncate font-medium">{candidate.name}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">{candidate.chargeOnAdd ? "Cobra a taxa" : "Escolher"}</span>
+            <span className={cn(NAME, "font-medium")} title={candidate.name}>
+              {candidate.name}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">{addFeeLabel(candidate.chargeOnAdd, fee)}</span>
           </button>
         </li>
       ))}
@@ -479,7 +586,7 @@ function SearchResults({
   );
 }
 
-/** Botão do painel que abre a adição; fica no topo da lista de inscritos, só com o evento em andamento. */
+/** Botão do painel que abre a adição; fica na linha de cabeçalho "Inscritos", só com o evento em andamento. */
 export function AddSignupButton({ onClick }: { onClick: () => void }) {
   return (
     <Button id={ADD_TRIGGER_ID} variant="outline" size="sm" className="h-11 sm:h-8" onClick={onClick}>
