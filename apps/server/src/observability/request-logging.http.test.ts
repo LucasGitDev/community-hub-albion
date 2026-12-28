@@ -12,7 +12,7 @@ import { HealthController } from "../health/health.controller.js";
 
 /** Rotas de propósito. A do callback tem o mesmo caminho do OAuth, mas não é o AuthController. */
 @Controller("teste-log")
-class TesteLogController {
+class LogTestController {
   @Get("ok")
   ok() {
     return { ok: true };
@@ -28,26 +28,26 @@ class TesteLogController {
 class CallbackStubController {
   @Get("callback")
   callback() {
-    return { recebido: true };
+    return { received: true };
   }
 }
 
 /** Banco controlável: o health vê o que o teste disser. */
-const estado = { dbUp: true };
+const dbState = { dbUp: true };
 const fakeHandle = {
   db: {
     execute: async () => {
-      if (!estado.dbUp) throw new Error("banco fora");
+      if (!dbState.dbUp) throw new Error("banco fora");
       return [{ ok: 1 }];
     },
   },
 };
 
-const capturadas: string[] = [];
+const captured: string[] = [];
 
 async function buildApp(webDistDir?: string): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
-    controllers: [TesteLogController, CallbackStubController, HealthController],
+    controllers: [LogTestController, CallbackStubController, HealthController],
     providers: [{ provide: DB_HANDLE, useValue: fakeHandle }],
   }).compile();
   const app = configureApp(moduleRef.createNestApplication({ logger: false }), { webDistDir });
@@ -59,9 +59,9 @@ describe("log de requisição (TASK-104, AC#4)", () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    for (const metodo of ["log", "warn", "error"] as const) {
-      vi.spyOn(Logger.prototype, metodo).mockImplementation((...args: unknown[]) => {
-        capturadas.push(args.map(String).join(" | "));
+    for (const method of ["log", "warn", "error"] as const) {
+      vi.spyOn(Logger.prototype, method).mockImplementation((...args: unknown[]) => {
+        captured.push(args.map(String).join(" | "));
       });
     }
     app = await buildApp();
@@ -73,15 +73,15 @@ describe("log de requisição (TASK-104, AC#4)", () => {
   });
 
   beforeEach(() => {
-    capturadas.length = 0;
-    estado.dbUp = true;
+    captured.length = 0;
+    dbState.dbUp = true;
   });
 
   it("requisição da API gera uma linha com método, rota, status, duração e identificador", async () => {
     await request(app.getHttpServer()).get("/api/teste-log/ok");
 
-    const linha = capturadas.find((l) => l.startsWith("GET /api/teste-log/ok 200 "));
-    expect(linha).toMatch(/^GET \/api\/teste-log\/ok 200 \d+\.\d+ms id=[0-9a-f]{8}$/);
+    const line = captured.find((l) => l.startsWith("GET /api/teste-log/ok 200 "));
+    expect(line).toMatch(/^GET \/api\/teste-log\/ok 200 \d+\.\d+ms id=[0-9a-f]{8}$/);
   });
 
   it("o identificador do log é o mesmo da resposta 500, e vem do servidor (header do cliente é ignorado)", async () => {
@@ -90,8 +90,8 @@ describe("log de requisição (TASK-104, AC#4)", () => {
     expect(res.status).toBe(500);
     const id = (res.body.message as string).slice(-8);
     expect(id).not.toBe("forjado1");
-    expect(capturadas.some((l) => l.startsWith("GET /api/teste-log/inesperado 500 ") && l.endsWith(`id=${id}`))).toBe(true);
-    expect(capturadas.join("\n")).not.toContain("forjado1");
+    expect(captured.some((l) => l.startsWith("GET /api/teste-log/inesperado 500 ") && l.endsWith(`id=${id}`))).toBe(true);
+    expect(captured.join("\n")).not.toContain("forjado1");
   });
 
   it("callback do OAuth: a linha mostra só a rota, sem code, state, cookie nem header com segredo", async () => {
@@ -102,21 +102,21 @@ describe("log de requisição (TASK-104, AC#4)", () => {
       .set("Authorization", "Bearer AUTH-SECRETO-111");
 
     expect(res.status).toBe(200);
-    const todas = capturadas.join("\n");
-    expect(todas).toContain("GET /api/auth/discord/callback 200 ");
-    for (const segredo of ["CODIGO-SECRETO-123", "ESTADO-SECRETO-456", "COOKIE-SECRETO-789", "TOKEN-SECRETO-000", "AUTH-SECRETO-111", "ah_oauth_state", "code=", "state="]) {
-      expect(todas).not.toContain(segredo);
+    const all = captured.join("\n");
+    expect(all).toContain("GET /api/auth/discord/callback 200 ");
+    for (const secret of ["CODIGO-SECRETO-123", "ESTADO-SECRETO-456", "COOKIE-SECRETO-789", "TOKEN-SECRETO-000", "AUTH-SECRETO-111", "ah_oauth_state", "code=", "state="]) {
+      expect(all).not.toContain(secret);
     }
   });
 
   it("health saudável não gera linha; health com banco fora gera (warn)", async () => {
     await request(app.getHttpServer()).get("/api/health");
-    expect(capturadas.filter((l) => l.includes("/api/health"))).toEqual([]);
+    expect(captured.filter((l) => l.includes("/api/health"))).toEqual([]);
 
-    estado.dbUp = false;
+    dbState.dbUp = false;
     const res = await request(app.getHttpServer()).get("/api/health");
     expect(res.status).toBe(503);
-    expect(capturadas.some((l) => l.startsWith("GET /api/health 503 "))).toBe(true);
+    expect(captured.some((l) => l.startsWith("GET /api/health 503 "))).toBe(true);
   });
 });
 
@@ -128,9 +128,9 @@ describe("log de requisição: estáticos e SPA ficam fora", () => {
     dir = mkdtempSync(join(tmpdir(), "hub-spa-log-"));
     writeFileSync(join(dir, "index.html"), "<!doctype html><title>x</title>");
     writeFileSync(join(dir, "app.js"), "console.log(1)");
-    for (const metodo of ["log", "warn", "error"] as const) {
-      vi.spyOn(Logger.prototype, metodo).mockImplementation((...args: unknown[]) => {
-        capturadas.push(args.map(String).join(" | "));
+    for (const method of ["log", "warn", "error"] as const) {
+      vi.spyOn(Logger.prototype, method).mockImplementation((...args: unknown[]) => {
+        captured.push(args.map(String).join(" | "));
       });
     }
     app = await buildApp(dir);
@@ -143,12 +143,12 @@ describe("log de requisição: estáticos e SPA ficam fora", () => {
   });
 
   beforeEach(() => {
-    capturadas.length = 0;
+    captured.length = 0;
   });
 
   it("arquivo estático e rota da SPA não geram linha de log", async () => {
     expect((await request(app.getHttpServer()).get("/app.js")).status).toBe(200);
     expect((await request(app.getHttpServer()).get("/carteira")).status).toBe(200);
-    expect(capturadas).toEqual([]);
+    expect(captured).toEqual([]);
   });
 });
