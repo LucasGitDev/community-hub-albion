@@ -38,6 +38,9 @@ export type JoinSignupResult = JoinEventRoleResult | { ok: false; reason: "banne
 /** Aceite de quem não está inscrito: a recusa por banimento vem antes de qualquer escrita (TASK-093, item 4). */
 export type LateSignupResult = AddLateEventSignupResult | { ok: false; reason: "banned"; banReason: string };
 
+/** Mover inscrito: a recusa por banimento vale só no aceite da espera com o evento em andamento (TASK-093, servidor). */
+export type MoveSignupResult = MoveEventSignupResult | { ok: false; reason: "banned"; banReason: string };
+
 export interface EventSignupChangedEvent {
   eventId: string;
   /** `join` cobre entrar, trocar de role e a adição no meio da call; `move` é o caller/owner mexendo na lista (AC#4); `remove` é a retirada em andamento (TASK-093). */
@@ -135,13 +138,26 @@ export class EventSignupsService {
   }
 
   /** Caller/owner move alguém entre role e espera (AC#4). Com o evento em andamento, publica a troca ou o aceite (TASK-093). */
-  async move(eventId: string, userId: string, target: { kind: "role"; slotId: string } | { kind: "waitlist" }, actorUserId: string): Promise<MoveEventSignupResult> {
+  async move(eventId: string, userId: string, target: { kind: "role"; slotId: string } | { kind: "waitlist" }, actorUserId: string): Promise<MoveSignupResult> {
+    // Aceite da espera com o evento rodando cobra a taxa de novo: banido não entra (mesma regra do addLate).
+    // Troca de confirmado e tirada seguem livres (o banido já estava dentro).
+    if (target.kind === "role" && (await this.isWaitingWhileRunning(eventId, userId))) {
+      const ban = await getBanStatus(this.handle.db, userId);
+      if (ban) return { ok: false, reason: "banned", banReason: ban.banReason };
+    }
     const result = await moveEventSignup(this.handle.db, { eventId, userId, target, actorUserId });
     if (!result.ok) return result;
     await this.emit(eventId, "move", result);
     // Antes do início a lista muda sem registro próprio (T8). Em andamento cada mudança é uma decisão do caller, e fica registrada.
     if (result.eventStatus === "running") await this.publishRunningMove(result, actorUserId);
     return result;
+  }
+
+  private async isWaitingWhileRunning(eventId: string, userId: string): Promise<boolean> {
+    const event = await getEvent(this.handle.db, eventId);
+    if (event?.status !== "running") return false;
+    const [current] = await listUserEventSignups(this.handle.db, userId, [eventId]);
+    return current?.status === "waitlist";
   }
 
   /** Tira um inscrito com o evento em andamento (TASK-093, item 5). Não devolve taxa (F6-13). */
