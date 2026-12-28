@@ -49,7 +49,7 @@ export function MyWithdrawals() {
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           {counts.map((c) => (
             <Pill key={c.status} tone="neutral">
-              <span className="num font-semibold text-foreground">{c.n}</span> {countLabel[c.status]}
+              <span className="num font-semibold text-foreground">{c.n}</span> {c.status === "reversed" && c.n === 1 ? "desfeito" : countLabel[c.status]}
             </Pill>
           ))}
           {total > 0n && (
@@ -108,7 +108,7 @@ function WithdrawalTimeline({ w }: { w: Withdrawal }) {
   if (w.status === "reversed")
     return (
       <p className="text-sm text-muted-foreground">
-        Marcado como pago no jogo em {formatDateTime(w.settledAt!)}. Desfeito em {formatDateTime(w.reversedAt!)}: a prata voltou para o seu saldo.
+        Marcado como pago no jogo em {formatDateTime(w.settledAt!)}. Desfeito em {formatDateTime(w.reversedAt!)}: a prata voltou para a sua carteira.
       </p>
     );
   return (
@@ -131,7 +131,7 @@ function WithdrawalRow({ w }: { w: Withdrawal }) {
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 md:block">
-        <Amount currency="silver" value={w.amount} className={cn("text-2xl font-semibold", (w.status === "rejected" || w.status === "reversed") && "text-muted-foreground line-through")} />
+        <Amount currency="silver" value={w.amount} className={cn("text-2xl font-semibold", (w.status === "rejected" || w.status === "reversed") && "text-muted-foreground", w.status === "rejected" && "line-through")} />
         <span className="md:mt-1 md:block">
           <StatusBadge status={w.status} />
         </span>
