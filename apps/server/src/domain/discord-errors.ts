@@ -39,6 +39,13 @@ export function describeDiscordError(error: unknown): string {
   return `Erro do cliente Discord: ${message}`;
 }
 
+/** Código do erro quando uma chamada ao Discord passa do prazo que o próprio serviço deu (TASK-113, ajuste 2). */
+export const DISCORD_CALL_TIMEOUT = "DISCORD_CALL_TIMEOUT";
+
+export function isDiscordCallTimeout(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === DISCORD_CALL_TIMEOUT;
+}
+
 /** Código 10007: a pessoa não está (mais) na guild. A remoção de cargos trata isso como "fora do servidor". */
 export function isUnknownMember(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === 10007;
@@ -52,6 +59,7 @@ export function describeRoleRemovalError(error: unknown): string {
   const code = typeof error === "object" && error !== null && "code" in error ? (error as { code: unknown }).code : undefined;
   if (code === 50013) return "O Discord recusou: o bot não tem permissão para tirar este cargo (confira Gerenciar Cargos e a posição do cargo do bot).";
   if (code === 10007) return "A pessoa saiu do servidor durante a remoção.";
+  if (code === DISCORD_CALL_TIMEOUT) return "O Discord não respondeu a tempo. Tente de novo.";
   return "O Discord falhou ao tirar o cargo. Tente de novo.";
 }
 

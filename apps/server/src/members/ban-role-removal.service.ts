@@ -12,7 +12,7 @@ import {
 import { banRoleRemovalMessage, type BanRoleRemovalOutcome, type BanRoleRemovalView, type BanRoleView } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { banRoleAuditReason, planBanRoleRemoval, type MemberRolesSnapshot } from "../domain/ban-role-removal.js";
-import { describeDiscordError, describeRoleRemovalError, isUnknownMember } from "../domain/discord-errors.js";
+import { DISCORD_CALL_TIMEOUT, describeDiscordError, describeRoleRemovalError, isUnknownMember } from "../domain/discord-errors.js";
 import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "../bot/discord-guild.gateway.js";
 
 /**
@@ -25,6 +25,14 @@ import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "../bot/discord-
  */
 export const DEFAULT_BAN_ROLE_BUDGET_MS = 8_000;
 export const BAN_ROLE_BUDGET_MS = Symbol("BAN_ROLE_BUDGET_MS");
+
+/**
+ * Prazo de **cada** chamada ao Discord (leitura do membro, remoção de um cargo). 20 s: o discord.js já corta cada
+ * requisição em 15 s por padrão, então 20 s só pega o que ele deixou passar (retries internos somados). Sem
+ * isto, uma chamada que nunca responde prende a passada e a chave dela para sempre.
+ */
+export const DEFAULT_DISCORD_CALL_TIMEOUT_MS = 20_000;
+export const DISCORD_CALL_TIMEOUT_MS = Symbol("DISCORD_CALL_TIMEOUT_MS");
 
 /** Banimento alvo da remoção. `bannedAt` é a chave: um banimento, não o usuário. */
 export interface BanRoleTarget {
@@ -65,6 +73,7 @@ export class BanRoleRemovalService {
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Optional() @Inject(DISCORD_GUILD_GATEWAY) private readonly gateway: DiscordGuildGateway | null = null,
     @Optional() @Inject(BAN_ROLE_BUDGET_MS) private readonly budgetMs: number = DEFAULT_BAN_ROLE_BUDGET_MS,
+    @Optional() @Inject(DISCORD_CALL_TIMEOUT_MS) private readonly callTimeoutMs: number = DEFAULT_DISCORD_CALL_TIMEOUT_MS,
   ) {}
 
   /**
@@ -116,7 +125,7 @@ export class BanRoleRemovalService {
 
     let snapshot: MemberRolesSnapshot;
     try {
-      snapshot = await gateway.readMemberRoles(target.discordId);
+      snapshot = await withDeadline(gateway.readMemberRoles(target.discordId), this.callTimeoutMs);
     } catch (error) {
       const outcome: BanRoleRemovalOutcome = isUnknownMember(error) ? "not_in_guild" : "discord_unavailable";
       this.logger.warn(`Cargos de ${target.discordId} não lidos (${outcome}): ${describeDiscordError(error)}`);
@@ -141,7 +150,7 @@ export class BanRoleRemovalService {
         break;
       }
       try {
-        await gateway.removeRole(target.discordId, item.roleId, banRoleAuditReason(target.reason));
+        await withDeadline(gateway.removeRole(target.discordId, item.roleId, banRoleAuditReason(target.reason)), this.callTimeoutMs);
         await markBanRoleRemoved(db, { ...episode, roleId: item.roleId });
       } catch (error) {
         if (isUnknownMember(error)) {
@@ -150,6 +159,8 @@ export class BanRoleRemovalService {
           outcome = "not_in_guild";
           break;
         }
+        // Timeout ou recusa: este cargo fica com o motivo e a passada segue para o próximo. Uma resposta que chegue
+        // depois do prazo é descartada (ver withDeadline): não escreve no banco, então não corrompe o estado.
         const reason = describeRoleRemovalError(error);
         this.logger.warn(`Cargo ${item.roleName} de ${target.discordId} não saiu: ${describeDiscordError(error)}`);
         await markBanRoleNotRemoved(db, { ...episode, roleId: item.roleId, reason });
@@ -185,6 +196,20 @@ export class BanRoleRemovalService {
     const rows = await listBanRolesOfEpisode(this.handle.db, { userId: target.userId, bannedAt: target.bannedAt });
     return { outcome, message: banRoleRemovalMessage(outcome), roles: rows.map(toBanRoleView) };
   }
+}
+
+/**
+ * Corre a chamada contra um prazo. Quem perde a corrida recebe erro `DISCORD_CALL_TIMEOUT`. A promessa original
+ * continua viva; se ela resolver depois, o valor é descartado sem efeito (quem chama já seguiu adiante). O `catch`
+ * vazio impede que um erro tardio vire rejeição sem dono.
+ */
+export function withDeadline<T>(call: Promise<T>, ms: number): Promise<T> {
+  call.catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`Discord não respondeu em ${ms} ms`), { code: DISCORD_CALL_TIMEOUT })), ms);
+  });
+  return Promise.race([call, deadline]).finally(() => clearTimeout(timer));
 }
 
 function runKey(target: BanRoleTarget): string {
