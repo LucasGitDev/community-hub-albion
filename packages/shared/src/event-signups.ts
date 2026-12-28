@@ -116,3 +116,19 @@ export const eventSignupMoveSchema = z.union([
   z.object({ target: z.literal("role"), slotId: z.uuid("Role inválida.") }),
 ]);
 export type EventSignupMoveInput = z.output<typeof eventSignupMoveSchema>;
+
+/**
+ * Aceite de quem não está inscrito, pelo caller/owner com o evento em andamento (TASK-093, item 4).
+ * O membro vem do corpo porque quem aceita **não** é quem entra: é o caller olhando a lista.
+ */
+export const eventSignupLateSchema = z.object({
+  userId: z.uuid("Membro inválido."),
+  slotId: z.uuid("Role inválida."),
+});
+export type EventSignupLateInput = z.output<typeof eventSignupLateSchema>;
+
+/**
+ * Inscrição como o painel recebe na lista. `chargeOnAccept` só vem para quem pode editar o evento e só
+ * nas inscrições da espera: diz se aceitar agora cobra a taxa, para a tela avisar antes do clique (TASK-093).
+ */
+export type EventSignupListItemDto = EventSignupDto & { chargeOnAccept?: boolean };

@@ -7,6 +7,7 @@ import {
   eventJoinButtonId,
   eventJoinSchema,
   eventLeaveButtonId,
+  eventSignupLateSchema,
   eventSignupMoveSchema,
   freeSlots,
   isActiveEventSignup,
@@ -118,5 +119,15 @@ describe("schemas da API", () => {
     expect(eventSignupMoveSchema.safeParse({ target: "role" }).success).toBe(false);
     expect(eventSignupMoveSchema.safeParse({ target: "confirmed" }).success).toBe(false);
     expect(eventSignupMoveSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("aceitar quem está fora da lista pede membro e role em uuid", () => {
+    const MEMBER = "00000000-0000-4000-8000-0000000000aa";
+    expect(eventSignupLateSchema.safeParse({ userId: MEMBER, slotId: SLOT }).success).toBe(true);
+    const noUser = eventSignupLateSchema.safeParse({ slotId: SLOT });
+    expect(noUser.success).toBe(false);
+    const badSlot = eventSignupLateSchema.safeParse({ userId: MEMBER, slotId: "tank" });
+    expect(!badSlot.success && badSlot.error.issues[0]!.message).toBe("Role inválida.");
+    expect(eventSignupLateSchema.safeParse({ userId: "me", slotId: SLOT }).success).toBe(false);
   });
 });
