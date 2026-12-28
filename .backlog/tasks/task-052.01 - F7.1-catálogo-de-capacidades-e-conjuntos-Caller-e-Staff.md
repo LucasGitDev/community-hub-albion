@@ -1,9 +1,11 @@
 ---
 id: TASK-052.01
 title: 'F7.1: catálogo de capacidades e conjuntos Caller e Staff'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:33'
+updated_date: '2026-12-28 13:34'
 labels: []
 milestone: m-7
 dependencies: []
