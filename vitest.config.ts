@@ -19,7 +19,7 @@ export default defineConfig({
       {
         extends: false,
         resolve: { alias: { "@": fileURLToPath(new URL("./apps/web/src", import.meta.url)) } },
-        test: { name: "default", include: ["apps/**/src/**/*.test.ts", "packages/**/src/**/*.test.ts"], exclude: ["apps/server/**", "**/node_modules/**"], testTimeout: TEST_TIMEOUT, hookTimeout: TEST_TIMEOUT },
+        test: { name: "default", include: ["apps/**/src/**/*.test.ts", "packages/**/src/**/*.test.ts", "scripts/**/*.test.mjs"], exclude: ["apps/server/**", "**/node_modules/**"], testTimeout: TEST_TIMEOUT, hookTimeout: TEST_TIMEOUT },
       },
       {
         // Nest precisa de decorators + emitDecoratorMetadata, que oxc/esbuild não emitem: SWC só no server.
