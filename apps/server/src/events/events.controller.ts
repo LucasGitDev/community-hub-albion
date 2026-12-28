@@ -202,7 +202,6 @@ export class EventsController {
     if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
     if (result.reason === "unknown_role") throw new NotFoundException(ROLE_NOT_FOUND);
     if (result.reason === "not_editable") throw new ConflictException(roleSlotsFrozenError(result.status));
-    if (result.reason !== "below_confirmed") throw new NotFoundException("Evento não encontrado.");
     throw new ConflictException(roleSlotsReductionError(result));
   }
 

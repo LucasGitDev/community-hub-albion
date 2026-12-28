@@ -476,7 +476,7 @@ export async function addLateEventSignup(
 
 export type ChangeEventRoleSlotsResult =
   | { ok: true; changed: boolean; roleName: string; before: number; after: number; promoted: EventSignupDto[]; event: EventDto }
-  | { ok: false; reason: "not_found" | "unknown_role" }
+  | { ok: false; reason: "not_found" } | { ok: false; reason: "unknown_role" }
   | { ok: false; reason: "not_editable"; status: EventStatus }
   /** Reduzir abaixo dos confirmados: nada muda e o número diz quantos precisam sair (ME3). */
   | { ok: false; reason: "below_confirmed"; roleName: string; slots: number; confirmed: number };
@@ -484,7 +484,7 @@ export type ChangeEventRoleSlotsResult =
 /** O que a transação decide, antes de o evento ser relido. */
 type ChangeOutcome =
   | { ok: true; changed: boolean; roleName: string; before: number; after: number; promoted: EventSignupDto[] }
-  | { ok: false; reason: "not_found" | "unknown_role" }
+  | { ok: false; reason: "not_found" } | { ok: false; reason: "unknown_role" }
   | { ok: false; reason: "not_editable"; status: EventStatus }
   | { ok: false; reason: "below_confirmed"; roleName: string; slots: number; confirmed: number };
 
