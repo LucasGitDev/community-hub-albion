@@ -9,6 +9,7 @@ import {
   listEventsOccupancy,
   listMemberNicks,
   listUserEventSignups,
+  listAddCandidates,
   listWaitlistAcceptCharges,
   moveEventSignup,
   removeEventSignup,
@@ -20,7 +21,7 @@ import {
   type RemoveEventSignupResult,
   type SignupPrevious,
 } from "@albion-hub/db";
-import { ENTRY_FEE_REFUND_REASONS, formatAmount, type EventMemberDto, type EventOccupancyDto, type EventSignupDto } from "@albion-hub/shared";
+import { ENTRY_FEE_REFUND_REASONS, formatAmount, type EventMemberDto, type EventOccupancyDto, type EventSignupCandidateDto, type EventSignupDto } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { loadTimelinePeople, publishAfterCommit, TIMELINE_LOGGER } from "../timeline/timeline-people.js";
@@ -165,6 +166,11 @@ export class EventSignupsService {
       };
     });
     return result;
+  }
+
+  /** Quem o caller pode aceitar agora, pela busca do painel (TASK-093). Quem chama já checou dono/staff e o estado. */
+  addCandidates(eventId: string, search: string): Promise<EventSignupCandidateDto[]> {
+    return listAddCandidates(this.handle.db, { eventId, search });
   }
 
   /** Ids da espera que aceitar agora cobraria taxa. Quem chama só pode ser quem edita o evento (o controller decide). */
