@@ -1,6 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Put, Res, UseGuards } from "@nestjs/common";
 import {
   asSubject,
+  canMarkPaidInGame,
   eventFeeUpdateSchema,
   eventPresenceUpdateSchema,
   firstIssue,
@@ -213,7 +214,10 @@ export class LootSplitController {
     const split = await this.loadSplit(event, splitId);
     // Pago no jogo (TASK-081): só ids de linha vêm do cliente; quem assina o saque é a sessão, nunca o corpo.
     const { paidInGameLineIds } = parseBody(lootSplitConfirmSchema, body ?? {});
-    const result = await this.splits.confirm(event, split.id, auth.user.id, paidInGameLineIds);
+    // Permissão própria (SP5, PF10). Sem ela nem a taxa e a sobra do dono entram pagas (SP3): vão para a carteira.
+    const mayMark = canMarkPaidInGame(auth.ability, event.ownerUserId);
+    if (!mayMark && paidInGameLineIds.length > 0) throw new ForbiddenException("Você não tem permissão para marcar como pago no jogo.");
+    const result = await this.splits.confirm(event, split.id, auth.user.id, mayMark ? paidInGameLineIds : undefined);
     if (!result.ok) this.refuse(result);
     return result.split;
   }
