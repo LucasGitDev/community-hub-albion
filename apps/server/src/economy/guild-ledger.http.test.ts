@@ -1,13 +1,16 @@
 import "reflect-metadata";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { createDb, createSession, grantRole, insertLedgerEntry, runMigrations, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import type { GuildLedgerPageDto, Role } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AppModule, configureApp } from "../app.module.js";
 import { parseEnv } from "../config/env.js";
+import { DB_HANDLE } from "../db/db.module.js";
 
 const baseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: testes HTTP do extrato da guilda não podem ser pulados");
@@ -74,6 +77,37 @@ describe.skipIf(!baseUrl)("GET /api/admin/ledger e /api/admin/ledger.csv (TASK-0
     if (cookie) req.set("Cookie", cookie);
     return req;
   };
+
+  /** CSV pelo HTTP cru: o teste controla quando lê e quando desconecta. */
+  function csvRequest(path: string, cookie: string): Promise<IncomingMessage> {
+    const { port } = app.getHttpServer().address() as AddressInfo;
+    return new Promise((resolve, reject) => {
+      const req = httpRequest({ host: "127.0.0.1", port, path, headers: { Cookie: cookie } }, resolve);
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  /**
+   * Espia só as consultas de página do extrato. `listGuildLedger` é o único `select` que traz `reversedBy`;
+   * a checagem de sessão também passa pelo `db.select` e não pode entrar na conta.
+   */
+  function espiaPaginas(fail?: (pagina: number) => boolean) {
+    const db = app.get<DbHandle>(DB_HANDLE).db;
+    const select = db.select.bind(db) as typeof db.select;
+    let paginas = 0;
+    const spy = vi.spyOn(db, "select").mockImplementation(((...args: Parameters<typeof select>) => {
+      const campos = args[0] as Record<string, unknown> | undefined;
+      if (campos && "reversedBy" in campos) {
+        paginas += 1;
+        if (fail?.(paginas)) throw new Error("falha simulada do banco");
+      }
+      return select(...args);
+    }) as typeof select);
+    return { spy, paginas: () => paginas };
+  }
+
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   const JSON_PATH = "/api/admin/ledger";
   const CSV_PATH = "/api/admin/ledger.csv";
@@ -218,5 +252,72 @@ describe.skipIf(!baseUrl)("GET /api/admin/ledger e /api/admin/ledger.csv (TASK-0
     } while (cursor);
     expect(seen).toHaveLength(5);
     expect(new Set(seen).size).toBe(5);
+  });
+
+  /**
+   * Cliente que some no meio do CSV: o servidor tem de parar de consultar. Conta-se `db.select` (uma chamada
+   * por página). Lançamentos grandes enchem o buffer do socket, então a escrita espera o `drain`; ao cliente
+   * sumir, o `close` libera a espera e o gerador é encerrado antes da próxima página.
+   */
+  it("cliente que desconecta no meio do CSV: o servidor para de consultar as páginas (A.3)", async () => {
+    const staff = await user(["member", "staff"]);
+    const grande = await user(["member"], "Desconecta");
+    const total = 2000;
+    await handle.db.execute(
+      sql`insert into ledger_entries (user_id, amount, currency, kind, created_by, memo) select ${grande.id}::uuid, g, 'silver', 'adjustment', ${staff.id}::uuid, repeat('x', 8000) from generate_series(1, ${total}) g`,
+    );
+    const pages = Math.ceil(total / 200);
+    const { spy, paginas } = espiaPaginas();
+    try {
+      const res = await csvRequest(`${CSV_PATH}?userId=${grande.id}`, staff.cookie);
+      await new Promise<void>((resolve) => res.once("data", () => resolve()));
+      res.destroy();
+      await sleep(300);
+      const parado = paginas();
+      await sleep(300);
+      expect(paginas()).toBe(parado);
+      expect(parado).toBeLessThan(pages);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  /**
+   * Erro de banco no meio do CSV (a segunda página falha): o download tem de falhar, não terminar como se
+   * estivesse completo. Quem baixa vê erro de transferência, não um arquivo que parece inteiro e não é.
+   */
+  it("erro de banco no meio do CSV: o download falha em vez de terminar como completo (A.3)", async () => {
+    const staff = await user(["member", "staff"]);
+    const grande = await user(["member"], "Falha");
+    const total = 600;
+    await handle.db.execute(
+      sql`insert into ledger_entries (user_id, amount, currency, kind, created_by, memo) select ${grande.id}::uuid, g, 'silver', 'adjustment', ${staff.id}::uuid, 'falha ' || g from generate_series(1, ${total}) g`,
+    );
+    const { spy } = espiaPaginas((pagina) => pagina === 2);
+    try {
+      // Dependendo de quando o socket cai, o cliente vê a resposta cortada ou um reset antes do cabeçalho.
+      const outcome = await csvRequest(`${CSV_PATH}?userId=${grande.id}`, staff.cookie).then(
+        (res) =>
+          new Promise<{ completo: boolean; corpo: string }>((resolve) => {
+            let corpo = "";
+            res.on("data", (chunk: Buffer) => {
+              corpo += chunk.toString("utf8");
+            });
+            res.on("end", () => resolve({ completo: true, corpo }));
+            res.on("error", () => resolve({ completo: false, corpo }));
+            res.on("aborted", () => resolve({ completo: false, corpo }));
+            res.on("close", () => resolve({ completo: false, corpo }));
+          }),
+        () => ({ completo: false, corpo: "" }),
+      );
+      expect(outcome.completo).toBe(false);
+      const linhas = outcome.corpo.split("\r\n").filter((line) => line.includes("falha "));
+      expect(linhas.length).toBeLessThan(total);
+    } finally {
+      spy.mockRestore();
+    }
+    // Depois da falha o servidor segue de pé: a rota volta a responder.
+    const depois = await get(`${CSV_PATH}?userId=${grande.id}`, staff.cookie);
+    expect(depois.status).toBe(200);
   });
 });
