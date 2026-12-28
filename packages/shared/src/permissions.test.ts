@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asSubject, canReadAnyWallet, defineAbilityFor, type Action, type SubjectType } from "./permissions.js";
+import { asSubject, canManageAnyEvent, canReadAnyWallet, defineAbilityFor, type Action, type SubjectType } from "./permissions.js";
 import type { Role } from "./roles.js";
 
 const ME = "u-me";
@@ -107,5 +107,16 @@ describe("canReadAnyWallet (TASK-099)", () => {
 
   it("capacidade wallets:view concede o acesso sem ser staff", () => {
     expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member"], capabilities: ["wallets:view"] }))).toBe(true);
+  });
+});
+
+describe("canManageAnyEvent (TASK-093: quem adiciona quem não está na call)", () => {
+  it("é de quem gere qualquer evento (staff e admin), nunca de quem só conduz os próprios", () => {
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member"] }))).toBe(false);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "caller"] }))).toBe(false);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "staff"] }))).toBe(true);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "admin"] }))).toBe(true);
+    // Caller que também é staff vale como staff: a permissão vem do papel staff, não do nome do papel caller.
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "caller", "staff"] }))).toBe(true);
   });
 });
