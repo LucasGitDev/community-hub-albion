@@ -212,6 +212,21 @@ test("banido sem cargos guardados diz que ainda não foi verificado, e oferece t
 });
 
 /** UUID do usuário pela busca da lista (o e2e só conhece o Discord ID). */
+/** O elemento está inteiro dentro da área visível do diálogo (que rola por dentro) e da janela. */
+async function dentroDaArea(page: Page, dialog: Locator, el: Locator): Promise<void> {
+  // Medida só depois da animação de entrada: no meio dela a caixa do diálogo ainda está em escala.
+  await expect.poll(() => dialog.evaluate((node) => node.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+  const caixa = await dialog.boundingBox();
+  const alvo = await el.boundingBox();
+  const janela = page.viewportSize();
+  expect(caixa && alvo && janela).toBeTruthy();
+  if (!caixa || !alvo || !janela) return;
+  expect(alvo.y).toBeGreaterThanOrEqual(caixa.y);
+  // Com folga da borda de baixo do diálogo (o padding), e não encostado nela: encostado parece cortado.
+  expect(alvo.y + alvo.height).toBeLessThanOrEqual(caixa.y + caixa.height - 8);
+  expect(alvo.y + alvo.height).toBeLessThanOrEqual(janela.height);
+}
+
 async function idDo(page: Page, username: string): Promise<string> {
   const res = await page.request.get(`/api/admin/members?search=${encodeURIComponent(username)}&filter=todos`);
   const body = await res.json();
@@ -287,6 +302,8 @@ test("lista com 15 cargos e um nome longo cabe no celular, com rolagem dentro do
   await expect(lista).toHaveAttribute("tabindex", "0");
   // A rolagem é da lista, dentro do diálogo: a lista é mais alta do que a área que ocupa.
   expect(await lista.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  // Item 6: a sombra embaixo diz que há mais itens (a lista que rola não é cortada em silêncio).
+  expect(await lista.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
   // Nada escapa do diálogo nem gera rolagem lateral da página.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const caixa = await dialog.boundingBox();
@@ -467,6 +484,8 @@ test("erro ao banir aparece no formulário com o foco, e o formulário continua 
   await banir(page, dialog, "roubou o loot do split de 12/09");
   const erro = dialog.getByRole("alert").filter({ hasText: "Falha ao gravar o banimento." });
   await expect(erro).toBeFocused();
+  // Item 3: ao surgir, o erro fica inteiro dentro da área visível do diálogo (no celular ele nasce abaixo da dobra).
+  await dentroDaArea(page, dialog, erro);
   await expect(dialog.getByLabel("Motivo do banimento")).toHaveValue("roubou o loot do split de 12/09");
   await dialog.getByRole("button", { name: "Voltar" }).click();
   await expect(dialog).toBeHidden();
@@ -484,4 +503,60 @@ test("erro ao desbanir aparece na gestão do banido e recebe o foco (item 9)", a
   const erro = dialog.getByRole("alert").filter({ hasText: "Falha ao desbanir agora." });
   await expect(erro).toBeFocused();
   await expect(dialog.getByRole("button", { name: "Voltar" })).toBeVisible();
+});
+
+test("formulário de banir: título na margem do texto, Banir acima de Voltar no celular e Tab na ordem visual (item 1, 2)", async ({ page }) => {
+  const username = u("cargo-form");
+  await como(page, "941", username);
+  await como(page, "940", u("chefe-940"), ["admin"]);
+  await interceptar(page, { username, roles: [] });
+  const { dialog } = await abrirMenu(page, username, "Banir");
+
+  // Item 1: este diálogo não tem X, então o título não guarda folga e alinha com o texto.
+  const titulo = dialog.getByRole("heading", { name: `Banir ${username}?` });
+  const descricao = dialog.getByText("A conta continua na lista", { exact: false });
+  const tituloBox = await titulo.boundingBox();
+  const descricaoBox = await descricao.boundingBox();
+  expect(tituloBox && descricaoBox).toBeTruthy();
+  if (tituloBox && descricaoBox) expect(Math.abs(tituloBox.x - descricaoBox.x)).toBeLessThanOrEqual(1);
+
+  // Item 2: a ordem do DOM é a ordem visual. No celular, Banir fica acima de Voltar; no desktop, à esquerda.
+  const banir = dialog.getByRole("button", { name: /^Banir / });
+  const voltar = dialog.getByRole("button", { name: "Voltar" });
+  const a = await banir.boundingBox();
+  const b = await voltar.boundingBox();
+  expect(a && b).toBeTruthy();
+  if (a && b) expect(test.info().project.name === "mobile" ? a.y < b.y : a.x < b.x).toBe(true);
+  const motivo = dialog.getByLabel("Motivo do banimento");
+  await motivo.fill("roubou");
+  await motivo.focus();
+  await page.keyboard.press("Tab");
+  await expect(banir).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(voltar).toBeFocused();
+  await voltar.click();
+  await expect(dialog).toBeHidden();
+});
+
+test("Atualizar depois de desbanida por outra pessoa diz isso, sem virar o formulário de banir (item 4)", async ({ page }) => {
+  const username = u("cargo-outro");
+  await banidoPelaApi(page, username, "92");
+  await interceptar(page, { username, roles: [tirado("Diretoria"), pendente("Guilda")] });
+  const { dialog } = await abrirMenu(page, username, "Desbanir");
+
+  // Outra pessoa desbane enquanto o diálogo está aberto.
+  const res = await page.request.delete(`/api/admin/members/${await idDo(page, username)}/ban`, { headers: { Origin: ORIGIN } });
+  expect(res.status()).toBe(200);
+  await dialog.getByRole("button", { name: "Atualizar" }).click();
+
+  await expect(dialog.getByText("Esta pessoa já foi desbanida.")).toBeVisible();
+  await expect(dialog.getByLabel("Motivo do banimento")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /^Banir / })).toHaveCount(0);
+  await expect(dialog.getByText("Não deu para atualizar")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(dialog).toBeHidden();
+
+  // A lista já não traz a pessoa como banida.
+  const lista = await (await page.request.get(`/api/admin/members?search=${encodeURIComponent(username)}&filter=banidos`)).json();
+  expect(lista.members.some((m: { discordUsername: string }) => m.discordUsername === username)).toBe(false);
 });
