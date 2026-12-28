@@ -3,6 +3,8 @@ import type { Env } from "../config/env.js";
 import { AdminMemberProfileController } from "../admin/admin-member-profile.controller.js";
 import { AdminMembersController } from "../admin/admin-members.controller.js";
 import { AdminUsersController } from "../admin/admin-users.controller.js";
+import { BlacklistController } from "../admin/blacklist.controller.js";
+import { BlacklistService } from "../blacklist/blacklist.service.js";
 import { MemberBanController } from "../admin/member-ban.controller.js";
 import { ReferralsController } from "../admin/referrals.controller.js";
 import { BAN_ROLE_BUDGET_MS, BanRoleRemovalService, DEFAULT_BAN_ROLE_BUDGET_MS } from "../members/ban-role-removal.service.js";
@@ -27,13 +29,14 @@ export class AuthModule {
     return {
       module: AuthModule,
       // Dev login só existe quando habilitado (env proíbe em produção).
-      controllers: [AuthController, RolesController, AdminUsersController, AdminMembersController, AdminMemberProfileController, MemberBanController, ReferralsController, ...(env.AUTH_DEV_LOGIN ? [DevLoginController] : [])],
+      controllers: [AuthController, RolesController, AdminUsersController, AdminMembersController, AdminMemberProfileController, MemberBanController, BlacklistController, ReferralsController, ...(env.AUTH_DEV_LOGIN ? [DevLoginController] : [])],
       providers: [
         { provide: AUTH_ENV, useValue: env },
         SessionService,
         AuthorizeGuard,
         SameOriginGuard,
         MemberBanService,
+        BlacklistService,
         BanRoleRemovalService,
         { provide: BAN_ROLE_BUDGET_MS, useValue: DEFAULT_BAN_ROLE_BUDGET_MS },
         ...(memberImporter ? [{ provide: MEMBER_IMPORTER, useValue: memberImporter }] : []),
