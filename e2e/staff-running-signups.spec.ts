@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { login, ORIGIN, snap } from "./session";
+import { discordId, login, ORIGIN, snap } from "./session";
 
 /**
  * Lista de inscritos com o evento em andamento (TASK-093, parte 2), ponta a ponta.
@@ -45,6 +45,16 @@ interface SetupOptions {
 
 /** Vagas por role quando o teste não diz: Tank 1, Healer 2, o resto 1. */
 const SLOTS: Record<string, number> = { Tank: 1, Healer: 2 };
+
+/**
+ * Põe o canal de voz no evento e abre a sessão de voz de quem está na call agora (seam de dev, TASK-093).
+ * Sem isso, o caller não acha ninguém: só a staff adiciona quem não está na call.
+ */
+async function inCall(page: Page, eventId: string, testNo: number, discordIds: string[]): Promise<void> {
+  const channelId = discordId(`9${testNo}`);
+  const res = await page.request.post("/api/auth/dev-call", { headers: { Origin: ORIGIN }, data: { eventId, channelId, discordIds } });
+  expect(res.status()).toBe(204);
+}
 
 interface Setup {
   eventId: string;
@@ -210,10 +220,11 @@ test("dar vaga da espera com taxa: o diálogo mostra o valor, cobra uma vez e o 
 test("saldo insuficiente recusa com a frase da API, sem revelar o saldo (TASK-093, item 3)", async ({ page }) => {
   test.setTimeout(150_000);
   const run = `${tag()}3${Date.now().toString(36)}`;
-  const { eventName } = await startedEvent(page, 3, run, [{ n: 2, name: "healC", ledger: "100", slot: "Healer" }]);
+  const { eventId, eventName } = await startedEvent(page, 3, run, [{ n: 2, name: "healC", ledger: "100", slot: "Healer" }]);
   // Sem saldo nenhum: a busca acha, a cobrança é pedida, e a API recusa a entrada.
-  await login(page, idx(3, 3), nick("pobreC"), {});
+  const pobre = await login(page, idx(3, 3), nick("pobreC"), {});
   await login(page, idx(3, OWNER), nick("owner"), { roles: ["caller"] });
+  await inCall(page, eventId, 3, [pobre]);
 
   const detail = await openEvent(page, eventName);
   await detail.getByRole("button", { name: "Adicionar pessoa" }).click();
@@ -234,10 +245,13 @@ test("saldo insuficiente recusa com a frase da API, sem revelar o saldo (TASK-09
 test("adicionar pessoa: busca com estados, role escolhida e cobrança confirmada (TASK-093, item 5)", async ({ page }) => {
   test.setTimeout(150_000);
   const run = `${tag()}4${Date.now().toString(36)}`;
-  const { eventName } = await startedEvent(page, 4, run, [{ n: 2, name: "tankD", ledger: "100", slot: "Tank" }]);
-  // Quem entra agora tem saldo: a cobrança passa, e o teste prova o caminho feliz.
-  await login(page, idx(4, 3), nick("riquinhoD"), { ledger: [{ amount: "100", currency: "buffunfa", kind: "split_payout", memo: "presença" }] });
+  const { eventId, eventName } = await startedEvent(page, 4, run, [{ n: 2, name: "tankD", ledger: "100", slot: "Tank" }]);
+  // Quem entra agora tem saldo e está na call: a cobrança passa, e o teste prova o caminho feliz.
+  const riquinho = await login(page, idx(4, 3), nick("riquinhoD"), { ledger: [{ amount: "100", currency: "buffunfa", kind: "split_payout", memo: "presença" }] });
+  // Fora da call: aparece no nome, mas o caller não a acha.
+  await login(page, idx(4, 4), nick("foraD"), {});
   await login(page, idx(4, OWNER), nick("owner"), { roles: ["caller"] });
+  await inCall(page, eventId, 4, [riquinho]);
 
   const detail = await openEvent(page, eventName);
   await detail.getByRole("button", { name: "Adicionar pessoa" }).click();
@@ -253,9 +267,15 @@ test("adicionar pessoa: busca com estados, role escolhida e cobrança confirmada
   await expect(dialog.getByRole("button", { name: new RegExp(nick("riquinhoD")) })).toBeVisible();
   await expect(dialog.getByText("Cobra 30 BUF")).toBeVisible();
 
+  // Caller: quem não está na call não aparece, e o vazio diz por quê.
+  await expect(dialog.getByText("Só aparece quem está na call do evento agora. Para adicionar outra pessoa, chame a staff.")).toBeVisible();
+  await search.fill(nick("foraD"));
+  await expect(dialog.getByText("Ninguém na call com esse nome agora. Para adicionar outra pessoa, chame a staff.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: new RegExp(nick("foraD")) })).toHaveCount(0);
+
   // Nada encontrado é um estado próprio, não uma lista vazia.
   await search.fill(`zzzzz${tag()}`);
-  await expect(dialog.getByText("Ninguém encontrado com esse nome. Quem já está inscrito não aparece aqui.")).toBeVisible();
+  await expect(dialog.getByText("Ninguém na call com esse nome agora. Para adicionar outra pessoa, chame a staff.")).toBeVisible();
 
   await search.fill(nick("riquinhoD"));
   await dialog.getByRole("button", { name: new RegExp(nick("riquinhoD")) }).click();
