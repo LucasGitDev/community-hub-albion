@@ -1,7 +1,7 @@
-import { LoaderCircle, PackageCheck, Undo2, Wallet } from "lucide-react";
-import { useId, useState } from "react";
+import { AlertTriangle, LoaderCircle, PackageCheck, RotateCcw, Undo2, Wallet } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
-import type { LootSplitDto } from "@albion-hub/shared";
+import type { LootSplitDto, LootSplitReversalPreviewDto } from "@albion-hub/shared";
 import { errorText } from "@/api/http";
 import * as splitsApi from "@/api/splits";
 import { useCurrentUser } from "@/auth/AuthProvider";
@@ -9,6 +9,7 @@ import { Amount, Pill } from "@/components/display";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
 import { groupTotals, isPaidInGame, peopleText, recipientsOf, type Recipient } from "@/lib/split-payments";
@@ -23,6 +24,8 @@ export function SplitPayments({ eventId, split, index, onChanged }: { eventId: s
   const { ability } = useCurrentUser();
   const canUndo = ability.can("manage", "LootSplit");
   const recipients = recipientsOf(split);
+  // Leva estornada (TASK-098): os valores deixam de valer, então não aparecem como totais de quem recebeu.
+  const reversed = split.reversal !== null;
   const paid = recipients.filter(isPaidInGame);
   const inGame = groupTotals(paid);
   const inWallet = groupTotals(recipients.filter((r) => !isPaidInGame(r)));
@@ -50,10 +53,14 @@ export function SplitPayments({ eventId, split, index, onChanged }: { eventId: s
       <h4 id={headingId} className="sr-only">
         Quem recebeu na leva {index}
       </h4>
-      <dl className="grid grid-cols-2 divide-x border-b">
-        <Total icon={<PackageCheck className="size-4 text-success" aria-hidden />} label="Pago no jogo" totals={inGame} />
-        <Total icon={<Wallet className="size-4 text-muted-foreground" aria-hidden />} label="Na carteira" totals={inWallet} />
-      </dl>
+      {reversed ? (
+        <p className="border-b px-3 py-2.5 text-sm text-muted-foreground">Leva estornada: os valores abaixo não valem mais.</p>
+      ) : (
+        <dl className="grid grid-cols-2 divide-x border-b">
+          <Total icon={<PackageCheck className="size-4 text-success" aria-hidden />} label="Pago no jogo" totals={inGame} />
+          <Total icon={<Wallet className="size-4 text-muted-foreground" aria-hidden />} label="Na carteira" totals={inWallet} />
+        </dl>
+      )}
 
       {canUndo && paid.length > 0 && (
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
@@ -117,6 +124,10 @@ export function SplitPayments({ eventId, split, index, onChanged }: { eventId: s
                       <Pill tone="success" icon={<PackageCheck aria-hidden />}>
                         pago no jogo
                       </Pill>
+                    ) : reversed ? (
+                      <Pill tone="neutral" icon={<RotateCcw aria-hidden />}>
+                        estornado
+                      </Pill>
                     ) : (
                       <Pill tone="neutral" icon={r.payment ? <Undo2 aria-hidden /> : <Wallet aria-hidden />}>
                         {r.payment ? "desfeito, na carteira" : "na carteira"}
@@ -125,7 +136,7 @@ export function SplitPayments({ eventId, split, index, onChanged }: { eventId: s
                   </span>
                   <History recipient={r} />
                 </span>
-                <Amount currency="silver" value={r.amount} className="shrink-0 font-semibold" />
+                <Amount currency="silver" value={r.amount} className={cn("shrink-0 font-semibold", reversed && !isPaidInGame(r) && "text-muted-foreground line-through")} />
               </Row>
             </li>
           );
@@ -282,6 +293,188 @@ function UndoDialog({
             <Button type="submit" className="max-sm:min-h-11" disabled={busy || !ready} aria-busy={busy}>
               {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Undo2 />}
               {busy ? "Desfazendo…" : "Desfazer e devolver"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Estorno da leva inteira (TASK-098, AC#5). Abre com a prévia do servidor, então quem confirma vê por pessoa o
+ * que sai, o que volta do pago no jogo e o saldo depois, antes de gravar. Quem fica devendo aparece em aviso.
+ */
+export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }: { eventId: string; splitId: string; index: number; onClose: () => void; onDone: () => void }) {
+  const reasonId = useId();
+  const [preview, setPreview] = useState<LootSplitReversalPreviewDto | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    splitsApi
+      .fetchReversalPreview(eventId, splitId)
+      .then((data) => {
+        if (alive) setPreview(data);
+      })
+      .catch((e: unknown) => {
+        if (alive) setLoadError(errorText(e, "Não foi possível carregar a prévia. Nada mudou."));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [eventId, splitId, attempt]);
+
+  const people = preview?.people ?? [];
+  const total = preview ? BigInt(preview.totalCreditSilver) : 0n;
+  const returned = preview ? BigInt(preview.totalPaidInGameSilver) : 0n;
+  const behind = people.filter((p) => BigInt(p.balanceAfterSilver) < 0n);
+  const ready = preview !== null && reason.trim().length >= 3;
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      await splitsApi.reverseSplit(eventId, splitId, reason.trim());
+      toast.success("Leva estornada", { description: "A prata saiu da carteira de quem estava na lista. Nada foi apagado." });
+      onDone();
+    } catch (e) {
+      setError(errorText(e, "Não foi possível estornar. Nada mudou."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        <form
+          className="contents"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready && !busy) void submit();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Estornar a leva {index}?</DialogTitle>
+            <DialogDescription>
+              A leva deixa de valer. A prata sai da carteira de todos, nada é apagado, e dá para montar outra leva.
+            </DialogDescription>
+          </DialogHeader>
+
+          {!preview && !loadError && (
+            <div className="space-y-2" aria-busy="true">
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+                Calculando quem perde o quê…
+              </p>
+              <Skeleton className="h-20 w-full" />
+            </div>
+          )}
+
+          {loadError && (
+            <div role="alert" className="space-y-2 text-sm">
+              <p className="text-destructive">{loadError}</p>
+              <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => {
+                  setLoadError(null);
+                  setAttempt((n) => n + 1);
+                }}>
+                Tentar de novo
+              </Button>
+            </div>
+          )}
+
+          {preview && (
+            <>
+              <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                <span className="num font-semibold">{peopleText(people.length)}</span>
+                <span className="text-muted-foreground">perdem</span>
+                <Amount currency="silver" value={total} className="font-semibold" />
+                {returned > 0n && (
+                  <span className="text-muted-foreground">
+                    · volta <Amount currency="silver" value={returned} className="inline font-medium" /> do pago no jogo
+                  </span>
+                )}
+              </p>
+
+              <div className="overflow-hidden rounded-xl border text-sm">
+                <ul className="max-h-48 divide-y overflow-y-auto">
+                  {people.map((p) => {
+                    const after = BigInt(p.balanceAfterSilver);
+                    return (
+                      <li key={p.userId} className="flex items-start justify-between gap-3 px-3 py-2">
+                        <span className="min-w-0 space-y-0.5">
+                          <span className="block font-medium break-words [overflow-wrap:anywhere]">{p.nick ?? "Sem nome"}</span>
+                          <span className="num block text-xs text-muted-foreground">
+                            sai <Amount currency="silver" value={BigInt(p.creditSilver)} className="inline" />
+                            {BigInt(p.paidInGameSilver) > 0n && (
+                              <>
+                                {" "}
+                                · volta <Amount currency="silver" value={BigInt(p.paidInGameSilver)} className="inline" /> do pago no jogo
+                              </>
+                            )}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-xs text-muted-foreground">saldo depois</span>
+                          <Amount currency="silver" value={after} signed={after !== 0n} className={cn("font-semibold", after < 0n && "text-destructive")} />
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              {behind.length > 0 && (
+                <div role="note" className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2.5 text-sm">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium">Vão ficar devendo:</p>
+                    <ul className="space-y-0.5">
+                      {behind.map((p) => (
+                        <li key={p.userId} className="break-words [overflow-wrap:anywhere]">
+                          {p.nick ?? "Sem nome"} fica devendo <Amount currency="silver" value={-BigInt(p.balanceAfterSilver)} className="inline font-semibold" /> — já sacou esta prata.
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <Label htmlFor={reasonId}>Motivo (obrigatório)</Label>
+                <Textarea
+                  id={reasonId}
+                  autoFocus
+                  value={reason}
+                  maxLength={500}
+                  rows={2}
+                  disabled={busy}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Ex: loot contado errado, a leva foi duplicada"
+                  className="mt-1.5 min-h-16"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">Fica no extrato de cada um e na timeline. Mínimo de 3 letras.</p>
+              </div>
+            </>
+          )}
+
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={onClose}>
+              Voltar
+            </Button>
+            <Button type="submit" variant="destructive" className="max-sm:min-h-11" disabled={busy || !ready} aria-busy={busy}>
+              {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <RotateCcw />}
+              {busy ? "Estornando…" : "Estornar leva"}
             </Button>
           </DialogFooter>
         </form>

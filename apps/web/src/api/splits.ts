@@ -1,4 +1,4 @@
-import type { EventDto, EventFeeInput, EventPresenceUpdateInput, LootSplitDto, SplitPresenceDto } from "@albion-hub/shared";
+import type { EventDto, EventFeeInput, EventPresenceUpdateInput, LootSplitDto, LootSplitReversalPreviewDto, SplitPresenceDto } from "@albion-hub/shared";
 import { api } from "./http";
 
 /**
@@ -37,3 +37,11 @@ export const setEventFee = (eventId: string, fee: EventFeeInput): Promise<EventD
 /** Desfaz o "pago no jogo" (TASK-097, só staff). `reversed` 0 = já estava desfeito. */
 export const reversePaidInGame = (eventId: string, splitId: string, withdrawalIds: readonly string[], reason: string): Promise<{ reversed: number; split: LootSplitDto }> =>
   api(`/api/events/${eventId}/splits/${splitId}/paid-in-game/reversals`, { method: "POST", body: JSON.stringify({ withdrawalIds, reason }) });
+
+/** Prévia do estorno da leva (TASK-098, só staff): por pessoa, o que sai, o que volta e o saldo antes e depois. Não grava nada. */
+export const fetchReversalPreview = (eventId: string, splitId: string): Promise<LootSplitReversalPreviewDto> =>
+  api(`/api/events/${eventId}/splits/${splitId}/reversal-preview`);
+
+/** Estorna a leva inteira (TASK-098, só staff): crédito e pago no jogo, sem apagar nada. O motivo é obrigatório. */
+export const reverseSplit = (eventId: string, splitId: string, reason: string): Promise<{ reversed: number; split: LootSplitDto }> =>
+  api(`/api/events/${eventId}/splits/${splitId}/reversals`, { method: "POST", body: JSON.stringify({ reason }) });
