@@ -132,3 +132,10 @@ export const canMarkPaidInGame = (ability: AppAbility, ownerUserId: string): boo
 
 /** Enxerga saque dos outros. A regra do membro é presa ao próprio `userId`, que nunca é vazio. */
 export const canReadAnyWithdrawal = (ability: AppAbility): boolean => ability.can("read", asSubject("Withdrawal", { userId: "" }));
+
+/**
+ * Enxerga carteira dos outros, sem condição de dono (extrato geral da guilda, TASK-099). Mesmo modelo de
+ * `canReadAnyWithdrawal`: a regra do membro e a do caller são presas ao próprio `userId`, então não casam
+ * com `""`. `read Wallet` sozinho no decorator não basta — ele é verdadeiro para quem tem só a regra própria.
+ */
+export const canReadAnyWallet = (ability: AppAbility): boolean => ability.can("read", asSubject("Wallet", { userId: "" }));

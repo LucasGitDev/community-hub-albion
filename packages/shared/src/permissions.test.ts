@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asSubject, defineAbilityFor, type Action, type SubjectType } from "./permissions.js";
+import { asSubject, canReadAnyWallet, defineAbilityFor, type Action, type SubjectType } from "./permissions.js";
 import type { Role } from "./roles.js";
 
 const ME = "u-me";
@@ -90,5 +90,22 @@ describe("matriz papel x permissão (Q13)", () => {
     expect(staff.can("manage", "all")).toBe(false);
     // Banimento segue no subject próprio; a hierarquia de quem pode ser banido é do serviço (TASK-050).
     expect(staff.can("ban", "Ban")).toBe(true);
+  });
+});
+
+/**
+ * Extrato geral (TASK-099): `read Wallet` sozinho é verdadeiro para member e caller (regra própria), então
+ * o gate de carteira alheia tem que perguntar com um dono vazio. Este teste prova que só staff e admin passam.
+ */
+describe("canReadAnyWallet (TASK-099)", () => {
+  it("só staff e admin enxergam carteira de qualquer pessoa", () => {
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member"] }))).toBe(false);
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "caller"] }))).toBe(false);
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "staff"] }))).toBe(true);
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "admin"] }))).toBe(true);
+  });
+
+  it("capacidade wallets:view concede o acesso sem ser staff", () => {
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member"], capabilities: ["wallets:view"] }))).toBe(true);
   });
 });
