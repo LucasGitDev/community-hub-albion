@@ -111,14 +111,14 @@ function EntryFields({ entry, onOpenEntry }: { entry: GuildLedgerRowView; onOpen
         <Field label="Autor">{author}</Field>
         <Field label="Descrição">{entry.memo ?? "Sem descrição"}</Field>
         {entry.reversalOf && (
-          <Field label="Estorno">
+          <Field label="Origem">
             <button type="button" className="press min-h-11 font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversalOf!)}>
               Estorno de
             </button>
           </Field>
         )}
         {entry.reversedBy && (
-          <Field label="Estornado">
+          <Field label="Situação">
             <button type="button" className="press min-h-11 font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversedBy!)}>
               Estornado
             </button>
