@@ -1196,6 +1196,21 @@ describe.skipIf(!baseUrl)("rascunho de loot split (TASK-027, Postgres real)", ()
         expect(await listWithdrawals(handle.db, { userId: b.id, status: ["settled"] })).toMatchObject([{ id: pedido.withdrawal.id, status: "settled" }]);
       });
 
+      it("prévia mostra o saque pendente da fila por pessoa, sem mexer no saldo (TASK-098, aviso de fila)", async () => {
+        const { owner, a, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        expect((await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [], markedBy: owner.id } })).ok).toBe(true);
+        // b pede a prata toda da leva e o pedido fica pending: reserva, mas o ledger ainda não saiu.
+        const pedido = await requestWithdrawal(handle.db, { userId: b.id, amount: 333_300n });
+        if (!pedido.ok) throw new Error(JSON.stringify(pedido));
+        const before = await previewLootSplitReversal(handle.db, split.id);
+        if (!before.ok) throw new Error(before.reason);
+        expect(before.preview.people.find((p) => p.userId === b.id)).toMatchObject({ creditSilver: 333_300n, balanceSilver: 333_300n, balanceAfterSilver: 0n, pendingWithdrawalSilver: 333_300n });
+        expect(before.preview.people.find((p) => p.userId === a.id)).toMatchObject({ pendingWithdrawalSilver: 0n });
+        // A prévia não reserva nem cancela nada: o pedido continua pending e o saldo não muda.
+        expect(await listWithdrawals(handle.db, { userId: b.id, status: ["pending"] })).toMatchObject([{ id: pedido.withdrawal.id, status: "pending" }]);
+        expect(await balances(b.id)).toEqual([333_300n]);
+      });
+
       it("(e) dono com participação e taxa, as duas pagas no jogo: zero, nas duas linhas (TASK-098, AC#2, AC#6)", async () => {
         const owner = await nextUser();
         const other = await nextUser();

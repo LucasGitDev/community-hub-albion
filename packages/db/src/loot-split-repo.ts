@@ -1,5 +1,6 @@
 import {
   ACTIVE_EVENT_SIGNUP_STATUSES,
+  RESERVING_WITHDRAWAL_STATUSES,
   calculateSplitDraft,
   checkSplitConfirm,
   distributeByShare,
@@ -947,6 +948,8 @@ export interface LootSplitReversalPreviewPerson {
   paidInGameSilver: bigint;
   balanceSilver: bigint;
   balanceAfterSilver: bigint;
+  /** Saques ainda na fila que reservam prata da carteira (`RESERVING_WITHDRAWAL_STATUSES`). Zero quando não há. */
+  pendingWithdrawalSilver: bigint;
 }
 
 export interface LootSplitReversalPreview {
@@ -988,15 +991,32 @@ export async function previewLootSplitReversal(db: Database, splitId: string): P
   for (const payment of paid) slot(payment.userId).paidInGameSilver += payment.amount;
 
   const userIds = [...byUser.keys()];
-  const [nicks, balances] = await Promise.all([
+  const [nicks, balances, reserved] = await Promise.all([
     userIds.length > 0 ? db.select({ id: users.id, nick: memberNick(users) }).from(users).where(inArray(users.id, userIds)) : Promise.resolve([]),
     Promise.all(userIds.map((userId) => getLedgerBalance(db, userId, "silver"))),
+    // Mesma definição de reserva do saldo do membro: a fila que ainda não saiu do ledger.
+    userIds.length > 0
+      ? db
+          .select({ userId: withdrawals.userId, total: sql<bigint>`coalesce(sum(${withdrawals.amount}), 0)::int8` })
+          .from(withdrawals)
+          .where(and(inArray(withdrawals.userId, userIds), inArray(withdrawals.status, [...RESERVING_WITHDRAWAL_STATUSES])))
+          .groupBy(withdrawals.userId)
+      : Promise.resolve([]),
   ]);
   const nickOf = new Map(nicks.map((row) => [row.id, row.nick]));
+  const reservedOf = new Map(reserved.map((row) => [row.userId, BigInt(row.total)]));
   const people: LootSplitReversalPreviewPerson[] = userIds.map((userId, index) => {
     const { creditSilver, paidInGameSilver } = byUser.get(userId)!;
     const balanceSilver = balances[index]!;
-    return { userId, nick: nickOf.get(userId) ?? null, creditSilver, paidInGameSilver, balanceSilver, balanceAfterSilver: balanceSilver - creditSilver + paidInGameSilver };
+    return {
+      userId,
+      nick: nickOf.get(userId) ?? null,
+      creditSilver,
+      paidInGameSilver,
+      balanceSilver,
+      balanceAfterSilver: balanceSilver - creditSilver + paidInGameSilver,
+      pendingWithdrawalSilver: reservedOf.get(userId) ?? 0n,
+    };
   });
   people.sort((a, b) => (a.balanceAfterSilver < b.balanceAfterSilver ? -1 : a.balanceAfterSilver > b.balanceAfterSilver ? 1 : (a.nick ?? "").localeCompare(b.nick ?? "")));
   return {

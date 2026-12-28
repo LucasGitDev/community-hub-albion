@@ -84,6 +84,7 @@ function toReversalPreviewDto(preview: LootSplitReversalPreview): LootSplitRever
       paidInGameSilver: p.paidInGameSilver.toString(),
       balanceSilver: p.balanceSilver.toString(),
       balanceAfterSilver: p.balanceAfterSilver.toString(),
+      pendingWithdrawalSilver: p.pendingWithdrawalSilver.toString(),
     })),
     totalCreditSilver: preview.totalCreditSilver.toString(),
     totalPaidInGameSilver: preview.totalPaidInGameSilver.toString(),

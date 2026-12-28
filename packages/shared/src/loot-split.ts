@@ -311,6 +311,8 @@ export interface LootSplitReversalPreviewPersonDto {
   paidInGameSilver: string;
   balanceSilver: string;
   balanceAfterSilver: string;
+  /** Saques na fila que já reservam prata da carteira. Se o estorno deixa menos que isto, a prata sai sem saldo. */
+  pendingWithdrawalSilver: string;
 }
 
 export interface LootSplitReversalPreviewDto {
