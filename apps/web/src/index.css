@@ -114,7 +114,7 @@
   --sidebar-border: oklch(0.92 0 0);
   --radius: 0.625rem;
 
-  --success: oklch(0.52 0.13 155);
+  --success: oklch(0.51 0.13 155);
   /* estado, não ação: croma baixo para não competir com o CTA */
   --warning: oklch(0.52 0.08 70);
   --info: oklch(0.5 0.14 255);
