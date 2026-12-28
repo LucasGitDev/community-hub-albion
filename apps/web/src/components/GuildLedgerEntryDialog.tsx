@@ -13,7 +13,7 @@ import { formatDateTime } from "@/lib/format";
 /**
  * Detalhe de um lançamento que não está na lista (TASK-099, AC#4). Abre quando o estorno aponta para um
  * original fora da página carregada: em vez de nada acontecer, a staff vê os dados dele aqui. Os links
- * "Estorno de" / "Estornado" continuam funcionando dentro do detalhe.
+ * "ver original" / "ver estorno" continuam funcionando dentro do detalhe.
  */
 export function GuildLedgerEntryDialog({ entryId, onClose, onOpenEntry }: { entryId: string | null; onClose: () => void; onOpenEntry: (id: string) => void }) {
   return (
@@ -25,22 +25,22 @@ export function GuildLedgerEntryDialog({ entryId, onClose, onOpenEntry }: { entr
 
 function EntryDetail({ id, onOpenEntry }: { id: string; onOpenEntry: (id: string) => void }) {
   const [entry, setEntry] = useState<GuildLedgerRowView | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [naoEncontrado, setNaoEncontrado] = useState(false);
-  const [tentativa, setTentativa] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    const controle = new AbortController();
-    fetchGuildLedgerEntry(id, controle.signal)
+    const controller = new AbortController();
+    fetchGuildLedgerEntry(id, controller.signal)
       .then((found) => {
         if (found) setEntry(found);
-        else setNaoEncontrado(true);
+        else setNotFound(true);
       })
       .catch((e: unknown) => {
-        if (!controle.signal.aborted) setErro(errorText(e, "Não foi possível abrir este lançamento."));
+        if (!controller.signal.aborted) setError(errorText(e, "Não foi possível abrir este lançamento."));
       });
-    return () => controle.abort();
-  }, [id, tentativa]);
+    return () => controller.abort();
+  }, [id, attempt]);
 
   return (
     <>
@@ -52,27 +52,27 @@ function EntryDetail({ id, onOpenEntry }: { id: string; onOpenEntry: (id: string
         <DialogDescription>Os dados deste lançamento, mesmo fora da lista carregada.</DialogDescription>
       </DialogHeader>
 
-      {erro ? (
+      {error ? (
         <div className="space-y-3">
           <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
             <TriangleAlert className="mt-px size-4 shrink-0" aria-hidden />
-            {erro}
+            {error}
           </p>
           <Button
             variant="outline"
             size="sm"
             className="press min-h-11"
             onClick={() => {
-              setErro(null);
-              setTentativa((n) => n + 1);
+              setError(null);
+              setAttempt((n) => n + 1);
             }}
           >
             <RotateCcw />
             Tentar de novo
           </Button>
         </div>
-      ) : naoEncontrado ? (
-        <EmptyState icon={<CalendarClock />} title="Lançamento não encontrado." description="Ele pode ter sido apagado de outra forma. Isso não deveria acontecer no extrato." />
+      ) : notFound ? (
+        <EmptyState icon={<CalendarClock />} title="Lançamento não encontrado." description="O link pode estar errado. Lançamentos nunca são apagados." />
       ) : !entry ? (
         <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground" aria-busy>
           <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -110,21 +110,28 @@ function EntryFields({ entry, onOpenEntry }: { entry: GuildLedgerRowView; onOpen
         </Field>
         <Field label="Autor">{author}</Field>
         <Field label="Descrição">{entry.memo ?? "Sem descrição"}</Field>
-        {entry.reversalOf && (
-          <Field label="Origem">
-            <button type="button" className="press min-h-11 font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversalOf!)}>
-              Estorno de
-            </button>
-          </Field>
-        )}
-        {entry.reversedBy && (
-          <Field label="Situação">
-            <button type="button" className="press min-h-11 font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversedBy!)}>
-              Estornado
-            </button>
-          </Field>
-        )}
       </dl>
+      {(entry.reversalOf || entry.reversedBy) && (
+        // Mesmas palavras da lista: "Estorno · ver original" e "Estornado · ver estorno".
+        <p className="text-sm">
+          {entry.reversalOf && (
+            <>
+              Estorno ·{" "}
+              <button type="button" className="press font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversalOf!)}>
+                ver original
+              </button>
+            </>
+          )}
+          {entry.reversedBy && (
+            <>
+              Estornado ·{" "}
+              <button type="button" className="press font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversedBy!)}>
+                ver estorno
+              </button>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }
