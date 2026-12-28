@@ -3,7 +3,7 @@ import { getEvent, listEventSignupMembers, listTimelineUsers, type DbHandle, typ
 import type { EventDto } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError } from "../domain/discord-errors.js";
-import { callAllowedDiscordIds } from "../domain/event-call-menu.js";
+import { callAllowedDiscordIds, callLockTargets } from "../domain/event-call-menu.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { EventSignupsService } from "../events/event-signups.service.js";
 import { EventsService } from "../events/events.service.js";
@@ -61,14 +61,15 @@ export class EventCallLockService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Fechar ou abrir a call pelo menu (TASK-085). Entra na mesma fila das mudanças da lista, e a lista é lida
-   * do banco quando o job roda. Erro sobe para quem clicou (o menu responde).
+   * do banco quando o job roda. Erro sobe para quem clicou (o menu responde). `allowed` é o tamanho da lista
+   * de quem pode entrar, como antes; os alvos de escrita vêm de `callLockTargets`.
    */
   lockCall(eventId: string, channelId: string, locked: boolean, reason: string): Promise<{ allowed: number; failed: number }> {
     return this.queue.run(channelId, async () => {
       const signups = await listEventSignupMembers(this.handle.db, eventId);
-      const allowed = callAllowedDiscordIds(signups);
-      const { failed } = await withDeadline(this.gateway.setChannelConnectLock(channelId, locked, allowed, reason), this.timing.lockTimeoutMs);
-      return { allowed: allowed.length, failed };
+      const { allow, clear } = callLockTargets(signups, locked);
+      const { failed } = await withDeadline(this.gateway.setChannelConnectLock(channelId, locked, allow, clear, reason), this.timing.lockTimeoutMs);
+      return { allowed: callAllowedDiscordIds(signups).length, failed };
     });
   }
 
