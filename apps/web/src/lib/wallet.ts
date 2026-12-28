@@ -12,15 +12,23 @@ import { LEDGER_ENTRY_KIND_LABELS, type Currency, type LedgerEntryKind, type Led
  * de um lançamento e `adjustment` é o acerto manual da staff.
  */
 interface Entry {
+  id?: string;
   kind: LedgerEntryKind;
   currency: Currency;
   amount: bigint;
   createdAt: string;
   referenceType?: LedgerReferenceType | null;
+  reversalOf?: string | null;
 }
 
 /** Linha do extrato que veio de uma divisão de loot (o ganho do membro, não a taxa). */
 const isSplit = (e: Entry) => e.kind === "split_payout";
+
+/** Ids dos lançamentos que já têm estorno na lista. Um crédito de split assim não é divisão recebida (TASK-098). */
+const reversedIds = (entries: Entry[]): Set<string> => new Set(entries.map((e) => e.reversalOf).filter((id): id is string => !!id));
+
+/** Crédito de split que ainda vale: ganho do membro e não estornado (a leva estornada deixou de valer). */
+const isLiveSplit = (e: Entry, reversed: Set<string>) => isSplit(e) && !(e.id && reversed.has(e.id));
 
 const SILVER: Currency = "silver";
 
@@ -28,6 +36,7 @@ const SILVER: Currency = "silver";
 export function monthEarnings(entries: Entry[], now: Date): { total: bigint; splits: number } {
   let total = 0n;
   let splits = 0;
+  const reversed = reversedIds(entries);
   for (const e of entries) {
     const at = new Date(e.createdAt);
     if (at.getFullYear() !== now.getFullYear() || at.getMonth() !== now.getMonth()) continue;
@@ -36,7 +45,7 @@ export function monthEarnings(entries: Entry[], now: Date): { total: bigint; spl
     // do split já foi contado.
     if (e.kind === "reversal" && e.referenceType === "withdrawal") continue;
     total += e.amount;
-    if (isSplit(e)) splits += 1;
+    if (isLiveSplit(e, reversed)) splits += 1;
   }
   return { total, splits };
 }
@@ -44,8 +53,9 @@ export function monthEarnings(entries: Entry[], now: Date): { total: bigint; spl
 /** Crédito de split de **prata** mais recente, ou null. */
 export function lastSplit<T extends Entry>(entries: T[]): T | null {
   let best: T | null = null;
+  const reversed = reversedIds(entries);
   for (const e of entries) {
-    if (e.currency === SILVER && isSplit(e) && (!best || e.createdAt > best.createdAt)) best = e;
+    if (e.currency === SILVER && isLiveSplit(e, reversed) && (!best || e.createdAt > best.createdAt)) best = e;
   }
   return best;
 }
