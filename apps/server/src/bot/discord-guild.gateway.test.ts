@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { describe, expect, it, vi } from "vitest";
 import { BotModule } from "./bot.module.js";
-import { DiscordJsGuildGateway, GUILD_OWNER_NICKNAME, type GuildClientLike } from "./discord-guild.gateway.js";
+import { DISCORD_GUILD_GATEWAY, DiscordJsGuildGateway, GUILD_OWNER_NICKNAME, type GuildClientLike } from "./discord-guild.gateway.js";
 
 const GUILD = "123456789012345678";
 const OWNER = "900000000000000001";
@@ -48,7 +48,6 @@ describe("DiscordJsGuildGateway (TASK-014, client falso)", () => {
 });
 
 describe("DiscordJsGuildGateway.readMemberRoles (TASK-113)", () => {
-  const BOT = "800000000000000001";
   const EVERYONE = GUILD;
 
   function guildWith(opts: { ownerId?: string; memberRoles?: { id: string; name: string; position: number; managed: boolean }[]; botPerm?: boolean; botTop?: number; memberError?: unknown }) {
@@ -59,7 +58,8 @@ describe("DiscordJsGuildGateway.readMemberRoles (TASK-113)", () => {
     });
     const me = { roles: { highest: { position: opts.botTop ?? 10 }, cache: new Map(), add: vi.fn(), remove: vi.fn() }, permissions: { has: vi.fn(() => opts.botPerm ?? true) } };
     const guild = { ownerId: opts.ownerId ?? OWNER, members: { fetch: memberFetch, fetchMe: vi.fn(async () => me) } };
-    const client: GuildClientLike = { guilds: { fetch: vi.fn(async () => guild) } };
+    // O dublê cobre só o que a leitura usa; o resto do cliente do discord.js não entra aqui.
+    const client = { guilds: { fetch: vi.fn(async () => guild) } } as unknown as GuildClientLike;
     return { gateway: new DiscordJsGuildGateway(client, GUILD), memberFetch, me };
   }
 
@@ -90,6 +90,11 @@ describe("DiscordJsGuildGateway.readMemberRoles (TASK-113)", () => {
 });
 
 describe("BotModule.register", () => {
+  it("exporta a porta da guild: o banimento (AuthModule) precisa dela para tirar cargos (TASK-113)", () => {
+    const dynamic = BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: GUILD, DISCORD_MEMBER_ROLE_ID: "323456789012345678", DISCORD_STAFF_CHANNEL_ID: "423456789012345678", DISCORD_EVENTS_CHANNEL_ID: "523456789012345678", DISCORD_WAITING_VOICE_CHANNEL_ID: "623456789012345678", DISCORD_EVENT_CATEGORY_ID: "723456789012345678", DISCORD_BUFFUNFA_EMOJI_ID: undefined, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" });
+    expect(dynamic.exports).toContain(DISCORD_GUILD_GATEWAY);
+  });
+
   it("exige DISCORD_MEMBER_ROLE_ID", () => {
     expect(() => BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: GUILD, DISCORD_MEMBER_ROLE_ID: undefined, DISCORD_STAFF_CHANNEL_ID: "423456789012345678", DISCORD_EVENTS_CHANNEL_ID: "523456789012345678", DISCORD_WAITING_VOICE_CHANNEL_ID: "623456789012345678", DISCORD_EVENT_CATEGORY_ID: "723456789012345678", DISCORD_BUFFUNFA_EMOJI_ID: undefined, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" })).toThrow("DISCORD_MEMBER_ROLE_ID");
   });
