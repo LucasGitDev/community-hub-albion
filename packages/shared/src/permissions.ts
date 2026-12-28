@@ -130,6 +130,13 @@ export const asSubject = <K extends keyof SubjectFields>(type: K, record: Subjec
 export const canMarkPaidInGame = (ability: AppAbility, ownerUserId: string): boolean =>
   ability.can("create", "InGamePayment") && ability.can("distribute", asSubject("Event", { ownerId: ownerUserId }));
 
+/**
+ * Gere qualquer evento, não só os que conduz (`events:manage`, e o admin). Quem só conduz os próprios
+ * (`events:run`) não passa aqui. É a pergunta que decide se o caller pode adicionar pelo painel quem não
+ * está na call do evento em andamento (TASK-093): cobrar a taxa de quem não pediu para entrar é coisa de staff.
+ */
+export const canManageAnyEvent = (ability: AppAbility): boolean => ability.can("manage", "Event");
+
 /** Enxerga saque dos outros. A regra do membro é presa ao próprio `userId`, que nunca é vazio. */
 export const canReadAnyWithdrawal = (ability: AppAbility): boolean => ability.can("read", asSubject("Withdrawal", { userId: "" }));
 
