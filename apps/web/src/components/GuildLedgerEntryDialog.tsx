@@ -1,29 +1,60 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
-import { CalendarClock, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowLeft, CalendarClock, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
 import { describeLedgerAuthor, LEDGER_ENTRY_KIND_LABELS, CURRENCY_LABELS, type MemberLedgerEntryDto } from "@albion-hub/shared";
 import { fetchGuildLedgerEntry, type GuildLedgerRowView } from "@/api/guild-ledger";
 import { errorText } from "@/api/http";
 import { Amount, EmptyState } from "@/components/display";
+import { INLINE_LINK } from "@/components/ledger";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
 
 /**
- * Detalhe de um lançamento que não está na lista (TASK-099, AC#4). Abre quando o estorno aponta para um
- * original fora da página carregada: em vez de nada acontecer, a staff vê os dados dele aqui. Os links
- * "ver original" / "ver estorno" continuam funcionando dentro do detalhe.
+ * Detalhe de um lançamento (TASK-099). Abre pelo "ver detalhes" da linha, pelo texto cortado e pelo original
+ * de um estorno que não está na lista. Dentro do diálogo, "ver original" / "ver estorno" trocam o lançamento
+ * mostrado e o "Voltar" devolve ao anterior, sem fechar.
  */
-export function GuildLedgerEntryDialog({ entryId, onClose, onOpenEntry }: { entryId: string | null; onClose: () => void; onOpenEntry: (id: string) => void }) {
+export function GuildLedgerEntryDialog({ entryId, onClose, returnFocusRef }: { entryId: string | null; onClose: () => void; returnFocusRef: RefObject<HTMLElement | null> }) {
   return (
     <Dialog open={entryId !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">{entryId && <EntryDetail key={entryId} id={entryId} onOpenEntry={onOpenEntry} />}</DialogContent>
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
+        // Sem Dialog.Trigger o Radix não sabe quem abriu e largaria o foco no body. Devolvemos ao botão que abriu.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocusRef.current?.focus();
+        }}
+      >
+        {entryId && <EntryNavigator key={entryId} firstId={entryId} />}
+      </DialogContent>
     </Dialog>
   );
 }
 
-function EntryDetail({ id, onOpenEntry }: { id: string; onOpenEntry: (id: string) => void }) {
+/** Pilha de navegação do diálogo. A `key` por lançamento inicial zera a pilha quando o diálogo abre de novo. */
+function EntryNavigator({ firstId }: { firstId: string }) {
+  const [currentId, setCurrentId] = useState(firstId);
+  const [trail, setTrail] = useState<string[]>([]);
+
+  function go(id: string) {
+    setTrail((previous) => [...previous, currentId]);
+    setCurrentId(id);
+  }
+
+  function back() {
+    const previous = trail[trail.length - 1];
+    if (!previous) return;
+    setTrail((items) => items.slice(0, -1));
+    setCurrentId(previous);
+  }
+
+  return <EntryDetail key={currentId} id={currentId} onGo={go} onBack={trail.length > 0 ? back : undefined} />;
+}
+
+function EntryDetail({ id, onGo, onBack }: { id: string; onGo: (id: string) => void; onBack?: () => void }) {
   const [entry, setEntry] = useState<GuildLedgerRowView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -44,12 +75,20 @@ function EntryDetail({ id, onOpenEntry }: { id: string; onOpenEntry: (id: string
 
   return (
     <>
+      {onBack && (
+        <div>
+          <Button type="button" variant="ghost" size="sm" className="press -ml-2 min-h-11 md:min-h-8" onClick={onBack}>
+            <ArrowLeft />
+            Voltar
+          </Button>
+        </div>
+      )}
       <DialogHeader className="text-left">
         <DialogTitle className="flex items-center gap-2">
           <CalendarClock className="size-4 text-muted-foreground" aria-hidden />
           Lançamento
         </DialogTitle>
-        <DialogDescription>Os dados deste lançamento, mesmo fora da lista carregada.</DialogDescription>
+        <DialogDescription>Dados completos deste lançamento.</DialogDescription>
       </DialogHeader>
 
       {error ? (
@@ -74,19 +113,19 @@ function EntryDetail({ id, onOpenEntry }: { id: string; onOpenEntry: (id: string
       ) : notFound ? (
         <EmptyState icon={<CalendarClock />} title="Lançamento não encontrado." description="O link pode estar errado. Lançamentos nunca são apagados." />
       ) : !entry ? (
-        <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground" aria-busy>
-          <Loader2 className="size-4 animate-spin" aria-hidden />
+        <div role="status" className="flex items-center gap-2 py-6 text-sm text-muted-foreground" aria-busy>
+          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
           Abrindo lançamento…
           <Skeleton className="ml-auto h-4 w-16" />
         </div>
       ) : (
-        <EntryFields entry={entry} onOpenEntry={onOpenEntry} />
+        <EntryFields entry={entry} onGo={onGo} />
       )}
     </>
   );
 }
 
-function EntryFields({ entry, onOpenEntry }: { entry: GuildLedgerRowView; onOpenEntry: (id: string) => void }) {
+function EntryFields({ entry, onGo }: { entry: GuildLedgerRowView; onGo: (id: string) => void }) {
   const author = describeLedgerAuthor({ ...entry, amount: "0", author: entry.author } as MemberLedgerEntryDto);
   return (
     <div className="space-y-4">
@@ -101,7 +140,7 @@ function EntryFields({ entry, onOpenEntry }: { entry: GuildLedgerRowView; onOpen
         <Field label="Data">{formatDateTime(entry.createdAt)}</Field>
         <Field label="Evento">
           {entry.event ? (
-            <Link className="font-medium underline-offset-4 hover:underline" to={`/staff/eventos?evento=${entry.event.id}`}>
+            <Link className={cn("font-medium", INLINE_LINK)} to={`/staff/eventos?evento=${entry.event.id}`}>
               {entry.event.name}
             </Link>
           ) : (
@@ -112,23 +151,18 @@ function EntryFields({ entry, onOpenEntry }: { entry: GuildLedgerRowView; onOpen
         <Field label="Descrição">{entry.memo ?? "Sem descrição"}</Field>
       </dl>
       {(entry.reversalOf || entry.reversedBy) && (
-        // Mesmas palavras da lista: "Estorno · ver original" e "Estornado · ver estorno".
+        // Mesmas palavras da lista. Os dois vínculos juntam com " · " só quando existem os dois.
         <p className="text-sm">
           {entry.reversalOf && (
-            <>
-              Estorno ·{" "}
-              <button type="button" className="press font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversalOf!)}>
-                ver original
-              </button>
-            </>
+            <span>
+              Estorno · <button type="button" className={cn("press font-medium", INLINE_LINK)} onClick={() => onGo(entry.reversalOf!)}>ver original</button>
+            </span>
           )}
+          {entry.reversalOf && entry.reversedBy && " · "}
           {entry.reversedBy && (
-            <>
-              Estornado ·{" "}
-              <button type="button" className="press font-medium underline-offset-4 hover:underline" onClick={() => onOpenEntry(entry.reversedBy!)}>
-                ver estorno
-              </button>
-            </>
+            <span>
+              Estornado · <button type="button" className={cn("press font-medium", INLINE_LINK)} onClick={() => onGo(entry.reversedBy!)}>ver estorno</button>
+            </span>
           )}
         </p>
       )}

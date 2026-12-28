@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Download, Loader2, Receipt, RefreshCw } from "lucide-react";
+import { Download, Loader2, Receipt, RefreshCw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { fetchEventBoard } from "@/api/events";
 import { errorText } from "@/api/http";
@@ -46,6 +46,8 @@ export function StaffGuildLedger() {
   const [chosenPerson, setChosenPerson] = useState<ChosenPerson | null>(null);
   const [chosenEvent, setChosenEvent] = useState<ChosenEvent | null>(null);
   const moreRef = useRef<AbortController | null>(null);
+  // Botão que abriu o detalhe: o foco volta a ele quando o diálogo fecha.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Carga da primeira página. Cada filtro novo cancela a anterior; a resposta só vale para a chave dela.
@@ -131,13 +133,19 @@ export function StaffGuildLedger() {
     }
   }
 
+  function showDetail(id: string) {
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDetail(id);
+  }
+
   function openEntry(id: string) {
+    // "ver original" / "ver estorno" da lista: rola até a linha se ela está carregada; senão abre o detalhe.
     if (current?.entries.some((e) => e.id === id)) {
       setDetail(null);
       setHighlight(id);
       return;
     }
-    setDetail(id);
+    showDetail(id);
   }
 
   async function exportCsv() {
@@ -151,11 +159,32 @@ export function StaffGuildLedger() {
     }
   }
 
-  // Nome da pessoa: o escolhido na busca, ou o que a própria lista já mostrou para esse id.
+  // Nome da pessoa vindo da URL: o escolhido na busca, depois o que a lista já mostrou para esse id. Sem
+  // nenhuma linha, o próprio extrato filtrado por `userId` (limite 1) diz o nome; só então o texto genérico.
+  const personFromRows = filters.person ? current?.entries.find((e) => e.person.id === filters.person)?.person.name : undefined;
+  const [personFetched, setPersonFetched] = useState<ChosenPerson | null>(null);
+  useEffect(() => {
+    if (!filters.person || personFromRows || chosenPerson?.id === filters.person) return;
+    let alive = true;
+    const id = filters.person;
+    fetchGuildLedgerPage(new URLSearchParams({ userId: id }), { limit: 1 })
+      .then((page) => {
+        const found = page.entries[0];
+        if (alive && found) setPersonFetched({ id, name: found.person.name });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [filters.person, personFromRows, chosenPerson?.id]);
   const person: ChosenPerson | null = filters.person
     ? chosenPerson?.id === filters.person
       ? chosenPerson
-      : (current?.entries.find((e) => e.person.id === filters.person)?.person ?? { id: filters.person, name: "Pessoa escolhida" })
+      : personFromRows
+        ? { id: filters.person, name: personFromRows }
+        : personFetched?.id === filters.person
+          ? personFetched
+          : { id: filters.person, name: "Pessoa escolhida" }
     : null;
   const eventFromRows = current?.entries.find((e) => e.event?.id === filters.event)?.event;
   const event: ChosenEvent | null = filters.event
@@ -173,11 +202,11 @@ export function StaffGuildLedger() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 max-w-2xl">
             <h1 className="text-xl font-semibold">Extrato da guilda</h1>
-            <p className="mt-1 text-muted-foreground">Quem recebeu, pagou ou teve prata e Buffunfa estornadas. Só leitura.</p>
+            <p className="mt-1 text-muted-foreground">Quem recebe e quem pagou em prata e Buffunfa, com os estornos. Só leitura.</p>
           </div>
-          <Button type="button" variant="outline" aria-label="Exportar CSV" className="press size-11 shrink-0 md:h-9 md:w-auto md:px-4" onClick={() => void exportCsv()} disabled={!canExport}>
+          <Button type="button" variant="outline" aria-label={downloading ? "Baixando CSV" : "Exportar CSV"} className="press size-11 shrink-0 md:h-9 md:w-auto md:px-4" onClick={() => void exportCsv()} disabled={!canExport}>
             {downloading ? <Loader2 className="animate-spin" /> : <Download />}
-            <span className="hidden md:inline">{downloading ? "Baixando…" : "Exportar CSV"}</span>
+            <span className="hidden md:inline">{downloading ? "Baixando CSV" : "Exportar CSV"}</span>
           </Button>
         </div>
       </header>
@@ -211,11 +240,12 @@ export function StaffGuildLedger() {
             onClear={clearFilters}
             onMore={() => void loadMore()}
             onOpenEntry={openEntry}
+            onShowDetail={showDetail}
           />
         </Panel>
       </div>
 
-      <GuildLedgerEntryDialog entryId={detail} onClose={() => setDetail(null)} onOpenEntry={openEntry} />
+      <GuildLedgerEntryDialog entryId={detail} onClose={() => setDetail(null)} returnFocusRef={returnFocusRef} />
     </>
   );
 }
@@ -229,6 +259,7 @@ function Content({
   onClear,
   onMore,
   onOpenEntry,
+  onShowDetail,
 }: {
   current: Load | null;
   hasFilter: boolean;
@@ -238,6 +269,7 @@ function Content({
   onClear: () => void;
   onMore: () => void;
   onOpenEntry: (id: string) => void;
+  onShowDetail: (id: string) => void;
 }) {
   if (!current) return <Skeletons />;
 
@@ -245,7 +277,8 @@ function Content({
     // Erro de filtro (parâmetro inválido na URL) traz a mensagem da API e a saída "Limpar filtros".
     return (
       <div className="space-y-3 p-6 text-center">
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="flex items-center justify-center gap-2 text-sm text-destructive">
+          <TriangleAlert className="size-4 shrink-0" aria-hidden />
           {current.error}
         </p>
         <div className="flex flex-wrap justify-center gap-2">
@@ -269,12 +302,7 @@ function Content({
         <EmptyState
           icon={<Receipt />}
           title="Nenhum lançamento com esses filtros."
-          description="Tire um filtro ou troque o período para ver mais."
-          action={
-            <Button variant="outline" className="press min-h-11 md:min-h-9" onClick={onClear}>
-              Limpar filtros
-            </Button>
-          }
+          description="Tire um filtro ou troque o período para ver mais. O botão Limpar filtros fica acima da lista."
         />
       </div>
     ) : (
@@ -287,7 +315,7 @@ function Content({
   const count = current.entries.length;
   return (
     <>
-      <LedgerTable entries={current.entries} showAuthor guild={{ highlightId: highlight, onOpenEntry }} />
+      <LedgerTable entries={current.entries} showAuthor guild={{ highlightId: highlight, onOpenEntry, onShowDetail }} />
       {current.moreError && (
         <div className="flex flex-wrap items-center gap-3 border-t border-destructive/40 bg-destructive/10 px-5 py-2.5 text-xs text-destructive">
           <span role="alert" className="min-w-0 flex-1">
@@ -304,9 +332,12 @@ function Content({
           {count} {count === 1 ? "lançamento" : "lançamentos"}
           {current.nextCursor ? " carregados" : " no total"}
         </span>
+        <span role="status" className="sr-only">
+          {loadingMore ? "Carregando mais lançamentos" : ""}
+        </span>
         {current.nextCursor && (
           <Button variant="outline" size="sm" className="press min-h-11 md:h-8 md:min-h-8" onClick={onMore} disabled={loadingMore}>
-            {loadingMore && <Loader2 className="animate-spin" />}
+            {loadingMore && <Loader2 className="animate-spin motion-reduce:animate-none" />}
             {loadingMore ? "Carregando…" : "Carregar mais"}
           </Button>
         )}
@@ -317,12 +348,13 @@ function Content({
 
 function Skeletons() {
   return (
-    <div className="divide-y" aria-busy aria-label="Carregando lançamentos">
+    <div role="status" className="divide-y" aria-busy>
+      <span className="sr-only">Carregando lançamentos</span>
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <div key={i} className="flex items-center justify-between gap-6 px-5 py-3.5">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-4 flex-1" />
-          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-4 w-24 motion-reduce:animate-none" />
+          <Skeleton className="h-4 flex-1 motion-reduce:animate-none" />
+          <Skeleton className="h-4 w-20 motion-reduce:animate-none" />
         </div>
       ))}
     </div>
