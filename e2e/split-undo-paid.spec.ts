@@ -87,14 +87,19 @@ test("confirmar, ver quem recebeu, desfazer e pedir saque (TASK-097)", async ({ 
 
   // AC#9: quantas pessoas e quanta prata, e desmarcar tudo de uma vez.
   let split = await openAcerto(page, eventName);
+  // Em 390px o diálogo abre no topo, com o título na tela. Enter logo ao abrir não lança prata: o diálogo segue aberto e a leva continua rascunho.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
   await split.getByRole("button", { name: "Confirmar e creditar" }).click();
   const confirm = page.getByRole("dialog");
-  // Enter logo ao abrir não lança prata: o foco está em "Voltar", e a leva continua rascunho.
-  await expect(confirm.getByRole("button", { name: "Voltar" })).toBeFocused();
+  await expect(confirm.getByRole("heading", { name: "Confirmar a divisão?" })).toBeInViewport();
   await page.keyboard.press("Enter");
-  await expect(confirm).toBeHidden();
+  await expect(confirm).toBeVisible();
   const draft = (await (await page.request.get(`/api/events/${event.id}/splits`)).json()) as { splits: { status: string }[] };
   expect(draft.splits.map((s) => s.status)).toEqual(["draft"]);
+  await confirm.getByRole("button", { name: "Voltar" }).click();
+  await expect(confirm).toBeHidden();
+  await page.setViewportSize(desktop);
   await split.getByRole("button", { name: "Confirmar e creditar" }).click();
   await expect(confirm.getByText("3 pessoas e 10.000.000 de prata vão ser registradas como já pagas.")).toBeVisible();
   // Com taxa de 10% e nick longo sem espaço, nada do diálogo sai para os lados no celular.
