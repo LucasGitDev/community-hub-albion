@@ -961,8 +961,11 @@ function ConfirmSplitDialog({
       else next.add(lineId);
       return next;
     });
-  const inGame = payable.filter((r) => marked.has(r.lineId!)).reduce((sum, r) => sum + r.amount, 0n) + totals.ownerSilver;
-  const toWallet = totals.paid - payable.filter((r) => marked.has(r.lineId!)).reduce((sum, r) => sum + r.amount, 0n);
+  // Sem a permissão a taxa e a sobra não entram pagas: vão para a carteira com o resto.
+  const ownerInGame = canPayInGame ? totals.ownerSilver : 0n;
+  const inGame = payable.filter((r) => marked.has(r.lineId!)).reduce((sum, r) => sum + r.amount, 0n) + ownerInGame;
+  const toWallet = totals.paid + totals.ownerSilver - inGame;
+  const Row = canPayInGame ? "label" : "div";
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -994,37 +997,43 @@ function ConfirmSplitDialog({
           </dd>
         </dl>
 
-        {!canPayInGame && (
-          <p className="text-sm text-muted-foreground">
-            A prata vai para a carteira de cada um, inclusive a taxa e a sobra. Seu acesso não permite marcar quem já recebeu no jogo.
-          </p>
-        )}
-        <fieldset className="space-y-2" hidden={!canPayInGame}>
-          <legend className="text-sm font-medium">Quem já recebeu no jogo?</legend>
-          <p className="text-xs text-muted-foreground">
-            Marcado: a prata entra e sai do extrato como já sacada, sem passar pela fila. Desmarque quem não recebeu — fica na carteira para pedir saque. Isso só pode ser
-            marcado agora.
-          </p>
+        <fieldset className="space-y-2">
+          {canPayInGame ? (
+            <>
+              <legend className="text-sm font-medium">Quem já recebeu no jogo?</legend>
+              <p className="text-xs text-muted-foreground">
+                Marcado: a prata entra e sai do extrato como já sacada, sem passar pela fila. Desmarque quem não recebeu — fica na carteira para pedir saque. Isso só pode ser
+                marcado agora.
+              </p>
+            </>
+          ) : (
+            <div className="space-y-1 text-sm">
+              <p>Tudo vai para a carteira de cada um, taxa e sobra inclusive.</p>
+              <p className="text-muted-foreground">Para registrar quem já recebeu no jogo, peça a alguém com essa permissão.</p>
+            </div>
+          )}
           <ul className="max-h-56 divide-y overflow-y-auto rounded-xl border text-sm">
             {paid.map((row) => {
               const canMark = row.hasAccount && !!row.lineId;
               const checked = canMark && marked.has(row.lineId!);
               return (
                 <li key={row.key}>
-                  <label
+                  <Row
                     className={cn(
                       "flex items-center gap-3 px-3 py-2.5 transition-colors duration-150",
-                      canMark ? "cursor-pointer hover:bg-muted/60 has-focus-visible:bg-muted/60" : "text-muted-foreground",
+                      !canMark ? "text-muted-foreground" : canPayInGame && "cursor-pointer hover:bg-muted/60 has-focus-visible:bg-muted/60",
                     )}
                   >
-                    <input
-                      type="checkbox"
-                      className="size-4 shrink-0 accent-primary"
-                      disabled={!canMark || busy}
-                      checked={checked}
-                      onChange={() => toggle(row.lineId!)}
-                      aria-label={`${row.nick} já recebeu no jogo`}
-                    />
+                    {canPayInGame && (
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-primary"
+                        disabled={!canMark || busy}
+                        checked={checked}
+                        onChange={() => toggle(row.lineId!)}
+                        aria-label={`${row.nick} já recebeu no jogo`}
+                      />
+                    )}
                     <span className="min-w-0 flex-1 truncate">
                       {row.nick} <span className="num text-muted-foreground">{formatShare(row.shareBp)} da divisão</span>
                       <span className="block text-xs text-muted-foreground">
@@ -1032,7 +1041,7 @@ function ConfirmSplitDialog({
                       </span>
                     </span>
                     <Amount currency="silver" value={row.amount} className="font-semibold" />
-                  </label>
+                  </Row>
                 </li>
               );
             })}
@@ -1041,7 +1050,7 @@ function ConfirmSplitDialog({
                 <Crown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">
                   {ownerNick ?? "Caller do evento"}
-                  <span className="block text-xs text-muted-foreground">taxa e sobra: paga no jogo, automaticamente</span>
+                  <span className="block text-xs text-muted-foreground">taxa e sobra: {canPayInGame ? "paga no jogo, automaticamente" : "vai para a carteira"}</span>
                 </span>
                 <Amount currency="silver" value={totals.ownerSilver} className="font-semibold" />
               </li>
@@ -1049,10 +1058,12 @@ function ConfirmSplitDialog({
             {paid.length === 0 && <li className="px-3 py-2 text-muted-foreground">Ninguém recebe prata nesta leva.</li>}
           </ul>
           <p className="num flex flex-wrap justify-between gap-x-4 text-xs text-muted-foreground">
-            <span>
-              Pago no jogo: <Amount currency="silver" value={inGame} className="font-medium text-foreground" />
-            </span>
-            <span>
+            {canPayInGame && (
+              <span>
+                Pago no jogo: <Amount currency="silver" value={inGame} className="font-medium text-foreground" />
+              </span>
+            )}
+            <span className={cn(!canPayInGame && "ml-auto")}>
               Para a carteira: <Amount currency="silver" value={toWallet} className="font-medium text-foreground" />
             </span>
           </p>
