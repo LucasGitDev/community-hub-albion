@@ -9,6 +9,7 @@ import { EntryFeeTimelineService } from "./entry-fee-timeline.service.js";
 import { EventAttendanceService } from "./event-attendance.service.js";
 import { GUILD_LEDGER_DRAIN_TIMEOUT_MS, GuildLedgerController } from "./guild-ledger.controller.js";
 import { LedgerService } from "./ledger.service.js";
+import { LootSplitBoardController } from "./loot-split-board.controller.js";
 import { LootSplitController } from "./loot-split.controller.js";
 import { LootSplitService } from "./loot-split.service.js";
 import { WithdrawalService } from "./withdrawal.service.js";
@@ -31,7 +32,7 @@ export class EconomyModule {
     return {
       module: EconomyModule,
       global: true,
-      controllers: [MyLedgerController, MemberLedgerController, GuildLedgerController, MyWithdrawalsController, WithdrawalsController, LootSplitController, EventAttendanceController],
+      controllers: [MyLedgerController, MemberLedgerController, GuildLedgerController, MyWithdrawalsController, WithdrawalsController, LootSplitController, LootSplitBoardController, EventAttendanceController],
       providers: [{ provide: AUTH_ENV, useValue: env }, { provide: GUILD_LEDGER_DRAIN_TIMEOUT_MS, useValue: 60_000 }, SessionService, AuthorizeGuard, SameOriginGuard, LedgerService, WithdrawalService, LootSplitService, EventAttendanceService, EntryFeeTimelineService],
       exports: [LedgerService, WithdrawalService, LootSplitService, EventAttendanceService],
     };
