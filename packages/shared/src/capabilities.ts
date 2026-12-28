@@ -1,0 +1,222 @@
+import type { AbilityBuilder } from "@casl/ability";
+import type { AppAbility } from "./permissions.js";
+import { SHOP_CAPABILITIES, type ShopCapability } from "./shop.js";
+
+/**
+ * Catálogo de capacidades (F7, doc-005 PF1 a PF11): tudo que vai além do básico do membro, uma
+ * capacidade de cada vez. É a fonte única das regras que antes moravam nos blocos `caller` e `staff`.
+ *
+ * Três regras para mexer aqui:
+ * - cada capacidade precisa servir sozinha (somada à base do membro), sem contar com outra para a
+ *   leitura que a própria ação exige;
+ * - nenhuma concede nada em `UserRole` (PF5: só o admin concede);
+ * - `manage` casa com qualquer ação, inclusive as futuras. Permissão que precisa ficar de fora de um
+ *   `manage` vai para um subject próprio (é o caso de `InGamePayment`).
+ */
+
+export const CAPABILITY_AREAS = {
+  events: "Eventos",
+  splits: "Loot split",
+  withdrawals: "Carteiras e saques",
+  members: "Membros",
+  shop: "Loja",
+  referrals: "Indicações",
+} as const;
+
+export type CapabilityArea = keyof typeof CAPABILITY_AREAS;
+
+interface CapabilityDefinition {
+  /** `dominio:acao` (PF6). É o que a TASK-052.02 grava no banco. */
+  name: `${string}:${string}`;
+  area: CapabilityArea;
+  label: string;
+  /** Frase do que a capacidade libera, para a tela Acessos. */
+  help: string;
+  /** Regras CASL concedidas. `userId` é quem recebe, para as regras com condição de dono. */
+  grant: (can: AbilityBuilder<AppAbility>["can"], userId: string) => void;
+}
+
+/** Dá ao catálogo um tipo declarável sem perder os nomes literais. */
+const catalog = <const N extends CapabilityDefinition["name"]>(...definitions: (CapabilityDefinition & { name: N })[]): readonly (CapabilityDefinition & { name: N })[] =>
+  definitions;
+
+export const CAPABILITIES = catalog(
+  {
+    name: "events:run",
+    area: "events",
+    label: "Conduzir os próprios eventos",
+    help: "Cria eventos e, nos que são seus, edita, inicia, finaliza, cancela, arquiva e divide o loot.",
+    grant: (can, userId) => {
+      // Só quem conduz cria evento (Q9); conduz e distribui os próprios (owner, Q21).
+      can("create", "Event");
+      can(["update", "start", "finish", "cancel", "archive", "distribute"], "Event", { ownerId: userId });
+      can("read", ["EventTemplate", "LootSplit"]);
+    },
+  },
+  {
+    name: "events:manage",
+    area: "events",
+    label: "Gerir qualquer evento",
+    help: "Cria eventos e conduz os de qualquer pessoa, inclusive trocar o dono e dividir o loot.",
+    grant: (can) => {
+      can("manage", "Event");
+      can("read", ["EventTemplate", "LootSplit"]);
+    },
+  },
+  {
+    name: "templates:manage",
+    area: "events",
+    label: "Gerir templates",
+    help: "Cria, edita, importa e apaga os templates de evento.",
+    grant: (can) => can("manage", "EventTemplate"),
+  },
+  {
+    name: "splits:manage",
+    area: "splits",
+    label: "Dividir e estornar qualquer split",
+    help: "Divide o loot de qualquer evento e estorna um split já confirmado.",
+    grant: (can) => {
+      can("distribute", "Event");
+      can("manage", "LootSplit");
+    },
+  },
+  {
+    name: "splits:paid-in-game",
+    area: "splits",
+    label: "Marcar pago no jogo",
+    help: "Ao confirmar um split que pode dividir, registra quem já recebeu a prata no jogo, sem passar pela fila de saques.",
+    // Subject próprio (PF10): o `manage` de `LootSplit` e o de `Event` não podem carregar isto junto.
+    // Sobre qual evento vale é o `distribute` quem diz — ver `canMarkPaidInGame`.
+    grant: (can) => can("create", "InGamePayment"),
+  },
+  {
+    name: "wallets:view",
+    area: "withdrawals",
+    label: "Ver carteiras",
+    help: "Vê o saldo, o extrato e os saques de qualquer membro.",
+    grant: (can) => can("read", ["Wallet", "Withdrawal"]),
+  },
+  {
+    name: "withdrawals:approve",
+    area: "withdrawals",
+    label: "Aprovar saques",
+    help: "Vê a fila e aprova um pedido de saque.",
+    grant: (can) => can(["read", "approve"], "Withdrawal"),
+  },
+  {
+    name: "withdrawals:reject",
+    area: "withdrawals",
+    label: "Recusar saques",
+    help: "Vê a fila e recusa um pedido de saque.",
+    grant: (can) => can(["read", "reject"], "Withdrawal"),
+  },
+  {
+    name: "withdrawals:pay",
+    area: "withdrawals",
+    label: "Pagar saques",
+    help: "Vê a fila e marca um saque aprovado como pago no jogo.",
+    grant: (can) => can(["read", "settle"], "Withdrawal"),
+  },
+  {
+    name: "withdrawals:open",
+    area: "withdrawals",
+    label: "Abrir saque para outro membro",
+    help: "Vê o saldo de um membro e abre um saque no nome dele.",
+    grant: (can) => {
+      can("read", "Wallet");
+      can(["read", "createFor"], "Withdrawal");
+    },
+  },
+  {
+    name: "requests:review",
+    area: "members",
+    label: "Analisar pedidos de nick",
+    help: "Aprova ou recusa os pedidos de entrada e de troca de nick.",
+    grant: (can) => can("manage", "MemberRequest"),
+  },
+  {
+    name: "members:view",
+    area: "members",
+    label: "Ver membros",
+    help: "Vê a lista de membros do painel e a ficha de cada um, com as notas internas.",
+    grant: (can) => can("read", "MemberProfile"),
+  },
+  {
+    name: "members:edit",
+    area: "members",
+    label: "Editar membros",
+    help: "Edita nick e tag, escreve notas internas e revalida o personagem no Albion.",
+    grant: (can) => can("manage", "MemberProfile"),
+  },
+  {
+    name: "bans:manage",
+    area: "members",
+    label: "Banir membros",
+    help: "Bane e desbane jogadores.",
+    grant: (can) => can("ban", "Ban"),
+  },
+  {
+    name: "shop:manage" satisfies ShopCapability,
+    area: "shop",
+    label: "Gerir os itens da loja",
+    help: "Publica, precifica, edita e despublica itens da loja.",
+    grant: (can) => can(...SHOP_CAPABILITIES["shop:manage"]),
+  },
+  {
+    name: "shop:fulfill" satisfies ShopCapability,
+    area: "shop",
+    label: "Atender pedidos da loja",
+    help: "Vê os pedidos de todos, pega, entrega, recusa, cancela e estorna.",
+    grant: (can) => {
+      can(...SHOP_CAPABILITIES["shop:fulfill"]);
+      // `cancel` é encerrar o pedido pelo membro depois de `claimed`, quando ele já não pode mais (F6-24).
+      can(["read", "cancel"], "ShopOrder");
+    },
+  },
+  {
+    name: "referrals:view",
+    area: "referrals",
+    label: "Ver indicações",
+    help: "Vê quem indicou quem e os bônus pagos.",
+    grant: (can) => can("read", "Referral"),
+  },
+  {
+    name: "referrals:reverse",
+    area: "referrals",
+    label: "Estornar indicações",
+    help: "Vê as indicações e estorna um bônus pago por engano.",
+    grant: (can) => can(["read", "reverse"], "Referral"),
+  },
+);
+
+export type CapabilityName = (typeof CAPABILITIES)[number]["name"];
+
+/** Por nome, para ler o que vem de fora. `Map` de propósito: `"toString"` num objeto acharia o protótipo. */
+export const CAPABILITY_BY_NAME: ReadonlyMap<string, CapabilityDefinition> = new Map(CAPABILITIES.map((c) => [c.name, c]));
+
+/**
+ * Conjuntos prontos (PF3). Enquanto os papéis são o que está no banco, `defineAbilityFor` traduz o
+ * papel no conjunto; na TASK-052.02 eles passam a só marcar as caixas.
+ */
+export const CAPABILITY_SETS = {
+  caller: ["events:run", "splits:paid-in-game"],
+  staff: [
+    "events:manage",
+    "templates:manage",
+    "splits:manage",
+    "splits:paid-in-game",
+    "wallets:view",
+    "withdrawals:approve",
+    "withdrawals:reject",
+    "withdrawals:pay",
+    "withdrawals:open",
+    "requests:review",
+    "members:view",
+    "members:edit",
+    "bans:manage",
+    "shop:manage",
+    "shop:fulfill",
+    "referrals:view",
+    "referrals:reverse",
+  ],
+} as const satisfies Record<string, readonly CapabilityName[]>;

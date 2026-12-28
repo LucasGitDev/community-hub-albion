@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { CAPABILITIES, CAPABILITY_AREAS, CAPABILITY_SETS, type CapabilityName } from "./capabilities.js";
+import { asSubject, canMarkPaidInGame, canReadAnyWithdrawal, defineAbilityFor, type Action, type AppAbility, type SubjectType } from "./permissions.js";
+import { SHOP_CAPABILITIES } from "./shop.js";
+
+const ME = "u-me";
+const OTHER = "u-other";
+
+type Check = [Action, SubjectType, ("own" | "other")?];
+
+const holding = (...capabilities: string[]) => defineAbilityFor({ id: ME, roles: ["member"], capabilities });
+const member = holding();
+
+function can(ability: AppAbility, [action, subject, who]: Check): boolean {
+  if (!who || subject === "all") return ability.can(action, subject);
+  const id = who === "own" ? ME : OTHER;
+  return ability.can(action, asSubject(subject, { userId: id, ownerId: id } as never) as Parameters<AppAbility["can"]>[1]);
+}
+
+/** Cada capacidade sozinha: o que ela promete e uma amostra do que continua fora. */
+const EXPECTED: Record<CapabilityName, { can: Check[]; cannot: Check[] }> = {
+  "events:run": {
+    can: [
+      ["create", "Event"],
+      ...(["update", "start", "finish", "cancel", "archive", "distribute"] as const).map((a): Check => [a, "Event", "own"]),
+      ["read", "EventTemplate"],
+      ["read", "LootSplit"],
+    ],
+    cannot: [
+      // AC#4: nada no evento de outra pessoa.
+      ...(["update", "start", "finish", "cancel", "archive", "distribute", "manage"] as const).map((a): Check => [a, "Event", "other"]),
+      ["update", "EventTemplate"],
+      ["manage", "LootSplit"],
+      ["create", "InGamePayment"],
+    ],
+  },
+  "events:manage": {
+    can: [["create", "Event"], ["manage", "Event", "other"], ["distribute", "Event", "other"], ["read", "EventTemplate"], ["read", "LootSplit"]],
+    cannot: [["update", "EventTemplate"], ["manage", "LootSplit"], ["create", "InGamePayment"], ["read", "Wallet", "other"]],
+  },
+  "templates:manage": {
+    can: [["read", "EventTemplate"], ["create", "EventTemplate"], ["update", "EventTemplate"], ["delete", "EventTemplate"]],
+    cannot: [["create", "Event"], ["update", "Event", "other"], ["read", "LootSplit"]],
+  },
+  "splits:manage": {
+    can: [["read", "LootSplit"], ["manage", "LootSplit"], ["distribute", "Event", "other"]],
+    cannot: [["update", "Event", "other"], ["create", "Event"], ["create", "InGamePayment"], ["read", "Wallet", "other"]],
+  },
+  "splits:paid-in-game": {
+    can: [["create", "InGamePayment"]],
+    cannot: [["distribute", "Event", "own"], ["distribute", "Event", "other"], ["read", "LootSplit"], ["settle", "Withdrawal", "other"]],
+  },
+  "wallets:view": {
+    can: [["read", "Wallet", "other"], ["read", "Withdrawal", "other"]],
+    cannot: [["approve", "Withdrawal"], ["createFor", "Withdrawal"], ["read", "MemberProfile"]],
+  },
+  "withdrawals:approve": {
+    can: [["read", "Withdrawal", "other"], ["approve", "Withdrawal"]],
+    cannot: [["reject", "Withdrawal"], ["settle", "Withdrawal"], ["createFor", "Withdrawal"], ["read", "Wallet", "other"]],
+  },
+  "withdrawals:reject": {
+    can: [["read", "Withdrawal", "other"], ["reject", "Withdrawal"]],
+    cannot: [["approve", "Withdrawal"], ["settle", "Withdrawal"], ["createFor", "Withdrawal"]],
+  },
+  "withdrawals:pay": {
+    can: [["read", "Withdrawal", "other"], ["settle", "Withdrawal"]],
+    cannot: [["approve", "Withdrawal"], ["reject", "Withdrawal"], ["createFor", "Withdrawal"], ["create", "InGamePayment"]],
+  },
+  "withdrawals:open": {
+    can: [["read", "Wallet", "other"], ["read", "Withdrawal", "other"], ["createFor", "Withdrawal"]],
+    cannot: [["approve", "Withdrawal"], ["reject", "Withdrawal"], ["settle", "Withdrawal"]],
+  },
+  "requests:review": {
+    can: [["read", "MemberRequest", "other"], ["approve", "MemberRequest"], ["reject", "MemberRequest"]],
+    cannot: [["read", "MemberProfile"], ["ban", "Ban"]],
+  },
+  "members:view": {
+    can: [["read", "MemberProfile"]],
+    cannot: [["update", "MemberProfile"], ["ban", "Ban"], ["read", "Wallet", "other"], ["read", "Referral"]],
+  },
+  "members:edit": {
+    can: [["read", "MemberProfile"], ["update", "MemberProfile"]],
+    cannot: [["ban", "Ban"], ["approve", "MemberRequest"]],
+  },
+  "bans:manage": {
+    can: [["ban", "Ban"]],
+    cannot: [["read", "MemberProfile"], ["update", "MemberProfile"]],
+  },
+  "shop:manage": {
+    can: [["manage", "ShopItem"]],
+    cannot: [["fulfill", "ShopOrder"], ["read", "ShopOrder", "other"]],
+  },
+  "shop:fulfill": {
+    can: [["read", "ShopOrder", "other"], ["fulfill", "ShopOrder"], ["cancel", "ShopOrder", "other"]],
+    cannot: [["manage", "ShopItem"]],
+  },
+  "referrals:view": {
+    can: [["read", "Referral"]],
+    cannot: [["reverse", "Referral"], ["read", "MemberProfile"]],
+  },
+  "referrals:reverse": {
+    can: [["read", "Referral"], ["reverse", "Referral"]],
+    cannot: [["read", "Wallet", "other"]],
+  },
+};
+
+describe("catálogo de capacidades (TASK-052.01)", () => {
+  it("nomes únicos em dominio:acao, com área, rótulo e frase (AC#1)", () => {
+    const names = CAPABILITIES.map((c) => c.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const c of CAPABILITIES) {
+      expect(c.name).toMatch(/^[a-z]+:[a-z-]+$/);
+      expect(Object.keys(CAPABILITY_AREAS)).toContain(c.area);
+      expect(c.label.trim()).not.toBe("");
+      expect(c.help).toMatch(/\.$/);
+    }
+    // Agrupada: cada área aparece num bloco só.
+    const areas = CAPABILITIES.map((c) => c.area).filter((area, i, all) => area !== all[i - 1]);
+    expect(areas).toEqual(Object.keys(CAPABILITY_AREAS));
+    expect(names).toEqual(expect.arrayContaining(Object.keys(SHOP_CAPABILITIES)));
+  });
+
+  it("todo o catálogo está em pelo menos um conjunto pronto", () => {
+    const inSets = new Set<string>([...CAPABILITY_SETS.caller, ...CAPABILITY_SETS.staff]);
+    expect(CAPABILITIES.filter((c) => !inSets.has(c.name))).toEqual([]);
+  });
+
+  it.each(CAPABILITIES.map((c) => c.name))("%s sozinha concede o que promete e nada da amostra proibida", (name) => {
+    const ability = holding(name);
+    for (const check of EXPECTED[name].can) expect([check.join(" "), can(ability, check)]).toEqual([check.join(" "), true]);
+    for (const check of EXPECTED[name].cannot) expect([check.join(" "), can(ability, check)]).toEqual([check.join(" "), false]);
+  });
+
+  it("nome desconhecido não concede nada e não derruba os outros (AC#3, PF6)", () => {
+    const junk = ["nada:existe", "", "events", "toString", "__proto__", "constructor", "manage:all"];
+    expect(holding(...junk).rules).toEqual(member.rules);
+    expect(holding(...junk, "bans:manage").rules).toEqual(holding("bans:manage").rules);
+  });
+
+  it("nenhuma capacidade, nem todas juntas, concede permissão ou papel (AC#7, PF5)", () => {
+    const everything = holding(...CAPABILITIES.map((c) => c.name));
+    for (const action of ["manage", "read", "create", "update", "delete", "approve"] as const) {
+      expect(everything.can(action, "UserRole")).toBe(false);
+      expect(everything.can(action, "all")).toBe(false);
+    }
+  });
+
+  it("capacidade da pessoa soma com o conjunto do papel, sem repetir regra", () => {
+    const caller = defineAbilityFor({ id: ME, roles: ["member", "caller"] });
+    const extra = defineAbilityFor({ id: ME, roles: ["member", "caller"], capabilities: ["events:run", "bans:manage"] });
+    expect(extra.rules).toHaveLength(caller.rules.length + 1);
+    expect(extra.can("ban", "Ban")).toBe(true);
+  });
+
+  it("aprovar, recusar, pagar ou só ver: qualquer uma enxerga a fila; o básico do membro não (AC#5)", () => {
+    for (const name of ["wallets:view", "withdrawals:approve", "withdrawals:reject", "withdrawals:pay", "withdrawals:open"])
+      expect(canReadAnyWithdrawal(holding(name))).toBe(true);
+    expect(canReadAnyWithdrawal(member)).toBe(false);
+    expect(canReadAnyWithdrawal(holding("events:run"))).toBe(false);
+  });
+
+  it("pago no jogo exige a capacidade e o split daquele evento (AC#6, PF10)", () => {
+    const paid = "splits:paid-in-game";
+    expect(canMarkPaidInGame(holding(paid), ME)).toBe(false);
+    expect(canMarkPaidInGame(holding("events:run"), ME)).toBe(false);
+    expect(canMarkPaidInGame(holding("events:manage", "splits:manage"), OTHER)).toBe(false);
+    expect(canMarkPaidInGame(holding("events:run", paid), ME)).toBe(true);
+    expect(canMarkPaidInGame(holding("events:run", paid), OTHER)).toBe(false);
+    expect(canMarkPaidInGame(holding("events:manage", paid), OTHER)).toBe(true);
+    expect(canMarkPaidInGame(holding("splits:manage", paid), OTHER)).toBe(true);
+    for (const set of [CAPABILITY_SETS.caller, CAPABILITY_SETS.staff]) expect(set).toContain(paid);
+  });
+});

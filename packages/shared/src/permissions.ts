@@ -1,10 +1,11 @@
 import { AbilityBuilder, createMongoAbility, subject as caslSubject, type ForcedSubject, type MongoAbility } from "@casl/ability";
+import { CAPABILITY_BY_NAME, CAPABILITY_SETS } from "./capabilities.js";
 import type { Role } from "./roles.js";
 
 /**
- * Permissões granulares da v1 (Q13), seed em código. Mesmo arquivo usado pela API (guard)
- * e pelo painel (esconder/mostrar áreas, TASK-010). Papéis se somam: usuário com
- * member + caller tem a união das regras.
+ * Montagem das permissões, a mesma na API (guard), no bot e no painel (esconder/mostrar áreas,
+ * TASK-010). Três fontes que se somam: a base do membro, as capacidades (`capabilities.ts`, vindas do
+ * conjunto do papel ou concedidas à pessoa) e o acesso total do admin.
  */
 export type Action =
   | "manage"
@@ -61,6 +62,11 @@ interface SubjectFields {
    * pago por engano, não é "editar ficha de membro" nem "mexer em papel" — é dinheiro.
    */
   Referral: Record<never, never>;
+  /**
+   * Registrar, na confirmação do split, prata já paga no jogo (SP5, PF10). Subject próprio para nenhum
+   * `manage` de evento ou de split conceder junto. Perguntar por `canMarkPaidInGame`.
+   */
+  InGamePayment: Record<never, never>;
 }
 
 export type SubjectType = keyof SubjectFields | "all";
@@ -72,6 +78,8 @@ export type AppAbility = MongoAbility<[Action, Subjects]>;
 export interface AbilityUser {
   id: string;
   roles: readonly Role[];
+  /** Capacidades concedidas à pessoa, além das dos papéis (PF1). Nome desconhecido é ignorado (PF6). */
+  capabilities?: readonly string[];
 }
 
 export function defineAbilityFor(user: AbilityUser): AppAbility {
@@ -97,42 +105,12 @@ export function defineAbilityFor(user: AbilityUser): AppAbility {
     can("cancel", "ShopOrder", own);
   }
 
-  if (roles.has("caller")) {
-    // Só callers criam evento (Q9); conduzem e distribuem os próprios (owner, Q21).
-    can("create", "Event");
-    can(["update", "start", "finish", "cancel", "archive", "distribute"], "Event", { ownerId: user.id });
-    can("read", ["EventTemplate", "LootSplit"]);
-  }
-
-  if (roles.has("staff")) {
-    // Staff intervém em qualquer evento, distribui (event:distribute), cuida de saques e entrada de membros.
-    can("manage", ["Event", "EventTemplate", "LootSplit", "MemberRequest"]);
-    can("read", ["Wallet", "Withdrawal"]);
-    can(["approve", "reject", "settle"], "Withdrawal");
-    // Abrir saque para um membro que pediu no Discord ou no jogo (TASK-083, SS3): staff e admin, os
-    // mesmos que já trabalham a fila.
-    can("createFor", "Withdrawal");
-    // Banir e desbanir jogador (TASK-050). Provisório na staff até a revisão de papéis (TASK-052).
-    can("ban", "Ban");
-    // Gestão de usuários (TASK-047, G3): achar e revalidar o nick, editar nick/tag, ler e escrever notas.
-    // PROVISÓRIO: é um degrau, não o destino. Hoje "staff" é um papel que carrega um pacote fixo de poderes,
-    // e a gestão de usuários entrou nesse pacote inteiro porque não existe granularidade menor. A TASK-052
-    // separa permissão de papel; quando ela chegar, estas capacidades viram permissões atribuíveis uma a uma
-    // e esta linha sai daqui. Não use este `manage` como argumento de que "staff pode tudo em membro":
-    // conceder papel (`UserRole`) segue fora, e banir staff/admin segue só do admin (TASK-050).
-    can("manage", "MemberProfile");
-    /**
-     * Loja (F6-25): `shop:manage` é publicar/precificar/despublicar o item; `shop:fulfill` é entregar o
-     * pedido (TASK-060). As duas ficam no bloco `staff` e são **provisórias**, com os nomes já registrados
-     * em `SHOP_CAPABILITIES` para a F7 — quando ela chegar, viram permissões atribuíveis uma a uma.
-     */
-    can("manage", "ShopItem");
-    // `fulfill` é pegar, entregar, recusar e estornar; `cancel` é encerrar o pedido pelo membro depois de
-    // `claimed`, quando ele já não pode mais (F6-24).
-    can(["read", "fulfill", "cancel"], "ShopOrder");
-    // Indicações (TASK-074, AC#8): a staff enxerga as de um membro e estorna uma paga por engano.
-    can(["read", "reverse"], "Referral");
-  }
+  const granted = new Set<string>([
+    ...(roles.has("caller") ? CAPABILITY_SETS.caller : []),
+    ...(roles.has("staff") ? CAPABILITY_SETS.staff : []),
+    ...(user.capabilities ?? []),
+  ]);
+  for (const name of granted) CAPABILITY_BY_NAME.get(name)?.grant(can, user.id);
 
   if (roles.has("admin")) {
     // Admin gerencia tudo, inclusive papéis (TASK-011).
@@ -144,3 +122,13 @@ export function defineAbilityFor(user: AbilityUser): AppAbility {
 
 /** Marca um objeto com o tipo de subject pra checar condições (ex: dono do evento). */
 export const asSubject = <K extends keyof SubjectFields>(type: K, record: SubjectFields[K]) => caslSubject(type, { ...record });
+
+/**
+ * Marcar como pago no jogo neste evento (SP5, PF10): a capacidade própria **sobre um evento que a
+ * pessoa distribui** — quem só conduz os seus só marca nos seus.
+ */
+export const canMarkPaidInGame = (ability: AppAbility, ownerUserId: string): boolean =>
+  ability.can("create", "InGamePayment") && ability.can("distribute", asSubject("Event", { ownerId: ownerUserId }));
+
+/** Enxerga saque dos outros. A regra do membro é presa ao próprio `userId`, que nunca é vazio. */
+export const canReadAnyWithdrawal = (ability: AppAbility): boolean => ability.can("read", asSubject("Withdrawal", { userId: "" }));
