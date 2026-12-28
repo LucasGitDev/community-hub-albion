@@ -1,7 +1,8 @@
 name: deploy
 
 # CD: roda quando o quality-gate termina verde num push na main (PR mergeado = push na main).
-# Build da imagem → push no Docker Hub → webhook de deploy do Easypanel.
+# Build da imagem → push no Docker Hub → webhook de deploy do Easypanel → confirmação de que
+# GET /api/version (HUB_URL) responde o commit publicado (TASK-100).
 # Também pode ser disparado manualmente (Actions > deploy > Run workflow).
 #
 # TASK-070. Cada arquitetura é construída no runner NATIVO dela e as duas se juntam num manifest
@@ -67,6 +68,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.DEPLOY_SHA }}
+      # Versão, commit e data do build (TASK-100). A data é a do commit: igual nas duas arquiteturas.
+      - name: Informações do build
+        shell: bash
+        run: node scripts/build-info.mjs >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v3
       # Login manual com trim: secret colado com quebra de linha/espaço gera
       # "malformed HTTP Authorization header" no docker/login-action.
@@ -91,6 +96,10 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+          build-args: |
+            APP_VERSION=${{ env.APP_VERSION }}
+            APP_COMMIT=${{ env.APP_COMMIT }}
+            APP_BUILT_AT=${{ env.APP_BUILT_AT }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       - name: Guarda o digest
@@ -111,6 +120,11 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      # Histórico completo: o passo de verificação compara o commit esperado com o que está no ar (merge-base).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+          fetch-depth: 0
       - name: Resolve a imagem
         shell: bash
         env:
@@ -151,16 +165,31 @@ jobs:
             "${refs[@]}"
           docker buildx imagetools inspect "$DOCKERHUB_IMAGE:sha-$SHORT_SHA"
       - name: Deploy no Easypanel
+        id: deploy
         shell: bash
         env:
           EASYPANEL_DEPLOY_WEBHOOK: ${{ secrets.EASYPANEL_DEPLOY_WEBHOOK }}
+          HUB_URL: ${{ secrets.HUB_URL }}
         run: |
           if [ -z "$EASYPANEL_DEPLOY_WEBHOOK" ]; then
-            echo "::warning::EASYPANEL_DEPLOY_WEBHOOK não configurado: imagem publicada, deploy não disparado."
+            echo "::warning::EASYPANEL_DEPLOY_WEBHOOK não configurado: imagem publicada, deploy não disparado (verificação pulada)."
             exit 0
+          fi
+          # Sem HUB_URL o deploy não tem como ser confirmado: falha antes de disparar o webhook.
+          if [ -z "$HUB_URL" ]; then
+            echo "::error::Secret HUB_URL ausente: sem ele não dá para confirmar a versão no ar. Configure em Settings > Secrets and variables > Actions (origem pública do painel, ex.: https://painel.exemplo.com)."
+            exit 1
           fi
           curl -fsS -X POST "$EASYPANEL_DEPLOY_WEBHOOK" > /dev/null
           echo "Deploy disparado no Easypanel (sha-$SHORT_SHA)."
+          echo "triggered=true" >> "$GITHUB_OUTPUT"
+      # TASK-100: só termina verde quando a produção responde com o commit publicado.
+      - name: Confirma a versão no ar
+        if: steps.deploy.outputs.triggered == 'true'
+        shell: bash
+        env:
+          HUB_URL: ${{ secrets.HUB_URL }}
+        run: node scripts/verify-deploy.mjs
       - name: Resumo
         shell: bash
         run: |
