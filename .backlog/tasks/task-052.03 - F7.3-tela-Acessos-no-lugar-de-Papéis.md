@@ -4,6 +4,7 @@ title: 'F7.3: tela Acessos no lugar de Papéis'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:33'
+updated_date: '2026-12-28 13:37'
 labels: []
 milestone: m-7
 dependencies:
@@ -14,7 +15,7 @@ references:
   - /Users/lucas/dev/lucas/side/albion-tesouraria/apps/web/src/pages/Acessos.tsx
 documentation:
   - doc-005
-  - DESIGN.md
+  - doc-009
 parent_task_id: TASK-052
 priority: high
 type: feature

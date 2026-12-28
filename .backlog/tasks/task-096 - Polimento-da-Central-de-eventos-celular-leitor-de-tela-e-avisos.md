@@ -4,6 +4,7 @@ title: 'Polimento da Central de eventos: celular, leitor de tela e avisos'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:30'
+updated_date: '2026-12-28 13:37'
 labels: []
 milestone: m-12
 dependencies: []
@@ -12,7 +13,7 @@ references:
   - apps/web/src/components/EventSettlement.tsx
   - apps/web/src/components/AppShell.tsx
 documentation:
-  - DESIGN.md
+  - doc-009
 priority: medium
 type: enhancement
 ordinal: 14000
