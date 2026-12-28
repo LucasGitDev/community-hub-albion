@@ -1,16 +1,20 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { findDiscordIdByUserId, getBanStatus, type DbHandle } from "@albion-hub/db";
+import { clearNickSyncFailure, findDiscordIdByUserId, recordNickSyncFailure, type DbHandle } from "@albion-hub/db";
+import { NICK_SYNC_ACTION_LABELS, nickSyncReasonMessage, type NickSyncAction, type NickSyncReason } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
-import { describeDiscordError } from "../domain/discord-errors.js";
 import { planMemberSync } from "../domain/member-sync.js";
+import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { NickDecisionService, type NickDecidedEvent } from "../members/nick-decision.service.js";
-import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "./discord-guild.gateway.js";
+import { loadTimelinePeople, publishAfterCommit } from "../timeline/timeline-people.js";
+import { DiscordNickSync } from "./discord-nick-sync.js";
+import { DISCORD_MEMBER_ROLE_ID } from "./discord-member-role.token.js";
 
-export const DISCORD_MEMBER_ROLE_ID = Symbol("DISCORD_MEMBER_ROLE_ID");
+export { DISCORD_MEMBER_ROLE_ID } from "./discord-member-role.token.js";
 
 /**
  * Aplica no Discord o resultado da decisão de nick (TASK-014): apelido e cargo Membro em toda aprovação (TASK-034).
- * Roda depois do commit (hook do NickDecisionService). Falha do Discord é logada e nunca lança: a aprovação fica (AC#3).
+ * Roda depois do commit (hook do NickDecisionService). Falha do Discord nunca lança e nunca desfaz a aprovação (AC#3):
+ * vira uma linha em `nick_sync_failures`, que a staff vê e pode tentar de novo (TASK-106).
  */
 @Injectable()
 export class DiscordMemberSync implements OnModuleInit, OnModuleDestroy {
@@ -20,7 +24,8 @@ export class DiscordMemberSync implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly decisions: NickDecisionService,
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
-    @Inject(DISCORD_GUILD_GATEWAY) private readonly gateway: DiscordGuildGateway,
+    @Inject(DiscordNickSync) private readonly nickSync: DiscordNickSync,
+    @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
     @Inject(DISCORD_MEMBER_ROLE_ID) private readonly memberRoleId: string,
   ) {}
 
@@ -34,50 +39,55 @@ export class DiscordMemberSync implements OnModuleInit, OnModuleDestroy {
   }
 
   async sync(event: NickDecidedEvent): Promise<void> {
-    const actions = planMemberSync({ decision: event.decision, nick: event.request.nick }, this.memberRoleId);
-    if (actions.length === 0) return;
+    const planned = planMemberSync({ decision: event.decision, nick: event.request.nick }, this.memberRoleId);
+    if (planned.length === 0) return;
+    const actions: NickSyncAction[] = planned.map((a) => (a.kind === "setNickname" ? "nickname" : "member_role"));
+    const userId = event.request.userId;
     const requestId = event.request.id;
     let discordId: string | null;
     try {
-      discordId = await findDiscordIdByUserId(this.handle.db, event.request.userId);
+      discordId = await findDiscordIdByUserId(this.handle.db, userId);
     } catch (error) {
       this.logger.error(`Sync Discord do pedido ${requestId}: falha ao buscar usuário: ${String(error)}`);
       return;
     }
     if (!discordId) {
-      this.logger.error(`Sync Discord do pedido ${requestId}: usuário ${event.request.userId} não encontrado`);
+      this.logger.error(`Sync Discord do pedido ${requestId}: usuário ${userId} não encontrado`);
       return;
     }
     const reason = `Nick aprovado pela staff (pedido ${requestId})`;
-    // Cada ação é independente: apelido falhar (ex.: dono da guild) não impede o cargo.
-    for (const action of actions) {
-      try {
-        if (action.kind === "setNickname") await this.gateway.setNickname(discordId, action.nick, reason);
-        else await this.addMemberRole(event.request.userId, discordId, action.roleId, reason, requestId);
-        this.logger.log(`Sync Discord ok: ${action.kind} para ${discordId} (pedido ${requestId})`);
-      } catch (error) {
-        this.logger.error(`Sync Discord falhou: ${action.kind} para ${discordId} (pedido ${requestId}). ${describeDiscordError(error)}`);
+    // Uma pessoa por vez: a nova tentativa e outra aprovação dela esperam esta passada terminar.
+    await this.nickSync.exclusive(userId, async () => {
+      const failures: { action: NickSyncAction; reason: NickSyncReason }[] = [];
+      // Cada ação é independente: apelido recusado não impede o cargo.
+      for (const action of actions) {
+        const result = await this.nickSync.attempt({ userId, discordId, action, auditReason: reason });
+        if (result.kind === "failed") {
+          failures.push({ action, reason: result.reason });
+          await recordNickSyncFailure(this.handle.db, { userId, action, requestId, reason: result.reason });
+        } else {
+          // Deu certo, não precisou ou é banido (que não é falha): a linha antiga dessa ação sai.
+          await clearNickSyncFailure(this.handle.db, { userId, action });
+        }
       }
-    }
+      if (failures.length > 0) await this.publishFailure(event, failures);
+    });
   }
 
-  /**
-   * Cargo Membro nunca vai para banido (TASK-113, item 7). Confere antes e depois de dar o cargo: um banimento
-   * que entrou no meio desfaz a entrega, porque a passada de cargos do banimento pode ter rodado antes dela.
-   */
-  private async addMemberRole(userId: string, discordId: string, roleId: string, reason: string, requestId: string): Promise<void> {
-    if (await this.isBanned(userId)) {
-      this.logger.warn(`Cargo Membro não dado a ${discordId} (pedido ${requestId}): conta banida.`);
-      return;
-    }
-    await this.gateway.addRole(discordId, roleId, reason);
-    if (await this.isBanned(userId)) {
-      await this.gateway.removeRole(discordId, roleId, "Banido: cargo Membro desfeito na sincronização");
-      this.logger.warn(`Cargo Membro de ${discordId} desfeito: o banimento entrou durante a sincronização (pedido ${requestId}).`);
-    }
-  }
-
-  private async isBanned(userId: string): Promise<boolean> {
-    return (await getBanStatus(this.handle.db, userId)) !== null;
+  /** Uma linha por passada: de quem foi a aprovação (ator), de quem é (alvo), o que falhou e por quê. */
+  private publishFailure(event: NickDecidedEvent, failures: { action: NickSyncAction; reason: NickSyncReason }[]): Promise<void> {
+    const userId = event.request.userId;
+    return publishAfterCommit(this.timeline, this.logger, async () => {
+      const people = await loadTimelinePeople(this.handle.db, [event.deciderUserId, userId]);
+      const target = people.target(userId);
+      return {
+        action: "account.nick_sync_failed",
+        summary: `Não aplicado no Discord: ${target.name}`,
+        actor: people.actor(event.deciderUserId),
+        target,
+        recordId: event.request.id,
+        details: failures.map((f) => ({ name: NICK_SYNC_ACTION_LABELS[f.action], value: nickSyncReasonMessage(f.reason) })),
+      };
+    });
   }
 }

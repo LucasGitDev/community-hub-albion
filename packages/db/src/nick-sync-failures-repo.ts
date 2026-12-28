@@ -1,4 +1,4 @@
-import { asc, eq, and, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { NickSyncAction, NickSyncReason } from "@albion-hub/shared";
 import type { Database } from "./client.js";
 import { nickSyncFailures, users } from "./schema.js";
@@ -60,10 +60,17 @@ export async function listNickSyncFailuresOfUser(db: Database, userId: string): 
 }
 
 /**
- * Falhas em aberto da fila da staff, com o nick vigente e o nome de quem está na lista. Banido não aparece: o cargo
- * Membro não é dado a banido, então a pendência dele some daqui sem ser apagada (volta se o banimento acabar).
+ * Falhas em aberto com o nick vigente e o nome de quem está na lista. Sem filtro, é a fila da staff: banido não aparece
+ * (o cargo Membro não é dado a banido, então a pendência dele some daqui sem ser apagada; volta se o banimento acabar).
+ * Com `userId`, é a leitura de uma pessoa, e `includeBanned` fica a cargo de quem chama.
  */
-export async function listNickSyncFailures(db: Database): Promise<(NickSyncFailureRow & { displayName: string | null; discordUsername: string; gameNick: string | null })[]> {
+export async function listNickSyncFailures(
+  db: Database,
+  input: { userId?: string; includeBanned?: boolean } = {},
+): Promise<(NickSyncFailureRow & { displayName: string | null; discordUsername: string; gameNick: string | null })[]> {
+  const conditions = [];
+  if (input.userId) conditions.push(eq(nickSyncFailures.userId, input.userId));
+  if (!input.includeBanned) conditions.push(isNull(users.bannedAt));
   return db
     .select({
       userId: nickSyncFailures.userId,
@@ -79,6 +86,6 @@ export async function listNickSyncFailures(db: Database): Promise<(NickSyncFailu
     })
     .from(nickSyncFailures)
     .innerJoin(users, eq(users.id, nickSyncFailures.userId))
-    .where(isNull(users.bannedAt))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(nickSyncFailures.createdAt), asc(nickSyncFailures.action));
 }

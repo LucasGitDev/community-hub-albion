@@ -7,6 +7,8 @@ import { DB_HANDLE } from "../db/db.module.js";
 import { NickDecisionService } from "../members/nick-decision.service.js";
 import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "./discord-guild.gateway.js";
 import { DISCORD_MEMBER_ROLE_ID, DiscordMemberSync } from "./discord-member-sync.service.js";
+import { DiscordNickSync } from "./discord-nick-sync.js";
+import { listNickSyncFailuresOfUser } from "@albion-hub/db";
 import { TIMELINE_PUBLISHER } from "../domain/timeline.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 
@@ -39,6 +41,7 @@ describe.skipIf(!baseUrl)("DiscordMemberSync (TASK-014, Postgres real + gateway 
     const moduleRef = await Test.createTestingModule({
       providers: [
         NickDecisionService,
+        DiscordNickSync,
         DiscordMemberSync,
         { provide: DB_HANDLE, useValue: handle },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },
@@ -98,20 +101,18 @@ describe.skipIf(!baseUrl)("DiscordMemberSync (TASK-014, Postgres real + gateway 
     expect(await gameNickOf(user.id)).toBe("Atual");
   });
 
-  it("falha de permissão é logada, não lança e a aprovação fica gravada (AC#3)", async () => {
-    const log = vi.spyOn((sync as unknown as { logger: { error: (m: string) => void } }).logger, "error").mockImplementation(() => {});
+  it("falha de permissão não lança, grava o motivo para a staff e a aprovação fica (AC#3, TASK-106)", async () => {
     gateway.setNickname.mockRejectedValue(discordError(50013, "Missing Permissions"));
     gateway.addRole.mockRejectedValue(discordError(10007, "Unknown Member"));
     const { user, staff, request } = await pending("SemPerm");
     const result = await decisions.approve(request.id, staff.id);
     expect(result).toMatchObject({ ok: true, request: { status: "approved" } });
     expect(gateway.addRole).toHaveBeenCalled(); // apelido falhar não impede o cargo
-    expect(log).toHaveBeenCalledWith(expect.stringMatching(/setNickname.*Bot sem permissão/));
-    expect(log).toHaveBeenCalledWith(expect.stringMatching(/addRole.*Membro não está na guild/));
+    const falhas = await listNickSyncFailuresOfUser(handle.db, user.id);
+    expect(falhas.map((f) => `${f.action}:${f.reason}`)).toEqual(["nickname:bot_permission", "member_role:not_in_guild"]);
     expect(await gameNickOf(user.id)).toBe("SemPerm");
     const [row] = await handle.db.select().from(schema.nickRequests).where(eq(schema.nickRequests.id, request.id));
     expect(row!.status).toBe("approved");
-    log.mockRestore();
   });
 
   it("usuário inexistente ou erro de banco: loga e não chama o Discord", async () => {
@@ -119,7 +120,7 @@ describe.skipIf(!baseUrl)("DiscordMemberSync (TASK-014, Postgres real + gateway 
     const event = { decision: "approved" as const, previousGameNick: null, deciderUserId: "x", request: { id: "r1", userId: "00000000-0000-0000-0000-000000000000", nick: "X" } };
     await sync.sync(event as never);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("não encontrado"));
-    const broken = new DiscordMemberSync(decisions, { db: { select: () => { throw new Error("db down"); } } } as never, gateway, ROLE);
+    const broken = new DiscordMemberSync(decisions, { db: { select: () => { throw new Error("db down"); } } } as never, new DiscordNickSync({ db: { select: () => { throw new Error("db down"); } } } as never, gateway, ROLE), timeline, ROLE);
     const brokenLog = vi.spyOn((broken as unknown as { logger: { error: (m: string) => void } }).logger, "error").mockImplementation(() => {});
     await expect(broken.sync(event as never)).resolves.toBeUndefined();
     expect(brokenLog).toHaveBeenCalledWith(expect.stringContaining("db down"));
