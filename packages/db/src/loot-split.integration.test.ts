@@ -25,6 +25,9 @@ import {
   requestWithdrawal,
   runMigrations,
   reverseLootSplit,
+  reversePaidInGame,
+  settleWithdrawal,
+  approveWithdrawal,
   saveEventTemplate,
   schema,
   setEventFee,
@@ -885,6 +888,148 @@ describe.skipIf(!baseUrl)("rascunho de loot split (TASK-027, Postgres real)", ()
           expect(ws).toHaveLength(1);
           expect(await getLedgerBalance(handle.db, user.id, "silver")).toBe(0n);
         }
+      });
+    });
+
+    describe("desfazer o pago no jogo (TASK-097)", () => {
+      /** Leva confirmada com todo mundo pago no jogo: taxa de 10% para o dono, dois participantes. */
+      const paidSplit = async (fee: { type: "percent" | "fixed"; value: bigint } = { type: "percent", value: 1000n }) => {
+        const ctx = await twoPeopleEvent(fee, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, ctx.split.id, {
+          actorUserId: ctx.owner.id,
+          paidInGame: { lineIds: ctx.split.lines.map((l) => l.id), markedBy: ctx.owner.id },
+        });
+        if (!confirmed.ok) throw new Error(JSON.stringify(confirmed));
+        const of = (userId: string) => confirmed.paidInGame.find((p) => p.userId === userId)!;
+        return { ...ctx, confirmed: confirmed.split, of };
+      };
+      const entriesOf = (userId: string) => handle.db.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.userId, userId));
+      const undo = (splitId: string, withdrawalIds: string[], actorUserId: string, reason = "marcado por engano") =>
+        reversePaidInGame(handle.db, splitId, { withdrawalIds, reason, actorUserId });
+
+      it("a leva confirmada diz quem foi pago no jogo, por quem e quando, e quem ficou na carteira (AC#1)", async () => {
+        const { owner, a, b, split } = await twoPeopleEvent({ type: "percent", value: 1000n }, 1_000_000n);
+        const lineA = split.lines.find((l) => l.userId === a.id)!.id;
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineA], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(confirmed.reason);
+        const paid = confirmed.split.lines.find((l) => l.userId === a.id)!.payment!;
+        expect(paid).toMatchObject({ amount: "600030", markedAt: confirmed.split.confirmedAt, reversal: null });
+        expect(paid.markedByNick).toMatch(/^split/);
+        expect(confirmed.split.lines.find((l) => l.userId === b.id)!.payment).toBeNull();
+        expect(confirmed.split.ownerCut).toMatchObject({ userId: owner.id, amount: "100000", payment: { amount: "100000", reversal: null } });
+      });
+
+      it("devolve exatamente o valor da pessoa por estorno do débito, sem editar nem apagar lançamento (AC#3)", async () => {
+        const { owner, a, b, split, of } = await paidSplit();
+        const before = await entriesOf(a.id);
+        const result = await undo(split.id, [of(a.id).withdrawalId], owner.id);
+        expect(result).toMatchObject({ ok: true, reversed: [{ userId: a.id, amount: of(a.id).amount }] });
+        expect(await balances(a.id, b.id, owner.id)).toEqual([of(a.id).amount, 0n, 0n]);
+        const after = await entriesOf(a.id);
+        expect(after).toHaveLength(before.length + 1);
+        expect(after).toEqual(expect.arrayContaining(before));
+        expect(after.find((e) => e.kind === "reversal")).toMatchObject({
+          reversalOf: of(a.id).ledgerEntryId,
+          amount: of(a.id).amount,
+          createdBy: owner.id,
+          memo: "Pagamento no jogo desfeito: marcado por engano",
+        });
+        const line = (await getLootSplit(handle.db, split.id))!.lines.find((l) => l.userId === a.id)!;
+        expect(line.payment!.reversal).toMatchObject({ reason: "marcado por engano" });
+        expect(line.payment!.reversal!.byNick).toMatch(/^split/);
+      });
+
+      it("desfaz várias e todas de uma vez, incluindo taxa e sobra (AC#2, AC#6)", async () => {
+        const { owner, a, b, split, of } = await paidSplit();
+        const all = [of(a.id), of(b.id), of(owner.id)];
+        expect(await undo(split.id, all.map((p) => p.withdrawalId), owner.id)).toMatchObject({ ok: true });
+        expect(await balances(a.id, b.id, owner.id)).toEqual(all.map((p) => p.amount));
+        const relida = (await getLootSplit(handle.db, split.id))!;
+        expect(relida.ownerCut!.payment!.reversal).not.toBeNull();
+        expect(relida.lines.every((l) => l.payment!.reversal !== null)).toBe(true);
+      });
+
+      it("o dono que também participou tem dois pagamentos, cada um desfeito por si (AC#6)", async () => {
+        const owner = await nextUser();
+        const other = await nextUser();
+        const channel = `ch-c${++seq}`;
+        const start = new Date("2026-04-02T20:00:00.000Z");
+        const finish = new Date("2026-04-02T21:00:00.000Z");
+        const event = await finishedEvent(owner.id, channel, start, finish, [owner.id, other.id]);
+        await voice(owner.discordId, channel, start, finish);
+        await voice(other.discordId, channel, start, finish);
+        const created = await createLootSplit(handle.db, { eventId: event.id, totalSilver: 1_000n, fee: { type: "fixed", value: 100n }, createdBy: owner.id });
+        if (!created.ok) throw new Error(created.reason);
+        const confirmed = await confirmLootSplit(handle.db, created.split.id, {
+          actorUserId: owner.id,
+          paidInGame: { lineIds: created.split.lines.map((l) => l.id), markedBy: owner.id },
+        });
+        if (!confirmed.ok) throw new Error(confirmed.reason);
+        const cut = confirmed.split.ownerCut!.payment!;
+        const share = confirmed.split.lines.find((l) => l.userId === owner.id)!.payment!;
+        expect([cut.amount, share.amount]).toEqual(["100", "450"]);
+        await undo(created.split.id, [cut.withdrawalId], owner.id);
+        expect(await getLedgerBalance(handle.db, owner.id, "silver")).toBe(100n);
+        const relida = (await getLootSplit(handle.db, created.split.id))!;
+        expect(relida.lines.find((l) => l.userId === owner.id)!.payment!.reversal).toBeNull();
+      });
+
+      it("repetir o desfazer não credita de novo (AC#4)", async () => {
+        const { owner, a, b, split, of } = await paidSplit();
+        await undo(split.id, [of(a.id).withdrawalId], owner.id);
+        expect(await undo(split.id, [of(a.id).withdrawalId], owner.id)).toEqual({ ok: true, reversed: [] });
+        // Lista que mistura já desfeito com pendente: só o pendente entra.
+        const mixed = await undo(split.id, [of(a.id).withdrawalId, of(b.id).withdrawalId], owner.id);
+        expect(mixed).toMatchObject({ ok: true, reversed: [{ userId: b.id }] });
+        expect(await balances(a.id, b.id)).toEqual([of(a.id).amount, of(b.id).amount]);
+      });
+
+      it("dez chamadas SIMULTÂNEAS creditam uma vez só (AC#4)", async () => {
+        const { owner, a, b, split, of } = await paidSplit();
+        const ids = [of(a.id).withdrawalId, of(b.id).withdrawalId];
+        const results = await Promise.all(Array.from({ length: 10 }, (_, i) => undo(split.id, i % 2 ? ids : [...ids].reverse(), owner.id)));
+        expect(results.every((r) => r.ok)).toBe(true);
+        expect(results.flatMap((r) => (r.ok ? r.reversed : []))).toHaveLength(2);
+        expect(await balances(a.id, b.id)).toEqual([of(a.id).amount, of(b.id).amount]);
+      });
+
+      it("o saque desfeito deixa de ser `settled` em toda leitura, não se liquida de novo, e o valor pode ser pedido (AC#5)", async () => {
+        const { owner, a, split, of } = await paidSplit();
+        const id = of(a.id).withdrawalId;
+        await undo(split.id, [id], owner.id);
+        expect(await listWithdrawals(handle.db, { userId: a.id, status: ["settled"] })).toEqual([]);
+        expect(await listWithdrawals(handle.db, { userId: a.id, status: ["reversed"] })).toMatchObject([{ id, status: "reversed", reversalReason: "marcado por engano" }]);
+        expect(await listWithdrawals(handle.db, { userId: a.id, status: ["settled", "reversed"] })).toHaveLength(1);
+        expect(await settleWithdrawal(handle.db, id, { actorUserId: owner.id, note: "de novo" })).toEqual({ ok: false, reason: "invalid", from: "reversed" });
+        expect(await approveWithdrawal(handle.db, id, { actorUserId: owner.id })).toEqual({ ok: false, reason: "invalid", from: "reversed" });
+        const amount = of(a.id).amount;
+        expect(await getWithdrawalBalance(handle.db, a.id)).toMatchObject({ available: amount });
+        expect(await requestWithdrawal(handle.db, { userId: a.id, amount })).toMatchObject({ ok: true, withdrawal: { status: "pending" } });
+      });
+
+      it("vale com o evento arquivado (AC#7)", async () => {
+        const { owner, a, event, split, of } = await paidSplit();
+        expect(await applyEventTransition(handle.db, event.id, "archived")).toMatchObject({ ok: true });
+        expect(await undo(split.id, [of(a.id).withdrawalId], owner.id)).toMatchObject({ ok: true });
+        expect(await getLedgerBalance(handle.db, a.id, "silver")).toBe(of(a.id).amount);
+      });
+
+      it("pagamento de outra leva, rascunho e leva inexistente são recusados sem creditar nada", async () => {
+        const first = await paidSplit();
+        const second = await paidSplit();
+        const ids = [first.of(first.a.id).withdrawalId, second.of(second.a.id).withdrawalId];
+        expect(await undo(first.split.id, ids, first.owner.id)).toEqual({ ok: false, reason: "unknown_payments" });
+        expect(await balances(first.a.id, second.a.id)).toEqual([0n, 0n]);
+        const draft = await twoPeopleEvent(NO_FEE, 10n);
+        expect(await undo(draft.split.id, [ids[0]!], draft.owner.id)).toEqual({ ok: false, reason: "not_confirmed", status: "draft" });
+        expect(await undo("00000000-0000-4000-8000-000000000000", [ids[0]!], first.owner.id)).toEqual({ ok: false, reason: "not_found" });
+      });
+
+      it("depois de a leva inteira ser estornada, desfazer o pago zera a conta da pessoa (não deixa negativa)", async () => {
+        const { owner, a, split, of } = await paidSplit();
+        await reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id });
+        await undo(split.id, [of(a.id).withdrawalId], owner.id);
+        expect(await getLedgerBalance(handle.db, a.id, "silver")).toBe(0n);
       });
     });
 

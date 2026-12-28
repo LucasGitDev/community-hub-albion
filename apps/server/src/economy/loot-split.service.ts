@@ -8,6 +8,7 @@ import {
   listEventLootSplits,
   listEventPresence,
   reverseLootSplit,
+  reversePaidInGame,
   setEventFee,
   setEventPresence,
   updateLootSplitDraft,
@@ -16,6 +17,7 @@ import {
   type DbHandle,
   type PaidInGameWithdrawal,
   type ReverseLootSplitResult,
+  type ReversePaidInGameResult,
   type SetEventPresenceResult,
   type UpdateLootSplitResult,
 } from "@albion-hub/db";
@@ -30,6 +32,7 @@ import {
   type EventPresenceUpdateInput,
   type LootSplitCreateInput,
   type LootSplitDto,
+  type LootSplitPaidReversalInput,
   type LootSplitUpdateInput,
 } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
@@ -224,6 +227,37 @@ export class LootSplitService implements OnModuleInit {
     });
   }
 
+  /**
+   * Desfaz o "pago no jogo" (TASK-097). **Sem** `assertEventEditable` de propósito: o erro costuma aparecer
+   * depois do arquivamento, e desfazer não edita o evento. Quem pode é decidido no controller (staff).
+   */
+  async reversePaidInGame(event: EventDto, splitId: string, input: LootSplitPaidReversalInput, actorUserId: string): Promise<ReversePaidInGameResult> {
+    const result = await reversePaidInGame(this.handle.db, splitId, { ...input, actorUserId });
+    // Repetição não devolve nada em `reversed`: nada mudou, nada a publicar.
+    if (result.ok && result.reversed.length > 0) await this.publishPaidReversed(event, splitId, input.reason, result.reversed, actorUserId);
+    return result;
+  }
+
+  /** Um registro por pagamento desfeito, como o SP6 faz por saque: quem, para quem, quanto e por quê. */
+  private publishPaidReversed(event: EventDto, splitId: string, reason: string, reversed: readonly PaidInGameWithdrawal[], actorUserId: string): Promise<void> {
+    return publishAfterCommit(this.timeline, TIMELINE_LOGGER, async () => {
+      const people = await loadTimelinePeople(this.handle.db, [actorUserId, ...reversed.map((p) => p.userId)]);
+      return reversed.map((p) => ({
+        action: "economy.withdrawal_paid_in_game_reversed" as const,
+        summary: `Pago no jogo desfeito: ${people.name(p.userId)}`,
+        actor: people.actor(actorUserId),
+        target: people.target(p.userId),
+        amounts: [{ value: p.amount, currency: "silver" as const }],
+        recordId: p.withdrawalId,
+        details: [
+          { name: "Motivo", value: reason },
+          { name: "Origem", value: p.lineId ? `Loot split de ${event.name}` : `Taxa e sobra do loot split de ${event.name}` },
+          { name: "Loot split", value: splitId },
+        ],
+      }));
+    });
+  }
+
   /** Única correção de um split confirmado (Q24): estorna todos os lançamentos dele, nunca edita. */
   async reverse(event: EventDto, splitId: string, reason: string, actorUserId: string | null): Promise<ReverseLootSplitResult> {
     assertEventEditable(event);
@@ -289,7 +323,10 @@ export class LootSplitService implements OnModuleInit {
 }
 
 /** Toda recusa possível de editar, confirmar ou estornar um split. */
-export type SplitWriteRefusal = Exclude<UpdateLootSplitResult | ConfirmLootSplitResult | ReverseLootSplitResult | SetEventPresenceResult, { ok: true }>;
+export type SplitWriteRefusal = Exclude<
+  UpdateLootSplitResult | ConfirmLootSplitResult | ReverseLootSplitResult | ReversePaidInGameResult | SetEventPresenceResult,
+  { ok: true }
+>;
 
 /**
  * Frase do 409 de cada recusa. Uma por motivo, todas dizendo o que fazer em seguida — quem lê isso
@@ -303,6 +340,8 @@ export function splitWriteError(result: SplitWriteRefusal): string {
       return `O evento está ${eventStatusLabel(result.status)}: o loot split só é editado e confirmado enquanto o evento está finalizado.`;
     case "unknown_lines":
       return "A lista de quem foi pago no jogo precisa trazer só linhas deste split.";
+    case "unknown_payments":
+      return "A lista precisa trazer só pagamentos no jogo desta leva.";
     case "not_confirmed":
       return "Este loot split ainda é rascunho: não há lançamento para estornar.";
     case "already_reversed":

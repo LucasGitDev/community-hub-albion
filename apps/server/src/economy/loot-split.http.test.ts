@@ -505,6 +505,88 @@ describe.skipIf(!baseUrl)("loot split HTTP (TASK-027)", () => {
         expect(timeline.entries).toEqual([]);
       });
 
+      /** Desfazer o pago no jogo (TASK-097). */
+      describe("desfazer (TASK-097)", () => {
+        const undo = (cookie: string | null, eventId: string, splitId: string, body: object) =>
+          send("post", `/api/events/${eventId}/splits/${splitId}/paid-in-game/reversals`, cookie, body);
+        /** Leva com o membro (900.000) e o caller (taxa de 100.000) pagos no jogo. */
+        const paid = async () => {
+          const { event, split } = await drafted("1000000", { type: "percent", value: "1000" });
+          const res = await confirmPaid(caller, event.id, split.id, [split.lines[0]!.id]);
+          expect(res.status).toBe(200);
+          const confirmed = res.body as LootSplitDto;
+          return { event, split: confirmed, membro: confirmed.lines[0]!.payment!, taxa: confirmed.ownerCut!.payment! };
+        };
+
+        it("staff desfaz com motivo, a pessoa pede saque do valor, e a timeline mostra quem, para quem, quanto e por quê (AC#2, AC#3, AC#5, AC#10)", async () => {
+          const antes = await getLedgerBalance(handle.db, membroId, "silver");
+          const { event, split, membro, taxa } = await paid();
+          timeline.clear();
+          const res = await undo(staff, event.id, split.id, { withdrawalIds: [membro.withdrawalId, taxa.withdrawalId], reason: "  ninguém recebeu  " });
+          expect([res.status, res.body.reversed]).toEqual([200, 2]);
+          expect((res.body.split as LootSplitDto).lines[0]!.payment!.reversal).toMatchObject({ reason: "ninguém recebeu" });
+          expect(await getLedgerBalance(handle.db, membroId, "silver")).toBe(antes + 900_000n);
+
+          const entries = timeline.ofAction("economy.withdrawal_paid_in_game_reversed");
+          expect(entries).toHaveLength(2);
+          const doMembro = entries.find((e) => e.recordId === membro.withdrawalId)!;
+          expect(doMembro).toMatchObject({ actor: { kind: "user" }, target: { id: membroId }, amounts: [{ value: 900_000n, currency: "silver" }] });
+          expect(doMembro.details).toContainEqual({ name: "Motivo", value: "ninguém recebeu" });
+
+          const carteira = (await http().get("/api/me/withdrawals").set("Cookie", member)).body;
+          expect(carteira.withdrawals.find((w: { id: string }) => w.id === membro.withdrawalId)).toMatchObject({ status: "reversed", reversalReason: "ninguém recebeu" });
+          const pagos = (await http().get("/api/withdrawals?status=settled").set("Cookie", staff)).body;
+          expect(pagos.withdrawals.map((w: { id: string }) => w.id)).not.toContain(membro.withdrawalId);
+          expect((await send("post", "/api/me/withdrawals", member, { amount: "900000" })).status).toBe(201);
+        });
+
+        it("caller dono, outro caller e membro levam 403 e nada muda; o caller continua vendo quem recebeu (AC#8)", async () => {
+          const { event, split, membro } = await paid();
+          const antes = await getLedgerBalance(handle.db, membroId, "silver");
+          timeline.clear();
+          const body = { withdrawalIds: [membro.withdrawalId], reason: "quero desfazer" };
+          for (const cookie of [caller, outroCaller, member]) expect((await undo(cookie, event.id, split.id, body)).status).toBe(403);
+          expect((await undo(null, event.id, split.id, body)).status).toBe(401);
+          expect((await send("post", `/api/events/${event.id}/splits/${split.id}/paid-in-game/reversals`, staff, body, "https://evil.example")).status).toBe(403);
+          expect(await getLedgerBalance(handle.db, membroId, "silver")).toBe(antes);
+          expect(timeline.entries).toEqual([]);
+          const visto = await http().get(`/api/events/${event.id}/splits`).set("Cookie", caller);
+          expect(visto.status).toBe(200);
+          expect((visto.body.splits[0] as LootSplitDto).lines[0]!.payment).toMatchObject({ withdrawalId: membro.withdrawalId, reversal: null });
+        });
+
+        it("repetido e simultâneo credita uma vez só e publica uma vez só (AC#4)", async () => {
+          const { event, split, membro } = await paid();
+          const antes = await getLedgerBalance(handle.db, membroId, "silver");
+          timeline.clear();
+          const body = { withdrawalIds: [membro.withdrawalId], reason: "duas telas abertas" };
+          const results = await Promise.all([staff, staff, staff, staff].map((c) => undo(c, event.id, split.id, body)));
+          expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+          expect(results.reduce((sum, r) => sum + (r.body.reversed as number), 0)).toBe(1);
+          expect(await getLedgerBalance(handle.db, membroId, "silver")).toBe(antes + 900_000n);
+          expect(timeline.ofAction("economy.withdrawal_paid_in_game_reversed")).toHaveLength(1);
+        });
+
+        it("funciona com o evento arquivado (AC#7)", async () => {
+          const { event, split, membro } = await paid();
+          expect((await go(caller, event.id, "archive")).status).toBe(200);
+          const res = await undo(staff, event.id, split.id, { withdrawalIds: [membro.withdrawalId], reason: "descoberto depois" });
+          expect([res.status, res.body.reversed]).toEqual([200, 1]);
+        });
+
+        it("sem motivo ou sem pagamento é 400; pagamento de outra leva é 409; nada publica", async () => {
+          const { event, split, membro } = await paid();
+          const outro = await paid();
+          timeline.clear();
+          expect((await undo(staff, event.id, split.id, { withdrawalIds: [membro.withdrawalId], reason: "  " })).status).toBe(400);
+          expect((await undo(staff, event.id, split.id, { withdrawalIds: [], reason: "motivo" })).status).toBe(400);
+          const res = await undo(staff, event.id, split.id, { withdrawalIds: [outro.membro.withdrawalId], reason: "motivo" });
+          expect([res.status, res.body.message]).toEqual([409, "A lista precisa trazer só pagamentos no jogo desta leva."]);
+          expect((await undo(staff, outro.event.id, split.id, { withdrawalIds: [membro.withdrawalId], reason: "motivo" })).status).toBe(404);
+          expect(timeline.entries).toEqual([]);
+        });
+      });
+
       it("corpo inválido é 400 e linha de outro split é 409, sem lançar nada", async () => {
         const { event, split } = await drafted("1000");
         const outro = await drafted("1000");

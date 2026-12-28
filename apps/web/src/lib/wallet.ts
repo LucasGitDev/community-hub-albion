@@ -1,4 +1,4 @@
-import { LEDGER_ENTRY_KIND_LABELS, type Currency, type LedgerEntryKind } from "@albion-hub/shared";
+import { LEDGER_ENTRY_KIND_LABELS, type Currency, type LedgerEntryKind, type LedgerReferenceType } from "@albion-hub/shared";
 
 /**
  * Leitura do extrato real do ledger (TASK-031). Tudo em bigint: valor nunca vira float (Q20).
@@ -16,6 +16,7 @@ interface Entry {
   currency: Currency;
   amount: bigint;
   createdAt: string;
+  referenceType?: LedgerReferenceType | null;
 }
 
 /** Linha do extrato que veio de uma divisão de loot (o ganho do membro, não a taxa). */
@@ -23,7 +24,7 @@ const isSplit = (e: Entry) => e.kind === "split_payout";
 
 const SILVER: Currency = "silver";
 
-/** Ganho líquido de **prata** no mês corrente (fuso local): splits menos taxas e estornos; saque não é gasto. */
+/** Ganho líquido de **prata** no mês corrente (fuso local): splits menos taxas e estornos; saque (e o desfazer dele) não conta. */
 export function monthEarnings(entries: Entry[], now: Date): { total: bigint; splits: number } {
   let total = 0n;
   let splits = 0;
@@ -31,6 +32,9 @@ export function monthEarnings(entries: Entry[], now: Date): { total: bigint; spl
     const at = new Date(e.createdAt);
     if (at.getFullYear() !== now.getFullYear() || at.getMonth() !== now.getMonth()) continue;
     if (e.currency !== SILVER || e.kind === "withdrawal") continue;
+    // Estorno de saque (pago no jogo desfeito, TASK-097) devolve prata ao saldo, mas não é ganho: o crédito
+    // do split já foi contado.
+    if (e.kind === "reversal" && e.referenceType === "withdrawal") continue;
     total += e.amount;
     if (isSplit(e)) splits += 1;
   }

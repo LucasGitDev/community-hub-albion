@@ -21,6 +21,10 @@ describe("monthEarnings", () => {
   it("soma splits do mês, desconta taxa e estorno e ignora saque", () => {
     expect(monthEarnings(entries, new Date(2026, 8, 15))).toEqual({ total: 1_900n, splits: 2 });
   });
+  it("desfazer um saque não vira ganho do mês (TASK-097)", () => {
+    const undone = { ...silver, kind: "reversal" as const, referenceType: "withdrawal" as const, amount: 500n, createdAt: at(2026, 8, 8) };
+    expect(monthEarnings([...entries, undone], new Date(2026, 8, 15)).total).toBe(1_900n);
+  });
   it("não soma Buffunfa no ganho de prata, mesmo ela sendo split (F6-1)", () => {
     expect(monthEarnings(entries, new Date(2026, 8, 15)).total).toBe(1_900n);
     expect(monthEarnings([{ currency: "buffunfa" as const, kind: "split_payout" as const, amount: 340n, createdAt: at(2026, 8, 7) }], new Date(2026, 8, 15))).toEqual({

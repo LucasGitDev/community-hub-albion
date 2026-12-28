@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Check, Hand, Hourglass, PackageCheck, RotateCcw, X } from "lucide-react";
-import { formatAmount, formatAmountShort, SHOP_ORDER_STATUS_LABELS, type Currency, type ShopOrderStatus, type WithdrawalStatus } from "@albion-hub/shared";
+import { Check, Hand, Hourglass, PackageCheck, RotateCcw, X, Undo2 } from "lucide-react";
+import { formatAmount, formatAmountShort, SHOP_ORDER_STATUS_LABELS, type Currency, type ShopOrderStatus, type WithdrawalViewStatus } from "@albion-hub/shared";
 import { cn } from "@/lib/utils";
 import buffunfaIcon from "@/assets/buffunfa.png";
 
@@ -74,11 +74,12 @@ function BuffunfaIcon() {
   );
 }
 
-const statusMeta: Record<WithdrawalStatus, { label: string; icon: ReactNode; tone: "warning" | "info" | "destructive" | "success" }> = {
+const statusMeta: Record<WithdrawalViewStatus, { label: string; icon: ReactNode; tone: "warning" | "info" | "destructive" | "success" | "neutral" }> = {
   pending: { label: "Em análise", icon: <Hourglass strokeWidth={2.25} />, tone: "warning" },
   approved: { label: "Aprovado, aguardando entrega", icon: <Check strokeWidth={2.5} />, tone: "info" },
   rejected: { label: "Recusado", icon: <X strokeWidth={2.5} />, tone: "destructive" },
   settled: { label: "Entregue", icon: <PackageCheck strokeWidth={2.25} />, tone: "success" },
+  reversed: { label: "Desfeito", icon: <Undo2 strokeWidth={2.25} />, tone: "neutral" },
 };
 
 const toneClass = {
@@ -110,7 +111,7 @@ export function Pill({ tone, icon, children, className }: { tone: Tone; icon?: R
   );
 }
 
-export function StatusBadge({ status }: { status: WithdrawalStatus }) {
+export function StatusBadge({ status }: { status: WithdrawalViewStatus }) {
   const m = statusMeta[status];
   return (
     <Pill tone={m.tone} icon={m.icon}>

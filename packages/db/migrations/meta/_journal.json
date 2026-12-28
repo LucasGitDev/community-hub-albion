@@ -225,6 +225,13 @@
       "when": 1798406622134,
       "tag": "0031_dashing_jane_foster",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798465070025,
+      "tag": "0032_blue_black_panther",
+      "breakpoints": true
     }
   ]
 }

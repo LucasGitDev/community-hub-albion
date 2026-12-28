@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Hourglass, Inbox, PackageCheck, Plus, Truck } from "lucide-react";
-import { formatAmount, type WithdrawalDto, type WithdrawalStatus } from "@albion-hub/shared";
+import { formatAmount, type WithdrawalDto, type WithdrawalViewStatus } from "@albion-hub/shared";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,29 +23,32 @@ import { approveWithdrawal, rejectWithdrawal, settleWithdrawal, type QueueItem }
  * Duas pessoas da staff podem estar olhando a mesma fila. Quando a outra já decidiu, a API devolve 409 e
  * a tela mostra o motivo e recarrega a lista — nunca finge que a ação deu certo.
  */
-const tabs: { key: WithdrawalStatus; label: string }[] = [
+const tabs: { key: WithdrawalViewStatus; label: string }[] = [
   { key: "pending", label: "Em análise" },
   { key: "approved", label: "A entregar" },
   { key: "settled", label: "Entregues" },
   { key: "rejected", label: "Recusados" },
+  // Só aparece quando existe algum (TASK-097).
+  { key: "reversed", label: "Desfeitos" },
 ];
 
-const emptyByTab: Record<WithdrawalStatus, { title: string; description: string }> = {
+const emptyByTab: Record<WithdrawalViewStatus, { title: string; description: string }> = {
   pending: { title: "Nenhum pedido esperando decisão.", description: "Pedidos novos dos membros entram aqui assim que são feitos." },
   approved: { title: "Nada para entregar agora.", description: "Saques aprovados ficam aqui até alguém transferir a prata in-game e marcar a entrega." },
   settled: { title: "Nenhuma entrega registrada ainda.", description: "Depois de marcar um saque como entregue, ele fica aqui com a nota de quem pagou." },
   rejected: { title: "Nenhum pedido recusado.", description: "Quando a staff recusa um pedido, o motivo escrito fica registrado aqui." },
+  reversed: { title: "Nenhum pagamento desfeito.", description: "Um \"pago no jogo\" desfeito no acerto do evento fica registrado aqui." },
 };
 
 const sum = (list: QueueItem[]) => list.reduce((s, w) => s + w.amount, 0n);
 
 export function StaffWithdrawals() {
   const { items, loading, error, refresh, apply } = useWithdrawalQueue();
-  const [tab, setTab] = useState<WithdrawalStatus>("pending");
+  const [tab, setTab] = useState<WithdrawalViewStatus>("pending");
   // Abrir saque por um membro (TASK-083, SS5): aqui não existe linha de onde tirar o nome, então o
   // diálogo começa perguntando quem é.
   const [opening, setOpening] = useState(false);
-  const by = (s: WithdrawalStatus) => items.filter((w) => w.status === s);
+  const by = (s: WithdrawalViewStatus) => items.filter((w) => w.status === s);
   const list = by(tab);
   const pending = by("pending");
   const approved = by("approved");
@@ -90,10 +93,10 @@ export function StaffWithdrawals() {
         <ErrorState message={error} onRetry={refresh} />
       ) : (
         <section className="overflow-hidden rounded-xl border bg-card">
-          <Tabs value={tab} onValueChange={(v) => setTab(v as WithdrawalStatus)} className="gap-0">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as WithdrawalViewStatus)} className="gap-0">
             <div className="overflow-x-auto border-b px-2 pt-2 [scrollbar-width:none]">
               <TabsList variant="line" className="h-10">
-                {tabs.map((t) => {
+                {tabs.filter((t) => t.key !== "reversed" || by("reversed").length > 0).map((t) => {
                   const count = by(t.key).length;
                   return (
                     <TabsTrigger key={t.key} value={t.key} className="px-3">
@@ -204,12 +207,19 @@ function StaffRow({ w, onDone, onConflict }: RowProps) {
               {w.decisionNote}
             </p>
           )}
-          {w.settlementNote && <p className="border-l-2 pl-3 text-sm">{w.settlementNote}</p>}
+          {w.status === "reversed" ? (
+            <p className="border-l-2 pl-3 text-sm">
+              <span className="font-medium">Motivo: </span>
+              {w.reversalReason}
+            </p>
+          ) : (
+            w.settlementNote && <p className="border-l-2 pl-3 text-sm">{w.settlementNote}</p>
+          )}
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 lg:block">
-        <Amount currency="silver" value={w.amount} className={cn("text-2xl font-semibold", w.status === "rejected" && "text-muted-foreground line-through")} />
+        <Amount currency="silver" value={w.amount} className={cn("text-2xl font-semibold", (w.status === "rejected" || w.status === "reversed") && "text-muted-foreground line-through")} />
         <span className="lg:mt-1 lg:block">
           <StatusBadge status={w.status} />
         </span>
@@ -309,7 +319,8 @@ function WithdrawalTimeline({ w }: { w: QueueItem }) {
     <p className="text-sm text-muted-foreground">
       Pedido em {formatDateTime(w.createdAt)}
       {w.decidedAt && `. ${w.status === "rejected" ? "Recusado" : "Aprovado"} em ${formatDateTime(w.decidedAt)}`}
-      {w.settledAt && `. Entregue em ${formatDateTime(w.settledAt)}`}
+      {w.settledAt && `. ${w.status === "reversed" ? "Marcado como pago no jogo" : "Entregue"} em ${formatDateTime(w.settledAt)}`}
+      {w.reversedAt && `. Desfeito em ${formatDateTime(w.reversedAt)}`}
     </p>
   );
 }

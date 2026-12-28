@@ -207,6 +207,8 @@ export {
   listEventPresenceOverrides,
   PAID_IN_GAME_MEMO,
   reverseLootSplit,
+  reversePaidInGame,
+  type ReversePaidInGameResult,
   setEventPresence,
   updateLootSplitDraft,
   type PaidInGameWithdrawal,
