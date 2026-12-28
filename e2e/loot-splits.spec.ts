@@ -39,7 +39,7 @@ const get = async <T,>(page: Page, url: string): Promise<T> => {
 /** A lista assenta: sem esqueleto na tela. */
 const esperarCarga = (page: Page) => expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 
-const bloco = (page: Page, nome: "Falta dividir" | "Pagos") => page.getByRole("region", { name: nome, exact: true });
+const bloco = (page: Page, nome: "Falta dividir" | "Levas confirmadas") => page.getByRole("region", { name: nome, exact: true });
 
 /** Linhas de um bloco que mencionam o evento. */
 const linhasDe = (area: Locator, nomeEvento: string) => area.locator("tbody tr").filter({ hasText: nomeEvento });
@@ -90,7 +90,7 @@ async function abrirAcerto(page: Page, nomeEvento: string): Promise<Locator> {
 }
 
 type Evento = { id: string; name: string; code: string };
-type Semeados = { staff: string; caller: string; ana: string; bia: string; anaDiscord: string; sem: Evento; rascunho: Evento; paga: Evento; estornada: Evento; desfeita: Evento; doStaff: Evento };
+type Semeados = { staff: string; caller: string; outroCaller: string; ana: string; bia: string; anaDiscord: string; sem: Evento; rascunho: Evento; paga: Evento; estornada: Evento; desfeita: Evento; doStaff: Evento; outro: Evento };
 
 /**
  * Semeia uma rodada: eventos finalizados do caller (sem split, rascunho, paga, estornada, pago desfeito) e um do staff.
@@ -99,10 +99,11 @@ type Semeados = { staff: string; caller: string; ana: string; bia: string; anaDi
 async function semear(browser: Browser, run: string): Promise<Semeados> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const nomes = { staff: `staffLs${run}`, caller: `callerLs${run}`, ana: `anaLs${run}`, bia: `biaLs${run}` };
+  const nomes = { staff: `staffLs${run}`, caller: `callerLs${run}`, outro: `outroLs${run}`, ana: `anaLs${run}`, bia: `biaLs${run}` };
   const como = {
     staff: () => login(page, "791", nomes.staff, { roles: ["staff"] }),
     caller: () => login(page, "792", nomes.caller, { roles: ["caller"] }),
+    outro: () => login(page, "796", nomes.outro, { roles: ["caller"] }),
     ana: () => login(page, "793", nomes.ana),
     bia: () => login(page, "794", nomes.bia),
   };
@@ -119,7 +120,7 @@ async function semear(browser: Browser, run: string): Promise<Semeados> {
   });
 
   /** Até finalizado com presença medida: abre, inscreve ana, bia e o dono, inicia, finaliza, mede presença e põe taxa de 10%. */
-  async function finalizado(dono: "caller" | "staff", nome: string): Promise<{ evento: Evento; discord: Record<string, string> }> {
+  async function finalizado(dono: "caller" | "staff" | "outro", nome: string): Promise<{ evento: Evento; discord: Record<string, string> }> {
     await como[dono]();
     const evento = await post(page, "/api/events", { templateId: modelo.id, name: nome });
     await post(page, `/api/events/${evento.id}/transitions/open`);
@@ -174,10 +175,18 @@ async function semear(browser: Browser, run: string): Promise<Semeados> {
   const rascunhoStaff = await post(page, `/api/events/${doStaff.evento.id}/splits`, { totalSilver: "2000000" });
   await post(page, `/api/events/${doStaff.evento.id}/splits/${rascunhoStaff.id}/confirm`, { paidInGameLineIds: [] });
 
+  // 7. De outro caller: confirmada por outro caller. Nenhum dos testes do caller principal pode vê-la.
+  const outro = await finalizado("outro", `Do outro caller ${run}`);
+  await como.outro();
+  const rascunhoOutro = await post(page, `/api/events/${outro.evento.id}/splits`, { totalSilver: "1500000" });
+  await post(page, `/api/events/${outro.evento.id}/splits/${rascunhoOutro.id}/confirm`, { paidInGameLineIds: [] });
+
   await context.close();
   return {
     staff: nomes.staff,
     caller: nomes.caller,
+    outroCaller: nomes.outro,
+    outro: outro.evento,
     ana: nomes.ana,
     bia: nomes.bia,
     anaDiscord: paga.discord.ana,
@@ -216,7 +225,7 @@ test.describe("página de levas (TASK-103)", () => {
     expect(nomesFila[2]).toContain(s.estornada.name);
     expect(nomesFila[2]).toContain("Sem split");
 
-    const pagos = bloco(page, "Pagos");
+    const pagos = bloco(page, "Levas confirmadas");
     await expect(pagos.locator("tbody tr")).toHaveCount(3);
     const nomesPagos = await pagos.locator("tbody tr").allInnerTexts();
     expect(nomesPagos[0]).toContain(s.desfeita.name);
@@ -224,10 +233,11 @@ test.describe("página de levas (TASK-103)", () => {
     expect(nomesPagos[2]).toContain(s.paga.name);
     await expect(pagos).toContainText("Estornada");
     await expect(pagos).toContainText("1 pago no jogo desfeito");
-    await expect(pagos).toContainText("Paga");
+    await expect(pagos).toContainText("Confirmada");
 
     // Evento de outra pessoa não aparece em nenhum bloco, e não há busca de pessoa para o caller.
     await expect(page.getByText(s.doStaff.name)).toHaveCount(0);
+    await expect(page.getByText(s.outro.name)).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Pessoa/ })).toHaveCount(0);
 
     // O celular não rola para o lado.
@@ -237,19 +247,41 @@ test.describe("página de levas (TASK-103)", () => {
     }
   });
 
+  test("caller abre Dividir e Abrir no evento e cai no evento certo", async ({ page }) => {
+    await login(page, "792", s.caller, { roles: ["caller"] });
+    await page.goto("/staff/splits");
+    await esperarCarga(page);
+
+    // Dividir da fila: o link leva ao Acerto do evento daquela linha, não de outro.
+    await page.getByRole("link", { name: `Dividir no evento ${s.sem.name}` }).click();
+    await expect(page).toHaveURL(new RegExp(`evento=${s.sem.id}`));
+    await expect(page.getByRole("tab", { name: "Acerto" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText(s.sem.name).first()).toBeVisible();
+
+    // Abrir no evento, a partir do diálogo de uma leva confirmada.
+    await page.goto("/staff/splits");
+    await esperarCarga(page);
+    await bloco(page, "Levas confirmadas").getByRole("button", { name: `Ver quem recebeu na leva 1 de ${s.paga.name}` }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("link", { name: "Abrir no evento" }).click();
+    await expect(page).toHaveURL(new RegExp(`evento=${s.paga.id}`));
+    await expect(page.getByRole("tab", { name: "Acerto" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText(s.paga.name).first()).toBeVisible();
+  });
+
   test("staff vê eventos de outro dono, e o botão de evento do caller leva ao Acerto", async ({ page }) => {
     await login(page, "791", s.staff, { roles: ["staff"] });
     await page.goto(`/staff/splits?eventId=${s.paga.id}`);
     await esperarCarga(page);
-    await expect(linhasDe(bloco(page, "Pagos"), s.paga.name)).toHaveCount(1);
-    await expect(bloco(page, "Falta dividir")).toContainText("Nada pendente");
+    await expect(linhasDe(bloco(page, "Levas confirmadas"), s.paga.name)).toHaveCount(1);
+    await expect(bloco(page, "Falta dividir")).toContainText("Nenhuma pendência com esses filtros.");
 
     // Pelo menu de evento, com a busca de pessoa disponível para a staff.
     await page.goto("/staff/splits");
     await esperarCarga(page);
     await escolherEvento(page, s.desfeita.name);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
-    await expect(bloco(page, "Pagos")).toContainText(s.desfeita.name);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas")).toContainText(s.desfeita.name);
   });
 
   test("membro é recusado e não vê o item do menu", async ({ page }) => {
@@ -263,7 +295,7 @@ test.describe("página de levas (TASK-103)", () => {
     await login(page, "792", s.caller, { roles: ["caller"] });
     await page.goto("/staff/splits");
     await esperarCarga(page);
-    await bloco(page, "Pagos").getByRole("button", { name: `Ver quem recebeu na leva 1 de ${s.paga.name}` }).click();
+    await bloco(page, "Levas confirmadas").getByRole("button", { name: `Ver quem recebeu na leva 1 de ${s.paga.name}` }).click();
 
     const dialogo = page.getByRole("dialog");
     await expect(dialogo.getByRole("heading", { name: "Leva 1", exact: true })).toBeVisible();
@@ -285,7 +317,7 @@ test.describe("página de levas (TASK-103)", () => {
     const naCarteira = await valorDoAcerto(acerto, "Na carteira");
     await page.goto("/staff/splits");
     await esperarCarga(page);
-    const linha = linhasDe(bloco(page, "Pagos"), s.paga.name);
+    const linha = linhasDe(bloco(page, "Levas confirmadas"), s.paga.name);
     await expect(linha).toContainText(emJogo);
     await expect(linha).toContainText(naCarteira);
 
@@ -294,7 +326,7 @@ test.describe("página de levas (TASK-103)", () => {
     await page.getByRole("link", { name: "Ver levas deste evento" }).click();
     await esperarCarga(page);
     await expect(page).toHaveURL(new RegExp(`eventId=${s.paga.id}`));
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
   });
 
   test("leva estornada e pago desfeito aparecem identificados; dividir e continuar rascunho levam ao Acerto", async ({ page }) => {
@@ -302,7 +334,7 @@ test.describe("página de levas (TASK-103)", () => {
     await page.goto("/staff/splits");
     await esperarCarga(page);
 
-    await bloco(page, "Pagos").getByRole("button", { name: `Ver quem recebeu na leva 1 de ${s.estornada.name}` }).click();
+    await bloco(page, "Levas confirmadas").getByRole("button", { name: `Ver quem recebeu na leva 1 de ${s.estornada.name}` }).click();
     await expect(page.getByRole("dialog")).toContainText("Leva estornada");
     await page.keyboard.press("Escape");
 
@@ -311,46 +343,74 @@ test.describe("página de levas (TASK-103)", () => {
     await expect(page.getByRole("tab", { name: "Acerto" })).toHaveAttribute("aria-selected", "true");
   });
 
+  test("leva: foco vai ao título ao abrir, volta ao botão ao fechar, e o voltar não reabre a leva fechada", async ({ page }) => {
+    await login(page, "792", s.caller, { roles: ["caller"] });
+    await page.goto("/staff/splits");
+    await esperarCarga(page);
+    const botao = bloco(page, "Levas confirmadas").getByRole("button", { name: `Ver quem recebeu na leva 1 de ${s.paga.name}` });
+    const dialogo = page.getByRole("dialog");
+
+    await botao.click();
+    await expect(dialogo).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Leva 1", exact: true })).toBeFocused();
+
+    // Fechar troca a entrada do histórico: o voltar leva à lista, e não reabre a leva.
+    // Dois "Fechar" no diálogo (o X e o do rodapé): o do rodapé é o último.
+    await dialogo.getByRole("button", { name: "Fechar", exact: true }).last().click();
+    await expect(dialogo).toHaveCount(0);
+    await expect(botao).toBeFocused();
+    await page.goBack();
+    await expect(page).not.toHaveURL(/leva=/);
+    await expect(dialogo).toHaveCount(0);
+
+    // Voltar com a leva aberta fecha a leva.
+    await botao.click();
+    await expect(dialogo).toBeVisible();
+    await page.goBack();
+    await expect(page).not.toHaveURL(/leva=/);
+    await expect(dialogo).toHaveCount(0);
+  });
+
   test("filtros no endereço: situação, evento e período (caller)", async ({ page }) => {
     await login(page, "792", s.caller, { roles: ["caller"] });
 
     await page.goto("/staff/splits?situation=pending");
     await esperarCarga(page);
-    await expect(bloco(page, "Pagos")).toHaveCount(0);
+    await expect(bloco(page, "Levas confirmadas")).toHaveCount(0);
     await expect(bloco(page, "Falta dividir").locator("tbody tr")).toHaveCount(3);
 
     await page.goto("/staff/splits?situation=reversed");
     await esperarCarga(page);
     await expect(bloco(page, "Falta dividir")).toHaveCount(0);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
-    await expect(bloco(page, "Pagos")).toContainText(s.estornada.name);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas")).toContainText(s.estornada.name);
 
     await page.goto("/staff/splits?situation=paid_undone");
     await esperarCarga(page);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
-    await expect(bloco(page, "Pagos")).toContainText(s.desfeita.name);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas")).toContainText(s.desfeita.name);
 
     await page.goto("/staff/splits?situation=confirmed");
     await esperarCarga(page);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
-    await expect(bloco(page, "Pagos")).toContainText(s.paga.name);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas")).toContainText(s.paga.name);
 
     await page.goto(`/staff/splits?eventId=${s.paga.id}`);
     await esperarCarga(page);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
-    await expect(bloco(page, "Falta dividir")).toContainText("Nada pendente");
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Falta dividir")).toContainText("Nenhuma pendência com esses filtros.");
 
     await page.goto("/staff/splits?from=2000-01-01&to=2000-01-02");
     await esperarCarga(page);
-    await expect(bloco(page, "Pagos")).toContainText("Nenhuma leva com esses filtros.");
-    await expect(bloco(page, "Falta dividir")).toContainText("Nada pendente");
+    await expect(bloco(page, "Levas confirmadas")).toContainText("Nenhuma leva com esses filtros.");
+    await expect(bloco(page, "Falta dividir")).toContainText("Nenhuma pendência com esses filtros.");
 
     // Pela tela: a situação escolhida vai para o endereço e troca a lista.
     await page.goto("/staff/splits");
     await esperarCarga(page);
     await escolherSituacao(page, "Estornada");
     await expect(page).toHaveURL(/situation=reversed/);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
   });
 
   test("caller não acha evento de outra pessoa na busca", async ({ page }) => {
@@ -377,13 +437,13 @@ test.describe("página de levas (TASK-103)", () => {
     });
     await page.goto("/staff/splits");
     await esperarCarga(page);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(2);
-    await expect(bloco(page, "Pagos")).toContainText("2 levas carregadas");
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(2);
+    await expect(bloco(page, "Levas confirmadas")).toContainText("2 levas carregadas");
 
-    await bloco(page, "Pagos").getByRole("button", { name: "Carregar mais" }).click();
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(3);
-    await expect(bloco(page, "Pagos")).toContainText("3 levas no total");
-    await expect(bloco(page, "Pagos").getByRole("button", { name: "Carregar mais" })).toHaveCount(0);
+    await bloco(page, "Levas confirmadas").getByRole("button", { name: "Carregar mais" }).click();
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(3);
+    await expect(bloco(page, "Levas confirmadas")).toContainText("3 levas no total");
+    await expect(bloco(page, "Levas confirmadas").getByRole("button", { name: "Carregar mais" })).toHaveCount(0);
     await page.unroute(/\/api\/loot-splits\?/);
   });
 
@@ -398,12 +458,12 @@ test.describe("página de levas (TASK-103)", () => {
     });
     await page.goto("/staff/splits");
     await escolherSituacao(page, "Estornada");
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
     liberar();
     await page.waitForTimeout(300);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(1);
-    await expect(bloco(page, "Pagos")).toContainText(s.estornada.name);
-    await expect(bloco(page, "Pagos")).not.toContainText(s.desfeita.name);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(1);
+    await expect(bloco(page, "Levas confirmadas")).toContainText(s.estornada.name);
+    await expect(bloco(page, "Levas confirmadas")).not.toContainText(s.desfeita.name);
     await page.unroute(/\/api\/loot-splits\?/);
   });
 
@@ -419,11 +479,11 @@ test.describe("página de levas (TASK-103)", () => {
       await route.continue();
     });
     await page.goto("/staff/splits");
-    const erro = bloco(page, "Pagos").getByRole("alert");
+    const erro = bloco(page, "Levas confirmadas").getByRole("alert");
     await expect(erro).toContainText("Falha ao buscar as levas.");
-    await bloco(page, "Pagos").getByRole("button", { name: "Tentar de novo" }).click();
+    await bloco(page, "Levas confirmadas").getByRole("button", { name: "Tentar de novo" }).click();
     await esperarCarga(page);
-    await expect(bloco(page, "Pagos").locator("tbody tr")).toHaveCount(3);
+    await expect(bloco(page, "Levas confirmadas").locator("tbody tr")).toHaveCount(3);
     await page.unroute(/\/api\/loot-splits\?/);
   });
 });
