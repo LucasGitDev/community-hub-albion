@@ -511,3 +511,35 @@ test("fechamento passa com o diálogo simples aberto: a recusa da API vira campo
   expect(ev.status).toBe("open");
   expect(ev.signupsCloseAt).toBeNull();
 });
+
+test("diálogo de horário: os dois campos alinhados e o rótulo do fechamento numa linha no desktop", async ({ page, browser }) => {
+  test.skip(test.info().project.name !== "desktop", "medida de desktop");
+  const run = `${tag()}${Date.now().toString(36)}`;
+  await login(page, "421", `alinha${run}`, { roles: ["caller"] });
+  const templateId = await createTemplate(browser, run, `Alinha ${run}`);
+  const eventId = await createEvent(page, templateId, `Alinha ${run}`);
+  await openEventPanel(page, eventId);
+  await panel(page).getByRole("button", { name: "Mudar horário" }).click();
+  const d = dialog(page);
+  await expect(d.getByLabel("Início previsto", { exact: true })).toBeVisible();
+  const starts = await d.getByLabel("Início previsto", { exact: true }).boundingBox();
+  const closes = await d.getByLabel("Fechamento das inscrições", { exact: true }).boundingBox();
+  expect(Math.abs(starts!.y - closes!.y)).toBeLessThanOrEqual(1);
+  // Rótulo do fechamento em uma linha: a altura do rótulo não passa de uma linha de texto-sm (20px).
+  const label = await d.getByText("Fechamento das inscrições", { exact: true }).evaluate((el) => (el as HTMLElement).offsetHeight);
+  expect(label).toBeLessThanOrEqual(20);
+});
+
+test("botão Mudar horário no celular: o ícone encosta na margem do texto de cima", async ({ page, browser }) => {
+  test.skip(test.info().project.name !== "mobile", "medida de celular");
+  const run = `${tag()}${Date.now().toString(36)}`;
+  await login(page, "422", `margem${run}`, { roles: ["caller"] });
+  const templateId = await createTemplate(browser, run, `Margem ${run}`);
+  const eventId = await createEvent(page, templateId, `Margem ${run}`);
+  await openEventPanel(page, eventId);
+  const meta = page.locator("section[aria-labelledby='staff-events-detail'] p").filter({ hasText: "caller" }).first();
+  const icon = panel(page).getByRole("button", { name: "Mudar horário" }).locator("svg");
+  const metaBox = await meta.boundingBox();
+  const iconBox = await icon.boundingBox();
+  expect(Math.abs(iconBox!.x - metaBox!.x)).toBeLessThanOrEqual(1);
+});
