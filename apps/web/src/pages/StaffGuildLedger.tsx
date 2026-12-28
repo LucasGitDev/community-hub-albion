@@ -5,24 +5,24 @@ import { toast } from "sonner";
 import { fetchEventBoard } from "@/api/events";
 import { errorText } from "@/api/http";
 import { downloadGuildLedgerCsv, fetchGuildLedgerPage, type GuildLedgerRowView } from "@/api/guild-ledger";
-import { EmptyState, PageHeader, Panel } from "@/components/display";
+import { EmptyState, Panel } from "@/components/display";
 import { LedgerTable } from "@/components/ledger";
 import { GuildLedgerEntryDialog } from "@/components/GuildLedgerEntryDialog";
-import { GuildLedgerFilters, type EventoEscolhido, type PessoaEscolhida } from "@/components/GuildLedgerFilters";
+import { GuildLedgerFilters, type ChosenEvent, type ChosenPerson } from "@/components/GuildLedgerFilters";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { contarFiltros, filtrosDaUrl, filtrosParaQuery, type FiltrosExtrato } from "@/lib/guild-ledger-filters";
+import { countActiveFilters, filtersFromUrl, filtersToQuery, type LedgerFilters } from "@/lib/guild-ledger-filters";
 
-/** Resposta da carga atual, marcada com a query que a pediu: resposta de filtro antigo nunca entra na tela. */
-interface Carga {
-  chave: string;
+/** Resposta da carga atual, marcada com a chave da query que a pediu: resposta de filtro antigo nunca entra na tela. */
+interface Load {
+  key: string;
   entries: GuildLedgerRowView[];
   nextCursor: string | null;
-  erro: string | null;
-  erroMais: string | null;
+  error: string | null;
+  moreError: string | null;
 }
 
-const DESTAQUE_MS = 2500;
+const HIGHLIGHT_MS = 2500;
 
 /**
  * Extrato da guilda (TASK-099): todos os lançamentos de prata e Buffunfa, do mais novo para o mais antigo.
@@ -31,37 +31,37 @@ const DESTAQUE_MS = 2500;
  */
 export function StaffGuildLedger() {
   const [params, setParams] = useSearchParams();
-  const filtros = useMemo(() => filtrosDaUrl(params), [params]);
-  const query = filtrosParaQuery(filtros);
-  const chave = query.toString();
-  const temFiltro = contarFiltros(filtros) > 0;
+  const filters = useMemo(() => filtersFromUrl(params), [params]);
+  const query = filtersToQuery(filters);
+  const key = query.toString();
+  const hasFilter = countActiveFilters(filters) > 0;
 
-  const [carga, setCarga] = useState<Carga | null>(null);
-  const [tentativa, setTentativa] = useState(0);
-  const [maisCarregando, setMaisCarregando] = useState(false);
-  const [baixando, setBaixando] = useState(false);
-  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
-  const [destaque, setDestaque] = useState<string | null>(null);
-  const [detalhe, setDetalhe] = useState<string | null>(null);
-  const [pessoaEscolhida, setPessoaEscolhida] = useState<PessoaEscolhida | null>(null);
-  const [eventoEscolhido, setEventoEscolhido] = useState<EventoEscolhido | null>(null);
-  const maisRef = useRef<AbortController | null>(null);
+  const [load, setLoad] = useState<Load | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [chosenPerson, setChosenPerson] = useState<ChosenPerson | null>(null);
+  const [chosenEvent, setChosenEvent] = useState<ChosenEvent | null>(null);
+  const moreRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Carga da primeira página. Cada filtro novo cancela a anterior; a resposta só vale para a chave dela.
   useEffect(() => {
-    const controle = new AbortController();
-    fetchGuildLedgerPage(new URLSearchParams(chave), { signal: controle.signal })
-      .then((page) => setCarga({ chave, entries: page.entries, nextCursor: page.nextCursor, erro: null, erroMais: null }))
+    const controller = new AbortController();
+    fetchGuildLedgerPage(new URLSearchParams(key), { signal: controller.signal })
+      .then((page) => setLoad({ key, entries: page.entries, nextCursor: page.nextCursor, error: null, moreError: null }))
       .catch((e: unknown) => {
-        if (controle.signal.aborted) return;
-        setCarga({ chave, entries: [], nextCursor: null, erro: errorText(e, "Não foi possível carregar o extrato."), erroMais: null });
+        if (controller.signal.aborted) return;
+        setLoad({ key, entries: [], nextCursor: null, error: errorText(e, "Não foi possível carregar o extrato."), moreError: null });
       });
     return () => {
-      controle.abort();
-      maisRef.current?.abort();
+      controller.abort();
+      moreRef.current?.abort();
     };
-  }, [chave, tentativa]);
+  }, [key, attempt]);
 
   // Cancela o timer do destaque ao sair da tela.
   useEffect(
@@ -71,187 +71,190 @@ export function StaffGuildLedger() {
     [],
   );
 
-  // Rola até o lançamento destacado. Movimento curto, e sem rolagem animada para quem pediu menos movimento.
+  // Rola até o lançamento destacado. Sem rolagem animada para quem pediu menos movimento.
   useEffect(() => {
-    if (!destaque) return;
-    const reduzir = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById(`lancamento-${destaque}`)?.scrollIntoView({ block: "center", behavior: reduzir ? "auto" : "smooth" });
+    if (!highlight) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(`lancamento-${highlight}`)?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setDestaque(null), DESTAQUE_MS);
-  }, [destaque]);
+    timerRef.current = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
+  }, [highlight]);
 
   // Nome do evento quando ele vem da URL (link da Central ou do Acerto) e nenhuma linha ainda o mostrou.
   useEffect(() => {
-    if (!filtros.evento || eventoEscolhido?.id === filtros.evento) return;
-    let vivo = true;
+    if (!filters.event || chosenEvent?.id === filters.event) return;
+    let alive = true;
     fetchEventBoard()
       .then((board) => {
-        const achado = board.events.find((e) => e.id === filtros.evento);
-        if (vivo && achado) setEventoEscolhido({ id: achado.id, name: achado.name, code: achado.code });
+        const found = board.events.find((e) => e.id === filters.event);
+        if (alive && found) setChosenEvent({ id: found.id, name: found.name, code: found.code });
       })
       .catch(() => undefined);
     return () => {
-      vivo = false;
+      alive = false;
     };
-  }, [filtros.evento, eventoEscolhido?.id]);
+  }, [filters.event, chosenEvent?.id]);
 
-  const atual = carga?.chave === chave ? carga : null;
+  const current = load?.key === key ? load : null;
 
-  function mudar(patch: Partial<FiltrosExtrato>) {
-    setParams(filtrosParaQuery({ ...filtros, ...patch }));
+  function change(patch: Partial<LedgerFilters>) {
+    setParams(filtersToQuery({ ...filters, ...patch }));
   }
 
-  function limpar() {
-    setPessoaEscolhida(null);
-    setEventoEscolhido(null);
+  function clearFilters() {
+    setChosenPerson(null);
+    setChosenEvent(null);
     setParams(new URLSearchParams());
   }
 
-  function tentarDeNovo() {
-    setCarga(null);
-    setTentativa((n) => n + 1);
+  function retry() {
+    setLoad(null);
+    setAttempt((n) => n + 1);
   }
 
-  async function carregarMais() {
-    if (!atual?.nextCursor || maisCarregando) return;
-    const alvo = chave;
-    const controle = new AbortController();
-    maisRef.current = controle;
-    setMaisCarregando(true);
+  async function loadMore() {
+    if (!current?.nextCursor || loadingMore) return;
+    const target = key;
+    const controller = new AbortController();
+    moreRef.current = controller;
+    setLoadingMore(true);
     try {
-      const page = await fetchGuildLedgerPage(new URLSearchParams(alvo), { cursor: atual.nextCursor, signal: controle.signal });
+      const page = await fetchGuildLedgerPage(new URLSearchParams(target), { cursor: current.nextCursor, signal: controller.signal });
       // Só o cursor avança; o que já está na tela fica (paginação é acúmulo, não troca).
-      setCarga((prev) => (prev && prev.chave === alvo ? { ...prev, entries: [...prev.entries, ...page.entries], nextCursor: page.nextCursor, erroMais: null } : prev));
+      setLoad((prev) => (prev && prev.key === target ? { ...prev, entries: [...prev.entries, ...page.entries], nextCursor: page.nextCursor, moreError: null } : prev));
     } catch (e) {
-      if (!controle.signal.aborted) {
-        setCarga((prev) => (prev && prev.chave === alvo ? { ...prev, erroMais: errorText(e, "Não foi possível carregar mais lançamentos.") } : prev));
+      if (!controller.signal.aborted) {
+        setLoad((prev) => (prev && prev.key === target ? { ...prev, moreError: errorText(e, "Não foi possível carregar mais lançamentos.") } : prev));
       }
     } finally {
-      setMaisCarregando(false);
+      setLoadingMore(false);
     }
   }
 
-  function abrirLancamento(id: string) {
-    if (atual?.entries.some((e) => e.id === id)) {
-      setDetalhe(null);
-      setDestaque(id);
+  function openEntry(id: string) {
+    if (current?.entries.some((e) => e.id === id)) {
+      setDetail(null);
+      setHighlight(id);
       return;
     }
-    setDetalhe(id);
+    setDetail(id);
   }
 
-  async function exportar() {
-    setBaixando(true);
+  async function exportCsv() {
+    setDownloading(true);
     try {
       await downloadGuildLedgerCsv(query);
     } catch (e) {
       toast.error(errorText(e, "Não foi possível baixar o CSV."));
     } finally {
-      setBaixando(false);
+      setDownloading(false);
     }
   }
 
   // Nome da pessoa: o escolhido na busca, ou o que a própria lista já mostrou para esse id.
-  const pessoa: PessoaEscolhida | null = filtros.pessoa
-    ? pessoaEscolhida?.id === filtros.pessoa
-      ? pessoaEscolhida
-      : (atual?.entries.find((e) => e.person.id === filtros.pessoa)?.person ?? { id: filtros.pessoa, name: "Pessoa escolhida" })
+  const person: ChosenPerson | null = filters.person
+    ? chosenPerson?.id === filters.person
+      ? chosenPerson
+      : (current?.entries.find((e) => e.person.id === filters.person)?.person ?? { id: filters.person, name: "Pessoa escolhida" })
     : null;
-  const doExtrato = atual?.entries.find((e) => e.event?.id === filtros.evento)?.event;
-  const evento: EventoEscolhido | null = filtros.evento
-    ? eventoEscolhido?.id === filtros.evento
-      ? eventoEscolhido
-      : (doExtrato ?? { id: filtros.evento, name: "Evento escolhido", code: "" })
+  const eventFromRows = current?.entries.find((e) => e.event?.id === filters.event)?.event;
+  const event: ChosenEvent | null = filters.event
+    ? chosenEvent?.id === filters.event
+      ? chosenEvent
+      : (eventFromRows ?? { id: filters.event, name: "Evento escolhido", code: "" })
     : null;
 
-  const podeExportar = !!atual && !atual.erro && atual.entries.length > 0 && !baixando;
+  const canExport = !!current && !current.error && current.entries.length > 0 && !downloading;
 
   return (
     <>
-      <PageHeader
-        title="Extrato da guilda"
-        description="Todos os lançamentos de prata e Buffunfa, do mais novo para o mais antigo. Só leitura: ajuste é feito pela manutenção."
-        action={
-          <Button type="button" variant="outline" className="press min-h-11 md:min-h-9" onClick={() => void exportar()} disabled={!podeExportar}>
-            {baixando ? <Loader2 className="animate-spin" /> : <Download />}
-            {baixando ? "Baixando…" : "Exportar CSV"}
+      {/* Cabeçalho próprio (mesmas classes do PageHeader): o botão de CSV fica na linha do título também no celular. */}
+      <header className="mb-6 border-b pb-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 max-w-2xl">
+            <h1 className="text-xl font-semibold">Extrato da guilda</h1>
+            <p className="mt-1 text-muted-foreground">Quem recebeu, pagou ou teve prata e Buffunfa estornadas. Só leitura.</p>
+          </div>
+          <Button type="button" variant="outline" aria-label="Exportar CSV" className="press size-11 shrink-0 md:h-9 md:w-auto md:px-4" onClick={() => void exportCsv()} disabled={!canExport}>
+            {downloading ? <Loader2 className="animate-spin" /> : <Download />}
+            <span className="hidden md:inline">{downloading ? "Baixando…" : "Exportar CSV"}</span>
           </Button>
-        }
-      />
+        </div>
+      </header>
 
       <div className="space-y-4">
         <GuildLedgerFilters
-          filtros={filtros}
-          onChange={mudar}
-          onClear={limpar}
-          pessoa={pessoa}
-          evento={evento}
-          onPickPessoa={(p) => {
-            setPessoaEscolhida(p);
-            mudar({ pessoa: p?.id ?? null });
+          filters={filters}
+          onChange={change}
+          onClear={clearFilters}
+          person={person}
+          event={event}
+          onPickPerson={(p) => {
+            setChosenPerson(p);
+            change({ person: p?.id ?? null });
           }}
-          onPickEvento={(e) => {
-            setEventoEscolhido(e);
-            mudar({ evento: e?.id ?? null });
+          onPickEvent={(e) => {
+            setChosenEvent(e);
+            change({ event: e?.id ?? null });
           }}
-          expanded={filtrosAbertos}
-          onToggle={() => setFiltrosAbertos((aberto) => !aberto)}
+          expanded={mobileOpen}
+          onToggle={() => setMobileOpen((open) => !open)}
         />
 
         <Panel title="Lançamentos" titleId="guild-ledger-title" className="overflow-hidden">
-          <Conteudo
-            atual={atual}
-            temFiltro={temFiltro}
-            destaque={destaque}
-            maisCarregando={maisCarregando}
-            onRetry={tentarDeNovo}
-            onLimpar={limpar}
-            onMais={() => void carregarMais()}
-            onOpenEntry={abrirLancamento}
+          <Content
+            current={current}
+            hasFilter={hasFilter}
+            highlight={highlight}
+            loadingMore={loadingMore}
+            onRetry={retry}
+            onClear={clearFilters}
+            onMore={() => void loadMore()}
+            onOpenEntry={openEntry}
           />
         </Panel>
       </div>
 
-      <GuildLedgerEntryDialog entryId={detalhe} onClose={() => setDetalhe(null)} onOpenEntry={abrirLancamento} />
+      <GuildLedgerEntryDialog entryId={detail} onClose={() => setDetail(null)} onOpenEntry={openEntry} />
     </>
   );
 }
 
-function Conteudo({
-  atual,
-  temFiltro,
-  destaque,
-  maisCarregando,
+function Content({
+  current,
+  hasFilter,
+  highlight,
+  loadingMore,
   onRetry,
-  onLimpar,
-  onMais,
+  onClear,
+  onMore,
   onOpenEntry,
 }: {
-  atual: Carga | null;
-  temFiltro: boolean;
-  destaque: string | null;
-  maisCarregando: boolean;
+  current: Load | null;
+  hasFilter: boolean;
+  highlight: string | null;
+  loadingMore: boolean;
   onRetry: () => void;
-  onLimpar: () => void;
-  onMais: () => void;
+  onClear: () => void;
+  onMore: () => void;
   onOpenEntry: (id: string) => void;
 }) {
-  if (!atual) return <Esqueleto />;
+  if (!current) return <Skeletons />;
 
-  if (atual.erro) {
+  if (current.error) {
     // Erro de filtro (parâmetro inválido na URL) traz a mensagem da API e a saída "Limpar filtros".
     return (
       <div className="space-y-3 p-6 text-center">
         <p role="alert" className="text-sm text-destructive">
-          {atual.erro}
+          {current.error}
         </p>
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="outline" className="press min-h-11 md:min-h-9" onClick={onRetry}>
             <RefreshCw />
             Tentar de novo
           </Button>
-          {temFiltro && (
-            <Button variant="ghost" className="press min-h-11 md:min-h-9" onClick={onLimpar}>
+          {hasFilter && (
+            <Button variant="ghost" className="press min-h-11 md:min-h-9" onClick={onClear}>
               Limpar filtros
             </Button>
           )}
@@ -260,15 +263,15 @@ function Conteudo({
     );
   }
 
-  if (atual.entries.length === 0) {
-    return temFiltro ? (
+  if (current.entries.length === 0) {
+    return hasFilter ? (
       <div className="p-5">
         <EmptyState
           icon={<Receipt />}
           title="Nenhum lançamento com esses filtros."
           description="Tire um filtro ou troque o período para ver mais."
           action={
-            <Button variant="outline" className="press min-h-11 md:min-h-9" onClick={onLimpar}>
+            <Button variant="outline" className="press min-h-11 md:min-h-9" onClick={onClear}>
               Limpar filtros
             </Button>
           }
@@ -281,16 +284,16 @@ function Conteudo({
     );
   }
 
-  const quantidade = atual.entries.length;
+  const count = current.entries.length;
   return (
     <>
-      <LedgerTable entries={atual.entries} showAuthor guild={{ highlightId: destaque, onOpenEntry }} />
-      {atual.erroMais && (
+      <LedgerTable entries={current.entries} showAuthor guild={{ highlightId: highlight, onOpenEntry }} />
+      {current.moreError && (
         <div className="flex flex-wrap items-center gap-3 border-t border-destructive/40 bg-destructive/10 px-5 py-2.5 text-xs text-destructive">
           <span role="alert" className="min-w-0 flex-1">
-            {atual.erroMais}
+            {current.moreError}
           </span>
-          <Button variant="outline" size="sm" className="press min-h-11 md:min-h-8" onClick={onMais} disabled={maisCarregando}>
+          <Button variant="outline" size="sm" className="press min-h-11 md:h-8 md:min-h-8" onClick={onMore} disabled={loadingMore}>
             <RefreshCw />
             Tentar de novo
           </Button>
@@ -298,13 +301,13 @@ function Conteudo({
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 text-xs text-muted-foreground">
         <span className="num">
-          {quantidade} {quantidade === 1 ? "lançamento" : "lançamentos"}
-          {atual.nextCursor ? " carregados" : " no total"}
+          {count} {count === 1 ? "lançamento" : "lançamentos"}
+          {current.nextCursor ? " carregados" : " no total"}
         </span>
-        {atual.nextCursor && (
-          <Button variant="outline" size="sm" className="press min-h-11 md:min-h-8" onClick={onMais} disabled={maisCarregando}>
-            {maisCarregando && <Loader2 className="animate-spin" />}
-            {maisCarregando ? "Carregando…" : "Carregar mais"}
+        {current.nextCursor && (
+          <Button variant="outline" size="sm" className="press min-h-11 md:h-8 md:min-h-8" onClick={onMore} disabled={loadingMore}>
+            {loadingMore && <Loader2 className="animate-spin" />}
+            {loadingMore ? "Carregando…" : "Carregar mais"}
           </Button>
         )}
       </div>
@@ -312,7 +315,7 @@ function Conteudo({
   );
 }
 
-function Esqueleto() {
+function Skeletons() {
   return (
     <div className="divide-y" aria-busy aria-label="Carregando lançamentos">
       {[0, 1, 2, 3, 4, 5].map((i) => (
