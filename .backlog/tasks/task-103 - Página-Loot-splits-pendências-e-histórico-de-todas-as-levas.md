@@ -1,9 +1,10 @@
 ---
 id: TASK-103
 title: 'Página Loot splits: pendências e histórico de todas as levas'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:50'
+updated_date: '2026-12-28 16:46'
 labels: []
 milestone: m-12
 dependencies:
@@ -49,3 +50,9 @@ Proposta do agent: manter a fila prevista e somar o histórico que fez falta ao 
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Parte 1, servidor: rota de leitura que junta o que falta fechar (evento finalizado sem split e rascunho) e as levas confirmadas, com filtros e cursor, respeitando dono do evento para caller. Parte 2, painel: página em /staff/splits no lugar da vazia, reaproveitando os filtros no endereço do extrato (TASK-099) e o conteúdo da aba Acerto. Só leitura, sem migration.
+<!-- SECTION:PLAN:END -->
