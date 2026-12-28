@@ -19,10 +19,13 @@ import { cn } from "@/lib/utils";
  * Quem recebeu numa leva confirmada (TASK-097): pago no jogo ou na carteira, por quem e quando, e os
  * totais de cada grupo. Staff e admin marcam uma, várias ou todas e desfazem o "pago no jogo"; o caller
  * só lê. Ninguém marca como pago depois da confirmação (SP4).
+ *
+ * `readOnly` (TASK-103, página de levas): mostra o mesmo conteúdo sem nenhuma ação, mesmo para a staff. Quem
+ * desfaz fica na aba Acerto do evento, e o rodapé aponta para lá.
  */
-export function SplitPayments({ eventId, split, index, onChanged }: { eventId: string; split: LootSplitDto; index: number; onChanged: () => void }) {
+export function SplitPayments({ eventId, split, index, onChanged, readOnly = false }: { eventId: string; split: LootSplitDto; index: number; onChanged: () => void; readOnly?: boolean }) {
   const { ability } = useCurrentUser();
-  const canUndo = ability.can("manage", "LootSplit");
+  const canUndo = !readOnly && ability.can("manage", "LootSplit");
   const recipients = recipientsOf(split);
   // Leva estornada (TASK-098): os valores deixam de valer, então não aparecem como totais de quem recebeu.
   const reversed = split.reversal !== null;
@@ -143,7 +146,11 @@ export function SplitPayments({ eventId, split, index, onChanged }: { eventId: s
         })}
       </ul>
 
-      {!canUndo && paid.length > 0 && <p className="border-t px-3 py-2 text-xs text-muted-foreground">Alguém marcado não recebeu no jogo? Peça para a staff desfazer.</p>}
+      {!canUndo && paid.length > 0 && (
+        <p className="border-t px-3 py-2 text-xs text-muted-foreground">
+          {readOnly ? "Para desfazer um pago no jogo, abra o evento e use a aba Acerto." : "Alguém marcado não recebeu no jogo? Peça para a staff desfazer."}
+        </p>
+      )}
 
       {confirming && (
         <UndoDialog
