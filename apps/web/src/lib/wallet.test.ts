@@ -32,6 +32,13 @@ describe("monthEarnings", () => {
       splits: 0,
     });
   });
+  it("leva estornada não conta como split recebido, mas o estorno continua no total (TASK-098)", () => {
+    const estornada = [
+      { ...silver, id: "c1", kind: "split_payout" as const, amount: 700n, createdAt: at(2026, 8, 9) },
+      { ...silver, id: "r1", kind: "reversal" as const, reversalOf: "c1", amount: -700n, createdAt: at(2026, 8, 10), referenceType: "loot_split" as const },
+    ];
+    expect(monthEarnings([...entries, ...estornada], new Date(2026, 8, 15))).toEqual({ total: 1_900n, splits: 2 });
+  });
   it("mês sem lançamento dá zero", () => {
     expect(monthEarnings(entries, new Date(2026, 5, 1))).toEqual({ total: 0n, splits: 0 });
   });
@@ -43,6 +50,14 @@ describe("lastSplit", () => {
   });
   it("último split é o de prata: a Buffunfa mais nova não rouba o lugar (F6-1)", () => {
     expect(lastSplit(entries)?.amount).toBe(2_000n);
+  });
+  it("split estornado não é o último recebido (TASK-098)", () => {
+    const list = [
+      { ...silver, id: "a", kind: "split_payout" as const, amount: 100n, createdAt: at(2026, 8, 1) },
+      { ...silver, id: "b", kind: "split_payout" as const, amount: 900n, createdAt: at(2026, 8, 2) },
+      { ...silver, id: "r", kind: "reversal" as const, reversalOf: "b", amount: -900n, createdAt: at(2026, 8, 3) },
+    ];
+    expect(lastSplit(list)?.amount).toBe(100n);
   });
   it("sem split retorna null", () => {
     expect(lastSplit([entries[2]!])).toBeNull();
