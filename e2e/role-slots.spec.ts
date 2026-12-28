@@ -60,12 +60,12 @@ async function createTemplate(page: Page, name: string): Promise<void> {
       ],
     },
   });
-  expect(res.status()).toBe(201);
+  expect(res.status(), await res.text()).toBe(201);
 }
 
 test("caller aumenta vagas promovendo da espera, vê a recusa ao reduzir, e com o evento em andamento não promove", async ({ page, browser }) => {
   test.setTimeout(180_000);
-  const run = `${tag()}${Date.now().toString(36)}`;
+  const run = `${tag()}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const templateName = `Vagas ${run}`;
   const eventName = `Vagas do evento ${run}`;
 
@@ -110,7 +110,7 @@ test("caller aumenta vagas promovendo da espera, vê a recusa ao reduzir, e com 
   await expect(roster.getByText("Lista de espera desta role")).toBeVisible();
 
   // Fechado: só o cabeçalho com "Mudar vagas", sem campo nem Salvar.
-  const toggle = roster.getByRole("button", { name: "Mudar vagas de Tank" });
+  const toggle = roster.getByRole("button", { name: /vagas de Tank$/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(roster.getByLabel("Vagas de Tank", { exact: true })).toHaveCount(0);
   await shot(page, "fechado", roster);
@@ -188,10 +188,108 @@ test("caller aumenta vagas promovendo da espera, vê a recusa ao reduzir, e com 
   // Finalizado abre na aba do acerto; o roster fica na aba "Inscritos".
   await detail.getByRole("tab", { name: "Inscritos" }).click();
   await expect(roster.getByLabel("Vagas de Tank", { exact: true })).toHaveCount(0);
-  await expect(roster.getByRole("button", { name: "Mudar vagas de Tank" })).toHaveCount(0);
+  await expect(roster.getByRole("button", { name: /vagas de Tank$/ })).toHaveCount(0);
   await expect(roster.getByRole("button", { name: "Salvar vagas" })).toHaveCount(0);
   await expect(roster.getByText("3/4")).toBeVisible();
   await shot(page, "so-leitura", roster);
 
   await Promise.all([a, b, c, d].map((ctx) => ctx.close()));
+});
+
+/** Evento aberto com a role Tank (1 vaga, sem inscritos) e o roster do caller na tela. */
+async function openTankEvent(page: Page, staffIndex: string, callerIndex: string, run: string) {
+  const templateName = `Vagas ${run}`;
+  const eventName = `Vagas do evento ${run}`;
+  await login(page, staffIndex, `staff${run}`, { roles: ["staff"] });
+  await createTemplate(page, templateName);
+
+  await login(page, callerIndex, `caller${run}`, { roles: ["caller"] });
+  await page.goto("/staff/eventos");
+  await page.getByRole("button", { name: "Criar evento", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: new RegExp(templateName) }).click();
+  await dialog.getByLabel("Nome do evento").fill(eventName);
+  await dialog.getByRole("button", { name: "Criar evento" }).click();
+  await expect(page.getByText("Evento criado")).toBeVisible();
+  await page.getByRole("region", { name: "Eventos", exact: true }).getByRole("button", { name: new RegExp(eventName) }).click();
+  const detail = page.getByRole("region", { name: eventName });
+  await detail.getByRole("button", { name: "Abrir inscrições" }).click();
+  await expect(page.getByText("Inscrições abertas").first()).toBeVisible();
+  return { detail, roster: detail.getByRole("region", { name: "Role Tank" }) };
+}
+
+const SLOTS_PATCH = /\/api\/events\/[^/]+\/roles\/[^/]+\/slots$/;
+
+test("erro da API com a gravação em curso: o editor não fecha, mostra o erro e devolve o foco ao campo", async ({ page }) => {
+  test.setTimeout(120_000);
+  const run = `${tag()}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const { roster } = await openTankEvent(page, "096", "097", run);
+
+  const toggle = roster.getByRole("button", { name: /vagas de Tank$/ });
+  await toggle.click();
+  const close = roster.getByRole("button", { name: "Fechar vagas de Tank" });
+  await expect(close).toHaveAttribute("aria-expanded", "true");
+  const vagas = roster.getByLabel("Vagas de Tank", { exact: true });
+  await roster.getByRole("button", { name: "Acrescentar uma vaga em Tank" }).click();
+  await expect(vagas).toHaveValue("2");
+
+  // API atrasada e com 500: a gravação fica em curso por um tempo visível.
+  await page.route(SLOTS_PATCH, async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await new Promise((r) => setTimeout(r, 2500));
+    await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Falha simulada ao gravar as vagas." }) });
+  });
+
+  await roster.getByRole("button", { name: "Salvar vagas" }).click();
+  await expect(roster.getByRole("button", { name: "Salvando…" })).toBeVisible();
+  // Com a gravação em curso nada fecha: nem o botão do cabeçalho, nem Esc, nem Cancelar.
+  await close.click();
+  await page.keyboard.press("Escape");
+  await expect(roster.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  await expect(close).toHaveAttribute("aria-expanded", "true");
+  await expect(vagas).toBeVisible();
+
+  // Erro: a frase da API aparece, o número digitado fica e o foco volta ao campo.
+  await expect(roster.getByText("Falha simulada ao gravar as vagas.")).toBeVisible();
+  await expect(vagas).toHaveValue("2");
+  await expect(vagas).toBeFocused();
+  await expect(close).toHaveAttribute("aria-expanded", "true");
+  await shot(page, "erro-ao-salvar", roster);
+
+  // Recuperação: a API volta, salvar fecha e devolve o foco ao botão.
+  await page.unroute(SLOTS_PATCH);
+  await roster.getByRole("button", { name: "Salvar vagas" }).click();
+  await expect(page.getByText("Tank: 2 vagas", { exact: true })).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(roster.getByText("0/2")).toBeVisible();
+});
+
+test("editor pelo teclado: Enter abre no campo, Tab chega a Cancelar, Esc fecha e devolve o foco ao botão", async ({ page }) => {
+  test.setTimeout(120_000);
+  const run = `${tag()}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const { roster } = await openTankEvent(page, "098", "099", run);
+
+  const toggle = roster.getByRole("button", { name: /vagas de Tank$/ });
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  const vagas = roster.getByLabel("Vagas de Tank", { exact: true });
+  await expect(vagas).toBeFocused();
+  // Piso: com 1 vaga, o "−" fica desabilitado e o texto diz o motivo.
+  await expect(roster.getByRole("button", { name: "Tirar uma vaga de Tank" })).toBeDisabled();
+  await expect(roster.getByText("Mínimo de 1 vaga.")).toBeVisible();
+  // Teto: com 300 vagas, o "+" fica desabilitado e o texto diz o motivo.
+  await vagas.fill("300");
+  await expect(roster.getByRole("button", { name: "Acrescentar uma vaga em Tank" })).toBeDisabled();
+  await expect(roster.getByText("Máximo de 300 vagas.")).toBeVisible();
+  await vagas.fill("1");
+
+  // Sem mudança, Salvar fica fora da ordem de Tab: do campo, Tab vai a "+" e depois a Cancelar.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(roster.getByRole("button", { name: "Cancelar" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(vagas).toHaveCount(0);
 });
