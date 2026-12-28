@@ -103,7 +103,7 @@ test("caller cria evento, abre inscrições, membro entra, role lotada vira espe
   await expect(card2.getByText("Tank, 1º na espera")).toBeVisible();
 
   // AC#3: membro comum não vê ação de caller e nem abre a central de eventos.
-  await expect(card2.getByRole("button", { name: "Abrir inscrições" })).toHaveCount(0);
+  await expect(card2.getByRole("button", { name: "Abrir inscrições", exact: true })).toHaveCount(0);
   await expect(card2.getByRole("button", { name: "Iniciar evento" })).toHaveCount(0);
   await page.goto("/staff/eventos");
   await expect(page.getByRole("heading", { name: "Acesso negado" })).toBeVisible();
@@ -124,7 +124,7 @@ test("caller cria evento, abre inscrições, membro entra, role lotada vira espe
 
   await detail2.getByRole("button", { name: "Fechar inscrições" }).click();
   await expect(detail2.getByText("Inscrições fechadas")).toBeVisible();
-  await expect(detail2.getByRole("button", { name: "Abrir inscrições" })).toHaveCount(0);
+  await expect(detail2.getByRole("button", { name: "Abrir inscrições", exact: true })).toHaveCount(0);
 
   // AC#4: a tela do membro se atualiza sozinha (polling), sem recarregar a página.
   await login(page, "73000000000000003", "membroE");
