@@ -1,9 +1,10 @@
 ---
 id: TASK-094
 title: Editar horário do evento e reabrir inscrições fechadas
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:26'
+updated_date: '2026-12-28 20:19'
 labels: []
 milestone: m-12
 dependencies: []
@@ -47,3 +48,9 @@ Decisões ME1, ME7 e ME8 no doc-005. Evento atrasa, e hoje só nome e descriçã
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Servidor: um serviço muda início e fechamento (rascunho, aberto, fechado) e reabre inscrições fechadas antes do início, com agendamento, embed e timeline. Painel: edição na Central ao lado de nome e descrição, e botão de reabrir. ME1, ME7 e ME8.
+<!-- SECTION:PLAN:END -->
