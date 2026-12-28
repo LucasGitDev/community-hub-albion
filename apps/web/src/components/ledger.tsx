@@ -5,6 +5,7 @@ import { Pill, Amount, type Tone } from "@/components/display";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Link } from "react-router";
 
 /** Origem do lançamento: ícone + rótulo PT-BR + tom, nunca só cor. */
 const LEDGER_KIND_META: Record<LedgerEntryKind, { icon: ReactNode; tone: Tone }> = {
@@ -27,6 +28,21 @@ const LEDGER_KIND_META: Record<LedgerEntryKind, { icon: ReactNode; tone: Tone }>
 export interface LedgerRow extends Omit<MemberLedgerEntryDto, "amount" | "author"> {
   amount: bigint;
   author?: MemberLedgerEntryDto["author"];
+  /** Só o extrato geral traz a pessoa, o evento e o estorno que desfez a linha. */
+  person?: { id: string; name: string };
+  event?: { id: string; name: string; code: string } | null;
+  reversedBy?: string | null;
+}
+
+/**
+ * Modo do extrato geral (TASK-099). Sem esta prop a tabela é a de sempre (carteira e extrato do membro).
+ * Com ela, ganha a coluna Pessoa, a coluna Evento (link para a Central, já naquele evento), e "Estorno de" /
+ * "Estornado" viram botões que levam ao outro lançamento. Quem decide onde ele está (na lista ou num detalhe) é a página.
+ */
+export interface GuildLedgerTableOptions {
+  /** Lançamento destacado (rolado até ele e marcado). */
+  highlightId?: string | null;
+  onOpenEntry: (id: string) => void;
 }
 
 /**
@@ -36,7 +52,7 @@ export interface LedgerRow extends Omit<MemberLedgerEntryDto, "amount" | "author
  *
  * `showAuthor` é a única diferença: quem lê o próprio extrato não pergunta quem lançou.
  */
-export function LedgerTable({ entries, showAuthor = false }: { entries: LedgerRow[]; showAuthor?: boolean }) {
+export function LedgerTable({ entries, showAuthor = false, guild }: { entries: LedgerRow[]; showAuthor?: boolean; guild?: GuildLedgerTableOptions }) {
   // Estorno lançado na mesma página: risca o original em vez de deixar duas linhas que parecem contradição.
   const reversed = new Set(entries.map((e) => e.reversalOf).filter((id): id is string => !!id));
   return (
@@ -44,7 +60,9 @@ export function LedgerTable({ entries, showAuthor = false }: { entries: LedgerRo
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead className="hidden sm:table-cell">Data</TableHead>
+          {guild && <TableHead className="hidden sm:table-cell">Pessoa</TableHead>}
           <TableHead>Lançamento</TableHead>
+          {guild && <TableHead className="hidden md:table-cell">Evento</TableHead>}
           <TableHead className="hidden sm:table-cell">Moeda</TableHead>
           <TableHead className="hidden md:table-cell">Origem</TableHead>
           {showAuthor && <TableHead className="hidden lg:table-cell">Autor</TableHead>}
@@ -53,27 +71,71 @@ export function LedgerTable({ entries, showAuthor = false }: { entries: LedgerRo
       </TableHeader>
       <TableBody>
         {entries.map((e) => {
-          const isReversed = reversed.has(e.id);
+          const isReversed = reversed.has(e.id) || !!e.reversedBy;
           const meta = LEDGER_KIND_META[e.kind];
           const label = LEDGER_ENTRY_KIND_LABELS[e.kind];
           const maintenance = isMaintenanceLedgerEntry(e);
           // Só faz sentido com `author` presente; a carteira do membro não passa a coluna e nem o texto.
           const author = showAuthor ? describeLedgerAuthor({ ...e, amount: "0", author: e.author ?? null }) : null;
+          const highlighted = guild?.highlightId === e.id;
           return (
-            <TableRow key={e.id}>
+            <TableRow key={e.id} id={guild ? `lancamento-${e.id}` : undefined} className={cn(highlighted && "bg-accent")} data-highlighted={highlighted || undefined}>
               <TableCell className="num hidden text-sm text-muted-foreground sm:table-cell">{formatDateTime(e.createdAt)}</TableCell>
+              {guild && <TableCell className="hidden max-w-[11rem] text-sm font-medium break-words whitespace-normal sm:table-cell">{e.person?.name ?? "—"}</TableCell>}
               <TableCell className="w-full max-w-0 whitespace-normal">
                 {/* O motivo é justamente o que alguém vai questionar: deixa quebrar em duas linhas em vez de cortar. */}
                 <p className={cn("line-clamp-2 font-medium break-words", isReversed && "text-muted-foreground line-through")}>{e.memo ?? label}</p>
                 <p className={cn("text-xs break-words", e.kind === "reversal" ? "text-destructive" : "text-muted-foreground")}>
                   <span className="sm:hidden">{formatDateTime(e.createdAt)} · </span>
-                  {e.memo ? label : "Sem descrição"}
+                  {guild && e.person && <span className="font-medium text-foreground sm:hidden">{e.person.name} · </span>}
+                  {guild && e.reversalOf ? (
+                    <button type="button" className="press min-h-11 underline-offset-4 hover:underline md:min-h-0" onClick={() => guild.onOpenEntry(e.reversalOf!)}>
+                      Estorno de
+                    </button>
+                  ) : e.memo ? (
+                    label
+                  ) : (
+                    "Sem descrição"
+                  )}
                   {/* No celular as colunas Moeda e Autor não existem: descem pra cá em vez de sumir. */}
                   <span className="sm:hidden"> · {CURRENCY_LABELS[e.currency]}</span>
                   {author && <span className="lg:hidden"> · {author}</span>}
-                  {isReversed && " · estornado depois"}
+                  {guild && e.event && (
+                    <span className="md:hidden">
+                      {" · "}
+                      <Link className="underline-offset-4 hover:underline" to={`/staff/eventos?evento=${e.event.id}`}>
+                        {e.event.name}
+                      </Link>
+                    </span>
+                  )}
+                  {isReversed &&
+                    (guild ? (
+                      e.reversedBy ? (
+                        <>
+                          {" · "}
+                          <button type="button" className="press min-h-11 underline-offset-4 hover:underline md:min-h-0" onClick={() => guild.onOpenEntry(e.reversedBy!)}>
+                            Estornado
+                          </button>
+                        </>
+                      ) : (
+                        " · Estornado"
+                      )
+                    ) : (
+                      " · estornado depois"
+                    ))}
                 </p>
               </TableCell>
+              {guild && (
+                <TableCell className="hidden max-w-[12rem] text-sm break-words whitespace-normal md:table-cell">
+                  {e.event ? (
+                    <Link className="font-medium underline-offset-4 hover:underline" to={`/staff/eventos?evento=${e.event.id}`}>
+                      {e.event.name}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
+              )}
               {/* A moeda é coluna própria, não só a cor do número: cor sozinha não é rótulo (F6-27). */}
               <TableCell className="hidden sm:table-cell">
                 <CurrencyTag currency={e.currency} />
