@@ -215,6 +215,8 @@ async function openTankEvent(page: Page, staffIndex: string, callerIndex: string
   const detail = page.getByRole("region", { name: eventName });
   await detail.getByRole("button", { name: "Abrir inscrições" }).click();
   await expect(page.getByText("Inscrições abertas").first()).toBeVisible();
+  // Os toasts de criação e abertura cobrem o roster no celular: espera saírem antes de mexer no editor.
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
   return { detail, roster: detail.getByRole("region", { name: "Role Tank" }) };
 }
 
