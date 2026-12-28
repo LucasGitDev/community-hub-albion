@@ -25,6 +25,7 @@ import { canReadAnyWallet } from "@albion-hub/shared";
 import { Link } from "react-router";
 import { EventBuffunfaStep } from "@/components/EventBuffunfa";
 import { Amount } from "@/components/display";
+import { INLINE_LINK } from "@/components/ledger";
 import { Step } from "@/components/settlement-step";
 import { ReverseSplitDialog, SplitPayments } from "@/components/SplitPayments";
 import { isPaidInGame, recipientsOf } from "@/lib/split-payments";
@@ -128,7 +129,7 @@ export function EventSettlement({ event, onChanged, onDraftChange }: { event: Ev
       {/* TASK-099: o extrato geral mostra o que este evento gerou. Só para quem lê qualquer carteira. */}
       {canReadAnyWallet(ability) && (
         <div className="flex justify-end px-4 py-2">
-          <Link to={`/staff/extrato?eventId=${event.id}`} className="press inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline md:min-h-8">
+          <Link to={`/staff/extrato?eventId=${event.id}`} className={cn("press inline-flex min-h-11 items-center text-sm font-medium md:min-h-8", INLINE_LINK)}>
             Ver lançamentos deste evento
           </Link>
         </div>
