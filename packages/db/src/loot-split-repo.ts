@@ -1065,3 +1065,9 @@ export async function hasConfirmedLootSplit(db: Database | EventTx, eventId: str
     .limit(1);
   return rows.length > 0;
 }
+
+/** Levas pelo id, lidas com o mesmo `loadSplits` da aba Acerto: a página de levas soma com as mesmas contas (TASK-103). */
+export async function loadLootSplits(db: Database, ids: readonly string[]): Promise<Map<string, LootSplitDto>> {
+  if (ids.length === 0) return new Map();
+  return new Map((await loadSplits(db, inArray(lootSplits.id, [...ids]))).map((split) => [split.id, split]));
+}

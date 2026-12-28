@@ -241,6 +241,15 @@ export {
   type UpdateLootSplitResult,
 } from "./loot-split-repo.js";
 export {
+  listConfirmedLootSplits,
+  listPendingSettlements,
+  type ListConfirmedLootSplitsInput,
+  type ListPendingSettlementsInput,
+  type LootSplitBoardPage,
+  type LootSplitBoardScope,
+} from "./loot-split-board-repo.js";
+export { loadLootSplits } from "./loot-split-repo.js";
+export {
   cancelShopOrder,
   claimShopOrder,
   createShopItem,
