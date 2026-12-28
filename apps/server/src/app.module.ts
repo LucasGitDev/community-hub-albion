@@ -17,6 +17,7 @@ import { NickModule } from "./nick/nick.module.js";
 import { ShopModule } from "./shop/shop.module.js";
 import { TemplatesModule } from "./templates/templates.module.js";
 import type { TimelinePublisher } from "./domain/timeline.js";
+import type { DiscordGuildGateway } from "./bot/discord-guild.gateway.js";
 import { TimelineModule } from "./timeline/timeline.module.js";
 import { AllExceptionsFilter } from "./observability/all-exceptions.filter.js";
 import { requestLogging } from "./observability/request-logging.middleware.js";
@@ -34,6 +35,8 @@ export interface AppModuleOptions {
   summoner?: EventSummoner;
   /** Dublê da timeline (TASK-076): testes de integração passam um `FakeTimelinePublisher` para afirmar o que foi publicado. */
   timeline?: TimelinePublisher;
+  /** Dublê do Discord para a remoção de cargos do banimento (TASK-113): sem ele, o banimento responde "bot desligado". */
+  discordGuild?: DiscordGuildGateway;
 }
 
 @Module({})
@@ -41,7 +44,7 @@ export class AppModule {
   static register(env: Env, options: AppModuleOptions = { bot: true }): DynamicModule {
     return {
       module: AppModule,
-      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), EconomyModule.register(env), AuthModule.register(env, options.memberImporter), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env), CleanupModule.register()] : []), ...maintenance(env)],
+      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), EconomyModule.register(env), AuthModule.register(env, options.memberImporter, options.discordGuild), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env), CleanupModule.register()] : []), ...maintenance(env)],
       controllers: [HealthController, VersionController],
     };
   }

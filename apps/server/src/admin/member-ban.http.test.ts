@@ -88,11 +88,11 @@ describe.skipIf(!baseUrl)("banimento de jogador (TASK-050)", () => {
 
     const staffer = await session("700000000000000012", "staffer", ["staff"]);
     expect((await ban(staffer.cookie, alvo.id, { reason: "roubou o loot do split" })).status).toBe(200);
-    expect((await unban(staffer.cookie, alvo.id)).status).toBe(204);
+    expect((await unban(staffer.cookie, alvo.id)).status).toBe(200);
 
     const boss = await session("700000000000000013", "chefe", ["admin"]);
     expect((await ban(boss.cookie, alvo.id, { reason: "roubou o loot do split" })).status).toBe(200);
-    expect((await unban(boss.cookie, alvo.id)).status).toBe(204);
+    expect((await unban(boss.cookie, alvo.id)).status).toBe(200);
   });
 
   it("motivo é obrigatório e tem tamanho mínimo (AC#1)", async () => {
@@ -136,7 +136,7 @@ describe.skipIf(!baseUrl)("banimento de jogador (TASK-050)", () => {
     // O admin que sobrou continua entrando: a recusa não pode ter revogado a sessão dele.
     expect((await members(boss.cookie)).status).toBe(200);
 
-    expect((await unban(boss.cookie, outro.id)).status).toBe(204);
+    expect((await unban(boss.cookie, outro.id)).status).toBe(200);
     for (const id of guardados) await handle.db.insert(schema.userRoles).values({ userId: id, role: "admin" });
   });
 
@@ -173,7 +173,7 @@ describe.skipIf(!baseUrl)("banimento de jogador (TASK-050)", () => {
 
     // Staff bane quem está abaixo dela.
     expect((await ban(staffer.cookie, membro.id, { reason: "roubou o loot do split" })).ok ?? true).toBeTruthy();
-    expect((await unban(chefe.cookie, membro.id)).status).toBe(204);
+    expect((await unban(chefe.cookie, membro.id)).status).toBe(200);
 
     const par = await ban(staffer.cookie, outroStaffer.id, { reason: "briga interna no voice" });
     expect(par.status).toBe(403);
@@ -182,7 +182,7 @@ describe.skipIf(!baseUrl)("banimento de jogador (TASK-050)", () => {
 
     // Admin bane a staff sem problema.
     expect((await ban(chefe.cookie, outroStaffer.id, { reason: "decisão do admin" })).status).toBe(200);
-    expect((await unban(chefe.cookie, outroStaffer.id)).status).toBe(204);
+    expect((await unban(chefe.cookie, outroStaffer.id)).status).toBe(200);
   });
 
   it("banir de novo é 409 e desbanir quem não está banido é 409 (AC#12)", async () => {
@@ -191,7 +191,7 @@ describe.skipIf(!baseUrl)("banimento de jogador (TASK-050)", () => {
     expect((await unban(boss.cookie, alvo.id)).status).toBe(409);
     expect((await ban(boss.cookie, alvo.id, { reason: "motivo suficientemente longo" })).status).toBe(200);
     expect((await ban(boss.cookie, alvo.id, { reason: "outro motivo qualquer" })).status).toBe(409);
-    expect((await unban(boss.cookie, alvo.id)).status).toBe(204);
+    expect((await unban(boss.cookie, alvo.id)).status).toBe(200);
     expect((await unban(boss.cookie, alvo.id)).status).toBe(409);
   });
 
@@ -220,7 +220,7 @@ describe.skipIf(!baseUrl)("banimento de jogador (TASK-050)", () => {
     expect(novoPedido.status).toBe(401);
 
     // Desbanido, a aprovação volta a ser possível e o saldo continua o mesmo de antes.
-    expect((await unban(boss.cookie, alvo.id)).status).toBe(204);
+    expect((await unban(boss.cookie, alvo.id)).status).toBe(200);
     expect(await getLedgerBalance(handle.db, alvo.id, "silver")).toBe(antes);
     expect((await http().post(`/api/withdrawals/${pendenteId}/approve`).set("Cookie", boss.cookie).set("Origin", PUBLIC_URL).send({})).status).toBe(200);
   });
