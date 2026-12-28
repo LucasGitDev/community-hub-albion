@@ -575,7 +575,7 @@ test("extrato: colunas na ordem pedida, subtítulo novo e nenhum · solto nas li
   await login(page, "984", `staffOrdem${run}`, { roles: ["staff"] });
   await page.goto("/staff/extrato");
   await esperarCarga(page);
-  await expect(page.getByText("Quem recebe e quem pagou em prata e Buffunfa, com os estornos. Só leitura.")).toBeVisible();
+  await expect(page.getByText("Quem recebeu e quem pagou em prata e Buffunfa, com os estornos. Só leitura.")).toBeVisible();
   if (!isMobile(page)) {
     const colunas = await page.getByRole("columnheader").allTextContents();
     expect(colunas.map((c) => c.trim())).toEqual(["Data", "Pessoa", "Valor", "Lançamento", "Evento", "Moeda", "Origem", "Autor"]);

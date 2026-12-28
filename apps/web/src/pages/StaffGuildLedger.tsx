@@ -202,7 +202,7 @@ export function StaffGuildLedger() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 max-w-2xl">
             <h1 className="text-xl font-semibold">Extrato da guilda</h1>
-            <p className="mt-1 text-muted-foreground">Quem recebe e quem pagou em prata e Buffunfa, com os estornos. Só leitura.</p>
+            <p className="mt-1 text-muted-foreground">Quem recebeu e quem pagou em prata e Buffunfa, com os estornos. Só leitura.</p>
           </div>
           <Button type="button" variant="outline" aria-label={downloading ? "Baixando CSV" : "Exportar CSV"} className="press size-11 shrink-0 md:h-9 md:w-auto md:px-4" onClick={() => void exportCsv()} disabled={!canExport}>
             {downloading ? <Loader2 className="animate-spin" /> : <Download />}
