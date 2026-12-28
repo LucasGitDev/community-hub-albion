@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Check, Pencil, Receipt, RotateCcw, Scissors, Undo2 } from "lucide-react";
 import { canSettleAnyEvent, confirmedAppliesTo, pendingAppliesTo, type EventDto, type LootSplitBoardItemDto, type LootSplitBoardSituation, type PendingSettlementDto } from "@albion-hub/shared";
@@ -58,6 +58,8 @@ export function StaffLootSplits() {
   const [chosenEvent, setChosenEvent] = useState<ChosenEvent | null>(null);
   const [fetchedEvent, setFetchedEvent] = useState<ChosenEvent | null>(null);
   const [now] = useState(() => new Date());
+  // Botão "Ver quem recebeu" que abriu a leva: o foco volta para ele ao fechar.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   const levaSplitId = params.get("leva");
   const levaEventId = params.get("levaEvento");
@@ -104,7 +106,8 @@ export function StaffLootSplits() {
     setParams(new URLSearchParams());
   }
 
-  function openLeva(eventId: string, splitId: string) {
+  function openLeva(eventId: string, splitId: string, trigger: HTMLElement) {
+    returnFocusRef.current = trigger;
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set("leva", splitId);
@@ -113,14 +116,25 @@ export function StaffLootSplits() {
     });
   }
 
+  // Replace: a entrada com a leva aberta é trocada pela fechada, então o voltar não a reabre.
   function closeLeva() {
-    setParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete("leva");
-      next.delete("levaEvento");
-      return next;
-    });
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("leva");
+        next.delete("levaEvento");
+        return next;
+      },
+      { replace: true },
+    );
   }
+
+  const levaOpen = !!levaSplitId && !!levaEventId;
+  useEffect(() => {
+    if (levaOpen || !returnFocusRef.current) return;
+    returnFocusRef.current.focus();
+    returnFocusRef.current = null;
+  }, [levaOpen]);
 
   // Quem não é staff só escolhe entre os próprios eventos. A lista da Central é de todos; o filtro é só de exibição.
   const allowEvent = seesAll ? undefined : (e: EventDto) => e.ownerUserId === user.id;
@@ -154,13 +168,18 @@ export function StaffLootSplits() {
         />
 
         {showPending && (
-          <Panel title="Falta dividir" titleId="loot-pending-title" className="overflow-hidden">
+          <Panel
+            title="Falta dividir"
+            titleId="loot-pending-title"
+            className="overflow-hidden border-warning"
+            action={pending.current?.items.length ? <Pill tone="warning">{pending.current.items.length === 1 ? "1 pendente" : `${pending.current.items.length} pendentes`}</Pill> : undefined}
+          >
             {!pending.current ? (
               <ListSkeleton label="Carregando a fila" rows={2} />
             ) : pending.current.error ? (
               <ListError message={pending.current.error} onRetry={pending.retry} />
             ) : pending.current.items.length === 0 ? (
-              <p className="px-5 py-3 text-sm text-muted-foreground">Nada pendente</p>
+              <p className="px-5 py-3 text-sm text-muted-foreground">{hasFilter ? "Nenhuma pendência com esses filtros." : "Nada pendente"}</p>
             ) : (
               <PendingTable items={pending.current.items} now={now} />
             )}
@@ -168,7 +187,7 @@ export function StaffLootSplits() {
         )}
 
         {showConfirmed && (
-          <Panel title="Pagos" titleId="loot-paid-title" className="overflow-hidden">
+          <Panel title="Levas confirmadas" titleId="loot-paid-title" className="overflow-hidden">
             {!board.current ? (
               <ListSkeleton label="Carregando as levas" />
             ) : board.current.error ? (
@@ -176,7 +195,7 @@ export function StaffLootSplits() {
             ) : board.current.items.length === 0 ? (
               <div className="p-5">
                 {hasFilter ? (
-                  <EmptyState icon={<Receipt />} title="Nenhuma leva com esses filtros." description="Tire um filtro ou troque o período para ver mais." action={<Button variant="ghost" className="press min-h-11 md:min-h-9" onClick={clearFilters}>Limpar filtros</Button>} />
+                  <EmptyState icon={<Receipt />} title="Nenhuma leva com esses filtros." description="Tire um filtro ou troque o período para ver mais." />
                 ) : (
                   <EmptyState icon={<Receipt />} title="Nenhuma leva confirmada ainda." description="Cada leva confirmada aparece aqui, da mais nova para a mais antiga." />
                 )}
@@ -235,8 +254,10 @@ function PendingTable({ items, now }: { items: PendingSettlementDto[]; now: Date
               <ReasonPill kind={item.kind} />
             </TableCell>
             <TableCell className="text-right max-sm:block max-sm:w-full max-sm:pt-0 max-sm:text-left">
-              <Button asChild size="sm" className="press max-sm:min-h-11 md:h-8">
-                <Link to={`/staff/eventos?evento=${item.eventId}`}>{pendingActionLabel(item.kind)}</Link>
+              <Button asChild variant="outline" size="sm" className="press max-sm:min-h-11 md:h-8">
+                <Link to={`/staff/eventos?evento=${item.eventId}`} aria-label={`${pendingActionLabel(item.kind)} no evento ${item.eventName}`}>
+                  {pendingActionLabel(item.kind)}
+                </Link>
               </Button>
             </TableCell>
           </TableRow>
@@ -258,7 +279,7 @@ function ReasonPill({ kind }: { kind: PendingSettlementDto["kind"] }) {
  * Pagos: uma leva por linha, da mais nova para a mais antiga. Abaixo de lg, as colunas de pagamento descem para o
  * evento (como o extrato no celular), e o total fica na linha do nome. Estornada não mostra valor de pagamento.
  */
-function PaidTable({ items, onOpen }: { items: LootSplitBoardItemDto[]; onOpen: (eventId: string, splitId: string) => void }) {
+function PaidTable({ items, onOpen }: { items: LootSplitBoardItemDto[]; onOpen: (eventId: string, splitId: string, trigger: HTMLElement) => void }) {
   return (
     <Table className="max-md:block">
       <TableHeader className="max-md:hidden">
@@ -282,11 +303,11 @@ function PaidTable({ items, onOpen }: { items: LootSplitBoardItemDto[]; onOpen: 
   );
 }
 
-function PaidRow({ item, onOpen }: { item: LootSplitBoardItemDto; onOpen: (eventId: string, splitId: string) => void }) {
+function PaidRow({ item, onOpen }: { item: LootSplitBoardItemDto; onOpen: (eventId: string, splitId: string, trigger: HTMLElement) => void }) {
   const reversed = item.situation === "reversed";
   const total = <Amount currency="silver" value={BigInt(item.totalSilver)} className={cn("font-semibold", reversed && "text-muted-foreground line-through")} />;
-  const inGame = reversed ? "—" : <PaidPart people={item.paidInGame.people} silver={item.paidInGame.silver} label="no jogo" />;
-  const inWallet = reversed ? "—" : <PaidPart people={item.inWallet.people} silver={item.inWallet.silver} label="na carteira" />;
+  const inGame = reversed ? "—" : <PaidPart people={item.paidInGame.people} silver={item.paidInGame.silver} />;
+  const inWallet = reversed ? "—" : <PaidPart people={item.inWallet.people} silver={item.inWallet.silver} />;
   const confirmed = `Leva ${item.number} · ${formatDateTime(item.confirmedAt)} · confirmou ${item.confirmedByNick ?? "—"}`;
 
   return (
@@ -300,11 +321,20 @@ function PaidRow({ item, onOpen }: { item: LootSplitBoardItemDto; onOpen: (event
         </div>
         <p className="mt-0.5 text-xs break-words text-muted-foreground">{confirmed}</p>
         {/* Abaixo de lg: pagamento e situação aparecem aqui, porque as colunas só existem a partir dele. */}
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground lg:hidden">
-          <span>{inGame}</span>
-          <span aria-hidden>·</span>
-          <span>{inWallet}</span>
-        </p>
+        {reversed ? (
+          <p className="mt-0.5 text-xs text-muted-foreground lg:hidden">Os valores desta leva não valem mais.</p>
+        ) : (
+          <>
+            <p className="mt-0.5 text-xs text-muted-foreground lg:hidden">
+              <span>No jogo: </span>
+              {inGame}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground lg:hidden">
+              <span>Na carteira: </span>
+              {inWallet}
+            </p>
+          </>
+        )}
         <div className="mt-2 lg:hidden">
           <SituationPill item={item} />
         </div>
@@ -322,7 +352,7 @@ function PaidRow({ item, onOpen }: { item: LootSplitBoardItemDto; onOpen: (event
           size="sm"
           className="press max-sm:min-h-11 md:h-8"
           aria-label={`Ver quem recebeu na leva ${item.number} de ${item.eventName}`}
-          onClick={() => onOpen(item.eventId, item.id)}
+          onClick={(event) => onOpen(item.eventId, item.id, event.currentTarget)}
         >
           Ver quem recebeu
         </Button>
@@ -331,14 +361,11 @@ function PaidRow({ item, onOpen }: { item: LootSplitBoardItemDto; onOpen: (event
   );
 }
 
-/** "4 no jogo · 1.200.000"; o número de gente é texto e a prata é o componente de valor, com moeda. */
-function PaidPart({ people, silver, label }: { people: number; silver: string; label: string }) {
+/** "2 pessoas · 1.200.000"; a prata é o componente de valor, com moeda. */
+function PaidPart({ people, silver }: { people: number; silver: string }) {
   return (
     <span className="whitespace-nowrap">
-      <span className="num">
-        {people} {label}
-      </span>{" "}
-      · <Amount currency="silver" value={BigInt(silver)} className="text-foreground" />
+      <span className="num">{people === 1 ? "1 pessoa" : `${people} pessoas`}</span> · <Amount currency="silver" value={BigInt(silver)} className="text-foreground" />
     </span>
   );
 }
@@ -359,7 +386,7 @@ function SituationPill({ item }: { item: LootSplitBoardItemDto }) {
     );
   return (
     <Pill tone="success" icon={<Check aria-hidden />}>
-      Paga
+      Confirmada
     </Pill>
   );
 }

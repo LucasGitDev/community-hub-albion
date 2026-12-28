@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import type { LootSplitDto } from "@albion-hub/shared";
@@ -49,12 +49,22 @@ export function LootSplitDialog({ target, onClose }: { target: LootSplitTarget; 
   }, [target.eventId, target.splitId, attempt]);
 
   const title = state.status === "ready" && state.split ? `Leva ${state.index}` : "Leva";
+  // Foco inicial previsível: o título da leva, e não o primeiro controle (que seria o X ou um botão de pessoa).
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          titleRef.current?.focus();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+            {title}
+          </DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-2">
             {target.eventName ? <span className="break-words">{target.eventName}</span> : <span>Evento</span>}
             {target.eventCode && <EventCode code={target.eventCode} className="text-xs" />}
@@ -90,7 +100,8 @@ export function LootSplitDialog({ target, onClose }: { target: LootSplitTarget; 
 
         {state.status === "ready" && state.split && <SplitPayments eventId={target.eventId} split={state.split} index={state.index} onChanged={() => undefined} readOnly />}
 
-        <DialogFooter>
+        {/* No celular o rodapé empilha na ordem do DOM: "Abrir no evento" acima de "Fechar". */}
+        <DialogFooter className="flex-col sm:flex-row">
           <Button asChild variant="outline" className="press max-sm:min-h-11">
             <Link to={`/staff/eventos?evento=${target.eventId}`}>Abrir no evento</Link>
           </Button>
