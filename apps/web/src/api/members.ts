@@ -1,4 +1,4 @@
-import type { MemberFilter, Role } from "@albion-hub/shared";
+import type { BanRoleRemovalView, BanRoleView, MemberFilter, Role } from "@albion-hub/shared";
 import { api } from "./http";
 
 /** Lista de membros do admin (TASK-043) e disparo do import do Discord (TASK-042). */
@@ -13,8 +13,8 @@ export interface AdminMember {
   roles: Role[];
   createdAt: string;
   albion: { status: string | null; playerId: string | null; guildName: string | null; checkedAt: string | null };
-  /** Banimento vigente (TASK-050); `null` = conta ativa. */
-  ban: { bannedAt: string; reason: string; byName: string | null } | null;
+  /** Banimento vigente (TASK-050); `null` = conta ativa. `roles`: cargos guardados no banimento (TASK-113), vazio em banido antigo. */
+  ban: { bannedAt: string; reason: string; byName: string | null; roles: BanRoleView[] } | null;
   /** Data em que a limpeza diária viu a conta fora do servidor do Discord (TASK-049); `null` = está lá. */
   leftGuildAt: string | null;
 }
@@ -68,7 +68,26 @@ export const addMemberNote = (userId: string, body: string): Promise<{ note: Use
   api(`/api/admin/members/${userId}/notes`, { method: "POST", body: JSON.stringify({ body }) });
 
 /** Banimento de jogador (TASK-050). Banir exige motivo; desbanir é o único caminho de volta. */
-export const banMember = (userId: string, reason: string): Promise<{ ban: { bannedAt: string; banReason: string; bannedByName: string | null } }> =>
-  api(`/api/admin/members/${userId}/ban`, { method: "POST", body: JSON.stringify({ reason }) });
+export interface BanResponse {
+  ban: { bannedAt: string; banReason: string; bannedByName: string | null };
+  /** Resultado da remoção de cargos (TASK-113). Falha do Discord não vira erro: o banimento já vale. */
+  roleRemoval: BanRoleRemovalView;
+}
 
-export const unbanMember = (userId: string): Promise<void> => api(`/api/admin/members/${userId}/ban`, { method: "DELETE" }) as Promise<void>;
+export const banMember = (userId: string, reason: string): Promise<BanResponse> => api(`/api/admin/members/${userId}/ban`, { method: "POST", body: JSON.stringify({ reason }) });
+
+/** Tenta de novo tirar os cargos de um banido (TASK-113). Só repete o que não saiu; o que saiu não volta a ser tentado. */
+export const retryBanRoles = (userId: string): Promise<{ roleRemoval: BanRoleRemovalView }> => api(`/api/admin/members/${userId}/ban/roles/retry`, { method: "POST" });
+
+/** Desbanir devolve o acesso. Os cargos não voltam (BL3): a resposta traz os que saíram, para devolver à mão. */
+export const unbanMember = (userId: string): Promise<{ removedRoles: BanRoleView[] }> => api(`/api/admin/members/${userId}/ban`, { method: "DELETE" });
+
+/**
+ * Estado atual do banimento de um membro, lido de novo da lista de banidos: a lista é a única rota que traz os
+ * cargos guardados. `null` = não achou (a tela mantém o que já tinha); `{ ban: null }` = foi desbanido em outro lugar.
+ */
+export async function fetchBanOf(member: AdminMember): Promise<{ ban: AdminMember["ban"] } | null> {
+  const page = await fetchAdminMembers({ search: member.discordUsername, filter: "banidos", page: 1 });
+  const found = page.members.find((m) => m.id === member.id);
+  return found ? { ban: found.ban } : null;
+}

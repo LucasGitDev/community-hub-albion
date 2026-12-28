@@ -323,7 +323,8 @@ export function AdminMembers() {
         onClose={() => setBanning(null)}
         // A linha muda na hora pelo `patch`; o `refresh` é pelos números (cartão e chip "Banidos"),
         // que são contagem do servidor e mentiriam se ficassem para o próximo ciclo do polling.
-        onBanned={(ban) => {
+        // Vale para banir, tentar de novo, atualizar e desbanir: o diálogo fica aberto com o resultado.
+        onBanUpdated={(ban) => {
           if (banning) patch(banning, { ban });
           refresh();
         }}
@@ -527,7 +528,7 @@ function MemberActions({
     <div className="flex justify-end">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" className="press" aria-label={`Ações de ${name}`}>
+          <Button variant="outline" size="icon" className="press" aria-label={`Ações de ${name}`} data-member-actions={member.id}>
             {checking ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}
           </Button>
         </DropdownMenuTrigger>
