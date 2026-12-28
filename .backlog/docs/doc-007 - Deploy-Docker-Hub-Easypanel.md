@@ -3,14 +3,14 @@ id: doc-007
 title: Deploy (Docker Hub + Easypanel)
 type: guide
 created_date: '2026-09-15 12:56'
-updated_date: '2026-09-16 02:47'
+updated_date: '2026-12-28 14:48'
 ---
 Deploy de produção: **GitHub Actions → Docker Hub → Easypanel**.
 
 ## Pipeline
 1. PR: workflow `quality-gate` (não publica).
 2. PR mergeado = push na `main`: roda `quality-gate`.
-3. Gate verde → workflow `deploy` (`workflow_run`): checkout do commit aprovado, build `linux/amd64`, push `latest` + `sha-<commit>` no Docker Hub, chama o webhook do Easypanel.
+3. Gate verde → workflow `deploy` (`workflow_run`): checkout do commit aprovado, build `linux/amd64`, push `latest` + `sha-<commit>` no Docker Hub, chama o webhook do Easypanel e espera a produção responder com o commit publicado (ver "Versão no ar").
 4. Manual: Actions > deploy > Run workflow (publica a `main` atual).
 
 Gate vermelho na `main` não publica nada.
@@ -21,7 +21,16 @@ Gate vermelho na `main` não publica nada.
 | Secret | `DOCKERHUB_USERNAME` | usuário do Docker Hub |
 | Secret | `DOCKERHUB_TOKEN` | Access Token do Docker Hub (Read & Write) |
 | Secret | `EASYPANEL_DEPLOY_WEBHOOK` | URL do Deploy Webhook do serviço no Easypanel (sem ele, só publica a imagem) |
+| Secret | `HUB_URL` | endereço público do painel; obrigatório quando há webhook, porque é nele que o deploy confere a versão |
 | Variable (opcional) | `DOCKERHUB_IMAGE` | padrão `<DOCKERHUB_USERNAME>/albion-hub` |
+
+## Versão no ar (TASK-100)
+- `GET /api/version` devolve versão, commit e data do build. O painel mostra versão e commit no menu.
+- `APP_VERSION`, `APP_COMMIT` e `APP_BUILT_AT` são gravados na imagem durante o build. **Não** definir no Easypanel.
+- Depois do webhook, `scripts/verify-deploy.mjs` consulta `/api/version` por até 10 minutos. O deploy só fica verde quando o commit no ar é o publicado, ou um mais novo que o contém.
+- Deploy vermelho em "Confirma a versão no ar": o webhook foi aceito, mas a versão não subiu. A mensagem diz qual commit está no ar; o motivo está nos logs do serviço no Easypanel.
+- O caminho local (`scripts/local-pipeline.mjs deploy`) faz a mesma confirmação, com `HUB_URL` no `.env.deploy`.
+- `/api/health` continua sendo o healthcheck e não informa versão.
 
 ## Easypanel
 - **Postgres**: serviço Postgres 17 do Easypanel; usar a URL interna em `DATABASE_URL`.
