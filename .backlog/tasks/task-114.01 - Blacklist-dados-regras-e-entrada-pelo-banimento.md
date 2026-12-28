@@ -1,9 +1,10 @@
 ---
 id: TASK-114.01
 title: 'Blacklist: dados, regras e entrada pelo banimento'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 16:31'
+updated_date: '2026-12-28 23:29'
 labels: []
 milestone: m-12
 dependencies: []
@@ -44,3 +45,9 @@ Decisões BL2, BL3, BL4, BL7 e BL8. Banco, serviço e API, sem tela. Modelo na t
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Tabelas de entrada e identificadores com unicidade só entre ativas, regra de coincidência portada da tesouraria (BL4), serviço único usado pelas rotas e pelo banimento, dentro da mesma transação. Entrada de quem já estava banido pela própria migration, sem falhar em conflito. Sem tela (114.02), mural (114.03) nem aviso (114.04), mas com o gancho para eles.
+<!-- SECTION:PLAN:END -->
