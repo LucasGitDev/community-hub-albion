@@ -1,9 +1,10 @@
 ---
 id: TASK-106
 title: Falha ao dar cargo ou apelido aparece para a staff
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:50'
+updated_date: '2026-12-28 23:47'
 labels: []
 milestone: m-12
 dependencies: []
@@ -41,3 +42,9 @@ Quando a staff aprova um pedido de nick e o Discord recusa o cargo ou o apelido,
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Falha guardada por pessoa e por ação (apelido, cargo), criada quando o Discord recusa e apagada quando dá certo. Timeline depois da tentativa. A tela de pedidos de nick mostra quem ficou sem cargo ou apelido, o motivo em linguagem clara e Tentar de novo, que reaplica pelo mesmo serviço sem decidir outra vez. Banido não recebe cargo. Sem repetição automática.
+<!-- SECTION:PLAN:END -->
