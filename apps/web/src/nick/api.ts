@@ -1,4 +1,4 @@
-import type { NickRequestStatus } from "@albion-hub/shared";
+import type { NickRequestStatus, NickSyncFailurePerson } from "@albion-hub/shared";
 import { useCallback, useEffect, useState } from "react";
 
 export interface MyNick {
@@ -47,4 +47,23 @@ export function useMyNick() {
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const set = useCallback((data: MyNick) => setState({ status: "ready", data }), []);
   return { state, reload, set };
+}
+
+/** Não aplicado no Discord (TASK-106): o que falta para cada pessoa. Só a staff chega aqui (a API recusa os outros). */
+export async function listNickSyncFailures(signal?: AbortSignal): Promise<NickSyncFailurePerson[]> {
+  const res = await fetch("/api/staff/nick-sync-failures", { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(await readError(res));
+  return ((await res.json()) as { people: NickSyncFailurePerson[] }).people;
+}
+
+/** Tenta de novo apelido e cargo da pessoa. Devolve o que sobrou (`null` = aplicado tudo). */
+export async function retryNickSync(userId: string): Promise<NickSyncFailurePerson | null> {
+  const res = await fetch(`/api/staff/nick-sync-failures/${userId}/retry`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return ((await res.json()) as { person: NickSyncFailurePerson | null }).person;
 }

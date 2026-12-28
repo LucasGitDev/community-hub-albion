@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, waitingFor } from "@/lib/format";
+import { NICK_QUEUE_HEADING_ID, NickSyncFailures } from "@/components/nick-sync-failures";
 
 interface StaffNickRequest {
   id: string;
@@ -25,12 +26,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(typeof body?.message === "string" ? body.message : `Falha na requisição (HTTP ${res.status})`);
   }
   return (await res.json()) as T;
-}
-
-const relFmt = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
-function waitingFor(iso: string) {
-  const hours = Math.round((Date.now() - new Date(iso).getTime()) / 3_600_000);
-  return hours < 24 ? relFmt.format(-hours, "hour") : relFmt.format(-Math.round(hours / 24), "day");
 }
 
 /** Fila de nick (TASK-013, Q14/Q31). A API decide e audita; a tela só remove a linha decidida. */
@@ -67,6 +62,7 @@ export function StaffMembers() {
           </Button>
         </div>
       )}
+      <NickSyncFailures />
       {!requests && !error && (
         <div className="space-y-2" aria-label="Carregando solicitações…">
           <Skeleton className="h-24 w-full" />
@@ -85,6 +81,11 @@ export function StaffMembers() {
             hint={oldest ? `desde ${formatDateTime(oldest)}` : "fila zerada"}
           />
         </div>
+      )}
+      {requests && (
+        <h2 id={NICK_QUEUE_HEADING_ID} tabIndex={-1} className="mb-2 text-lg font-semibold focus:outline-none">
+          Pedidos para conferir
+        </h2>
       )}
       {requests && requests.length === 0 && (
         <EmptyState icon={<Sparkles />} title="Nenhuma solicitação pendente." description="Quando um membro enviar ou trocar o nick, ele aparece aqui pra você conferir." />
