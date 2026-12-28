@@ -14,7 +14,7 @@ export const GUILD_LEDGER_CSV_HEADER = ["Data", "Pessoa", "Tipo", "Moeda", "Valo
 
 /**
  * Texto livre (nome, evento, descrição, autor). Duas coisas, nesta ordem:
- * 1. Fórmula: se, depois de ignorar espaços e caracteres de controle do início, o texto começar com `=`,
+ * 1. Fórmula: se, depois de ignorar espaços e caracteres de controle ou de formato do início (após NFKC), o texto começar com `=`,
  *    `+`, `-` ou `@`, ou se o primeiro caractere for tab, CR ou LF, prefixa `'`. Planilha trata isso como
  *    fórmula e a executa (`=HYPERLINK(...)`).
  * 2. Campo: aspas em volta quando há `;`, aspas ou quebra de linha, com as aspas internas dobradas.
@@ -23,7 +23,8 @@ export const GUILD_LEDGER_CSV_HEADER = ["Data", "Pessoa", "Tipo", "Moeda", "Valo
  */
 export function csvText(value: string | null | undefined): string {
   let text = value ?? "";
-  const body = text.replace(/^[\s\p{Cc}]+/u, "");
+  // A checagem olha o texto normalizado (largura total vira ASCII) sem caracteres invisíveis do início; o valor gravado segue o original.
+  const body = text.normalize("NFKC").replace(/^[\s\p{Cc}\p{Cf}]+/u, "");
   if (/^[\t\r\n]/.test(text) || /^[=+\-@]/.test(body)) text = `'${text}`;
   return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
