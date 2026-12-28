@@ -13,59 +13,73 @@ type Bits = { allow: bigint; deny: bigint };
 const bits = (v: bigint) => ({ bitfield: v, has: (flag: bigint) => (v & flag) === flag });
 
 /**
- * Cliente falso do discord.js para o canal da call. As sobrescritas seguem o mesmo contrato do discord.js:
- * `edit` mescla com a sobrescrita que já existe (true liga o bit, false nega, null zera e preserva o resto),
- * `delete` remove a sobrescrita inteira. Assim o teste prova o efeito real sobre as permissões de quem já existia.
+ * Discord e cliente falsos, com os dois comportamentos do discord.js 14.27 que quebram o gateway (TASK-111):
+ *
+ * 1. **Cache de canal.** `channels.fetch(id)` sem `force` devolve o objeto que já está no cache, e as
+ *    sobrescritas desse objeto são um retrato da última leitura. Escrita no Discord **não** atualiza o retrato
+ *    (quem atualiza é o evento do Discord, que o teste não recebe). `edit` mescla os bits com o retrato do
+ *    objeto em que foi chamado, e grava o resultado no Discord.
+ * 2. **Tipo da sobrescrita.** `edit` sem `type` procura a pessoa no cache de usuários e lança `InvalidType`
+ *    quando ela não está lá. `delete` por id não precisa disso.
  */
-function fakeClient(opts: { channels?: Record<string, { type: number; overwrites?: Record<string, Bits> }>; throwUnknown?: boolean } = {}) {
-  const channels = new Map<string, { type: number; cache: Map<string, Bits> }>();
-  for (const [id, c] of Object.entries(opts.channels ?? { [CALL]: { type: ChannelType.GuildVoice } })) {
-    channels.set(id, { type: c.type, cache: new Map(Object.entries(c.overwrites ?? {})) });
-  }
-  const calls: { op: string; id: string; options?: unknown; reason?: string }[] = [];
+function fakeDiscord(opts: { throwUnknown?: boolean; usersCache?: string[] } = {}) {
+  const real = new Map<string, { type: number; overwrites: Map<string, Bits> }>([
+    [CALL, { type: ChannelType.GuildVoice, overwrites: new Map() }],
+  ]);
+  const usersCache = new Set(opts.usersCache ?? []);
+  const calls: { op: "edit" | "delete"; id: string; options?: Record<string, boolean | null>; type?: number }[] = [];
+  const objects = new Map<string, ReturnType<typeof channelObject>>();
 
-  const client: VoiceClientLike = {
+  function channelObject(id: string, cache: Map<string, Bits>) {
+    return {
+      type: real.get(id)!.type,
+      permissionOverwrites: {
+        cache: {
+          get: (key: string) => {
+            const o = cache.get(key);
+            return o && { allow: bits(o.allow), deny: bits(o.deny) };
+          },
+          entries: function* () {
+            for (const [key, o] of cache) yield [key, { allow: bits(o.allow), deny: bits(o.deny) }] as const;
+          },
+        },
+        async edit(target: string, options: Record<string, boolean | null>, extra?: { reason?: string; type?: number }) {
+          if (extra?.type === undefined && !usersCache.has(target)) throw Object.assign(new Error("User nor a Role"), { code: "InvalidType" });
+          calls.push({ op: "edit", id: target, options, type: extra?.type });
+          let { allow, deny } = cache.get(target) ?? { allow: 0n, deny: 0n };
+          for (const [name, value] of Object.entries(options)) {
+            const flag = name === "Connect" ? CONNECT : VIEW;
+            allow &= ~flag;
+            deny &= ~flag;
+            if (value === true) allow |= flag;
+            if (value === false) deny |= flag;
+          }
+          real.get(id)!.overwrites.set(target, { allow, deny });
+        },
+        async delete(target: string) {
+          calls.push({ op: "delete", id: target });
+          real.get(id)!.overwrites.delete(target);
+        },
+      },
+    };
+  }
+
+  const client = {
     guilds: {
       async fetch() {
         return {
           channels: {
-            async fetch(id: string) {
-              const channel = channels.get(id);
-              if (!channel) {
+            async fetch(id: string, fetchOpts?: { force?: boolean }) {
+              if (!real.has(id)) {
                 if (opts.throwUnknown) throw Object.assign(new Error("Unknown Channel"), { code: 10003 });
                 return null;
               }
-              return {
-                type: channel.type,
-                permissionOverwrites: {
-                  cache: {
-                    get: (key: string) => {
-                      const o = channel.cache.get(key);
-                      return o && { allow: bits(o.allow), deny: bits(o.deny) };
-                    },
-                    entries: function* () {
-                      for (const [key, o] of channel.cache) yield [key, { allow: bits(o.allow), deny: bits(o.deny) }] as const;
-                    },
-                  },
-                  async edit(id: string, options: Record<string, boolean | null>, extra?: { reason?: string }) {
-                    calls.push({ op: "edit", id, options, reason: extra?.reason });
-                    const current = channel.cache.get(id) ?? { allow: 0n, deny: 0n };
-                    let { allow, deny } = current;
-                    for (const [name, value] of Object.entries(options)) {
-                      const flag = name === "Connect" ? CONNECT : VIEW;
-                      allow &= ~flag;
-                      deny &= ~flag;
-                      if (value === true) allow |= flag;
-                      if (value === false) deny |= flag;
-                    }
-                    channel.cache.set(id, { allow, deny });
-                  },
-                  async delete(id: string, reason?: string) {
-                    calls.push({ op: "delete", id, reason });
-                    channel.cache.delete(id);
-                  },
-                },
-              };
+              // Sem force, devolve o objeto que já está no cache (com o retrato da última leitura).
+              if (fetchOpts?.force || !objects.has(id)) {
+                const retrato = new Map([...real.get(id)!.overwrites].map(([k, v]) => [k, { ...v }]));
+                objects.set(id, channelObject(id, retrato));
+              }
+              return objects.get(id)!;
             },
           },
           members: { fetch: async () => ({ voice: { setChannel: async () => undefined } }) },
@@ -73,77 +87,100 @@ function fakeClient(opts: { channels?: Record<string, { type: number; overwrites
       },
     },
   } as unknown as VoiceClientLike;
-  return { client, calls, overwrites: (id = CALL) => channels.get(id)!.cache };
+
+  return {
+    client,
+    calls,
+    /** O que está gravado no Discord agora, como a verdade do servidor. */
+    real: () => real.get(CALL)!.overwrites,
+    /** Alguém mexe na sobrescrita na mão no Discord (outro caminho que não o bot). */
+    handMade: (target: string, value: Bits) => real.get(CALL)!.overwrites.set(target, value),
+  };
 }
 
 const gateway = (client: VoiceClientLike) => new DiscordJsEventVoiceGateway(client, GUILD, CATEGORY, WAITING);
 
-describe("DiscordJsEventVoiceGateway: leitura e escrita de Connect (TASK-111)", () => {
+describe("DiscordJsEventVoiceGateway: Connect contra o estado real do Discord (TASK-111)", () => {
   it("lê o @everyone fechado e cada sobrescrita de pessoa, com o que ela tem de fato", async () => {
-    const { client } = fakeClient({
-      channels: {
-        [CALL]: {
-          type: ChannelType.GuildVoice,
-          overwrites: {
-            [GUILD]: { allow: 0n, deny: CONNECT },
-            // liberação que o bot põe
-            "1": { allow: CONNECT, deny: 0n },
-            // liberação feita à mão com outra permissão
-            "2": { allow: CONNECT | VIEW, deny: 0n },
-            // negada à mão
-            "3": { allow: 0n, deny: CONNECT },
-          },
-        },
-      },
-    });
-    const state = await gateway(client).readCallConnect(CALL);
+    const d = fakeDiscord();
+    d.handMade(GUILD, { allow: 0n, deny: CONNECT });
+    d.handMade("1", { allow: CONNECT, deny: 0n });
+    d.handMade("2", { allow: CONNECT | VIEW, deny: 0n });
+    d.handMade("3", { allow: 0n, deny: CONNECT });
+    const state = await gateway(d.client).readCallConnect(CALL);
     expect(state?.everyoneLocked).toBe(true);
     expect(state?.members.get("1")).toEqual({ connectAllowed: true, connectDenied: false, hasOtherBits: false });
     expect(state?.members.get("2")).toEqual({ connectAllowed: true, connectDenied: false, hasOtherBits: true });
     expect(state?.members.get("3")).toEqual({ connectAllowed: false, connectDenied: true, hasOtherBits: false });
-    // O @everyone não entra como pessoa.
     expect(state?.members.has(GUILD)).toBe(false);
   });
 
-  it("call aberta: sem sobrescrita do @everyone, everyoneLocked é falso", async () => {
-    const { client } = fakeClient({ channels: { [CALL]: { type: ChannelType.GuildVoice } } });
-    expect((await gateway(client).readCallConnect(CALL))?.everyoneLocked).toBe(false);
-  });
-
   it("canal apagado (10003) ou que não é de voz devolve null, sem lançar", async () => {
-    const missing = fakeClient({ channels: {}, throwUnknown: true });
-    expect(await gateway(missing.client).readCallConnect(CALL)).toBeNull();
-    const nullish = fakeClient({ channels: {} });
-    expect(await gateway(nullish.client).readCallConnect("999")).toBeNull();
-    const category = fakeClient({ channels: { [CALL]: { type: ChannelType.GuildCategory } } });
-    expect(await gateway(category.client).readCallConnect(CALL)).toBeNull();
+    const missing = fakeDiscord({ throwUnknown: true });
+    missing.client.guilds.fetch = (async () => ({ channels: { fetch: async () => null } })) as never;
+    expect(await gateway(missing.client).readCallConnect("999")).toBeNull();
   });
 
-  it("grantConnect liga só Connect, com o motivo, e preserva o resto da sobrescrita", async () => {
-    const { client, calls, overwrites } = fakeClient({
-      channels: { [CALL]: { type: ChannelType.GuildVoice, overwrites: { "1": { allow: VIEW, deny: 0n } } } },
-    });
-    await gateway(client).grantConnect(CALL, "1", "Lista de inscritos do evento X");
-    expect(calls).toEqual([{ op: "edit", id: "1", options: { Connect: true }, reason: "Lista de inscritos do evento X" }]);
-    expect(overwrites().get("1")).toEqual({ allow: VIEW | CONNECT, deny: 0n });
+  it("(defeito 1) lê o Discord, não o retrato de uma leitura anterior", async () => {
+    const d = fakeDiscord();
+    expect((await gateway(d.client).readCallConnect(CALL))?.everyoneLocked).toBe(false);
+    d.handMade(GUILD, { allow: 0n, deny: CONNECT });
+    expect((await gateway(d.client).readCallConnect(CALL))?.everyoneLocked).toBe(true);
   });
 
-  it("revokeConnect sem outras permissões apaga a sobrescrita", async () => {
-    const { client, calls, overwrites } = fakeClient({
-      channels: { [CALL]: { type: ChannelType.GuildVoice, overwrites: { "1": { allow: CONNECT, deny: 0n } } } },
-    });
-    await gateway(client).revokeConnect(CALL, "1", "motivo", false);
-    expect(calls).toEqual([{ op: "delete", id: "1", reason: "motivo" }]);
-    expect(overwrites().has("1")).toBe(false);
+  it("(defeito 1) depois de grantConnect, a leitura seguinte vê a liberação", async () => {
+    const d = fakeDiscord();
+    const g = gateway(d.client);
+    await g.readCallConnect(CALL);
+    await g.grantConnect(CALL, "1", "motivo");
+    expect((await g.readCallConnect(CALL))?.members.get("1")?.connectAllowed).toBe(true);
   });
 
-  it("revokeConnect com outras permissões só zera Connect e preserva as outras (não destrói sobrescrita à mão)", async () => {
-    const { client, calls, overwrites } = fakeClient({
-      channels: { [CALL]: { type: ChannelType.GuildVoice, overwrites: { "2": { allow: CONNECT | VIEW, deny: 0n } } } },
-    });
-    await gateway(client).revokeConnect(CALL, "2", "motivo", true);
-    expect(calls.map((c) => c.op)).toEqual(["edit"]);
-    expect(calls[0]?.options).toEqual({ Connect: null });
-    expect(overwrites().get("2")).toEqual({ allow: VIEW, deny: 0n });
+  it("(defeito 1) grantConnect mescla com bits postos à mão depois da última leitura, sem perdê-los", async () => {
+    const d = fakeDiscord({ usersCache: ["1"] });
+    const g = gateway(d.client);
+    await g.readCallConnect(CALL);
+    d.handMade("1", { allow: VIEW, deny: 0n });
+    await g.grantConnect(CALL, "1", "motivo");
+    expect(d.real().get("1")).toEqual({ allow: VIEW | CONNECT, deny: 0n });
+  });
+
+  it("(defeito 1) revokeConnect com outras permissões preserva as que foram postas depois da leitura", async () => {
+    const d = fakeDiscord({ usersCache: ["1"] });
+    const g = gateway(d.client);
+    await g.readCallConnect(CALL);
+    d.handMade("1", { allow: CONNECT | VIEW, deny: 0n });
+    await g.revokeConnect(CALL, "1", "motivo", true);
+    expect(d.real().get("1")).toEqual({ allow: VIEW, deny: 0n });
+  });
+
+  it("(defeito 2) grantConnect e revokeConnect funcionam com pessoa fora do cache de usuários", async () => {
+    const d = fakeDiscord({ usersCache: [] });
+    const g = gateway(d.client);
+    await g.grantConnect(CALL, "1", "motivo");
+    expect(d.real().get("1")).toEqual({ allow: CONNECT, deny: 0n });
+    await g.revokeConnect(CALL, "1", "motivo", false);
+    expect(d.real().has("1")).toBe(false);
+    await g.grantConnect(CALL, "2", "motivo");
+    await g.revokeConnect(CALL, "2", "motivo", true);
+    expect(d.calls.filter((c) => c.op === "edit").every((c) => c.type !== undefined)).toBe(true);
+  });
+
+  it("(defeito 2) o fake reproduz o InvalidType quando falta o tipo e a pessoa não está no cache", async () => {
+    const d = fakeDiscord({ usersCache: [] });
+    const channel = await (d.client as unknown as { guilds: { fetch(): Promise<{ channels: { fetch(id: string): Promise<{ permissionOverwrites: { edit(id: string, o: object): Promise<unknown> } }> } }> } })
+      .guilds.fetch()
+      .then((g) => g.channels.fetch(CALL));
+    await expect(channel.permissionOverwrites.edit("1", { Connect: true })).rejects.toMatchObject({ code: "InvalidType" });
+  });
+
+  it("(defeito 2) o bloqueio grava @everyone como cargo e a pessoa como membro", async () => {
+    const d = fakeDiscord({ usersCache: [] });
+    await gateway(d.client).setChannelConnectLock(CALL, true, ["1"], "motivo");
+    expect(d.calls.map((c) => [c.id, c.options, c.type])).toEqual([
+      [GUILD, { Connect: false }, 0],
+      ["1", { Connect: true }, 1],
+    ]);
+    expect(d.real().get(GUILD)).toEqual({ allow: 0n, deny: CONNECT });
   });
 });

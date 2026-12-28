@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { ChannelType, Client, PermissionFlagsBits } from "discord.js";
+import { ChannelType, Client, OverwriteType, PermissionFlagsBits } from "discord.js";
 import type { EmbedView } from "../domain/embed-view.js";
 import { toMessagePayload } from "./embed-message.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
@@ -107,7 +107,8 @@ type PermissionOverwritesLike = {
   /** Sobrescritas já carregadas com o canal; `@everyone` tem o id da guild. */
   cache: { get(id: string): OverwriteLike | undefined; entries(): IterableIterator<[string, OverwriteLike]> };
   /** `null` zera o bit e preserva as outras permissões da sobrescrita (merge do discord.js). */
-  edit(id: string, options: { Connect: boolean | null }, extra?: { reason?: string }): Promise<unknown>;
+  /** `type` é obrigatório: sem ele o discord.js procura a pessoa no cache de usuários e lança `InvalidType`. */
+  edit(id: string, options: { Connect: boolean | null }, extra: { reason?: string; type: OverwriteType }): Promise<unknown>;
   delete(id: string, reason?: string): Promise<unknown>;
 };
 type VoiceChannelLike = {
@@ -120,7 +121,8 @@ type VoiceChannelLike = {
 type MemberLike = { voice: { setChannel(channelId: string, reason?: string): Promise<unknown> }; send?(payload: unknown): Promise<unknown> };
 type GuildLike = {
   channels: {
-    fetch(id: string): Promise<VoiceChannelLike | null>;
+    /** Sem `force` o discord.js devolve o que está no cache, e as sobrescritas desse cache não acompanham escritas. */
+    fetch(id: string, options?: { force?: boolean }): Promise<VoiceChannelLike | null>;
     create(options: { name: string; type: number; parent: string; reason?: string }): Promise<{ id: string }>;
   };
   members: { fetch(id: string): Promise<MemberLike> };
@@ -153,7 +155,7 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
 
   async deleteChannel(channelId: string, reason: string): Promise<void> {
     const guild = await this.client.guilds.fetch(this.guildId);
-    const channel = await guild.channels.fetch(channelId);
+    const channel = await guild.channels.fetch(channelId, { force: true });
     // Canal já apagado na mão: nada a fazer, e o finish não pode falhar por isso.
     if (!channel) return;
     await channel.delete(reason);
@@ -161,7 +163,7 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
 
   async listMembersInChannel(channelId: string): Promise<string[]> {
     const guild = await this.client.guilds.fetch(this.guildId);
-    const channel = await guild.channels.fetch(channelId);
+    const channel = await guild.channels.fetch(channelId, { force: true });
     if (channel?.type === ChannelType.GuildVoice && channel.members) return [...channel.members.keys()];
     if (channelId === this.waitingChannelId) {
       throw Object.assign(new Error("Canal Aguardando Evento não encontrado ou não é de voz"), { code: WAITING_VOICE_CHANNEL_INVALID });
@@ -215,13 +217,13 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
 
   async grantConnect(channelId: string, discordId: string, reason: string): Promise<void> {
     const channel = await this.voiceChannel(channelId);
-    await this.overwritesOf(channel).edit(discordId, { Connect: true }, { reason });
+    await this.overwritesOf(channel).edit(discordId, { Connect: true }, { reason, type: OverwriteType.Member });
   }
 
   async revokeConnect(channelId: string, discordId: string, reason: string, keepOtherBits: boolean): Promise<void> {
     const overwrites = this.overwritesOf(await this.voiceChannel(channelId));
     // Com outras permissões, `null` tira só o bit de Connect; sem elas, a sobrescrita inteira é da liberação do bot.
-    if (keepOtherBits) await overwrites.edit(discordId, { Connect: null }, { reason });
+    if (keepOtherBits) await overwrites.edit(discordId, { Connect: null }, { reason, type: OverwriteType.Member });
     else await overwrites.delete(discordId, reason);
   }
 
@@ -234,14 +236,14 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
     const overwrites = channel.permissionOverwrites;
     if (!overwrites) throw Object.assign(new Error("Canal do evento sem sobrescritas de permissão"), { code: EVENT_VOICE_CHANNEL_INVALID });
     // O `@everyone` é a porta: se ele falhar, nada aconteceu e o chamador precisa saber.
-    if (locked) await overwrites.edit(this.guildId, { Connect: false }, { reason });
+    if (locked) await overwrites.edit(this.guildId, { Connect: false }, { reason, type: OverwriteType.Role });
     else await overwrites.delete(this.guildId, reason);
     // Um inscrito por vez, e falha de um não aborta os outros (mesma regra de `moveAll`): abortar no
     // primeiro erro deixaria a porta fechada e metade dos inscritos sem liberação, trancados de fora.
     let failed = 0;
     for (const discordId of allowDiscordIds) {
       try {
-        if (locked) await overwrites.edit(discordId, { Connect: true }, { reason });
+        if (locked) await overwrites.edit(discordId, { Connect: true }, { reason, type: OverwriteType.Member });
         else await overwrites.delete(discordId, reason);
       } catch {
         failed++;
@@ -259,7 +261,7 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
   /** Canal apagado devolve `null` (o discord.js lança 10003 em alguns caminhos e `null` em outros). */
   private async fetchChannelOrNull(guild: GuildLike, channelId: string): Promise<VoiceChannelLike | null> {
     try {
-      return await guild.channels.fetch(channelId);
+      return await guild.channels.fetch(channelId, { force: true });
     } catch (error) {
       if ((error as { code?: unknown }).code === UNKNOWN_CHANNEL) return null;
       throw error;
@@ -268,7 +270,7 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
 
   private async voiceChannel(channelId: string): Promise<VoiceChannelLike> {
     const guild = await this.client.guilds.fetch(this.guildId);
-    const channel = await guild.channels.fetch(channelId);
+    const channel = await guild.channels.fetch(channelId, { force: true });
     // Canal apagado na mão: quem chamou traduz isso em recusa para quem clicou, sem derrubar o evento.
     if (!channel || channel.type !== ChannelType.GuildVoice) {
       throw Object.assign(new Error("Canal de voz do evento não encontrado"), { code: EVENT_VOICE_CHANNEL_INVALID });
