@@ -251,10 +251,25 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
   await expect(detalhe.getByRole("heading", { name: "Lançamento" })).toBeVisible();
   await expect(detalhe.getByText("Pagamento de split").first()).toBeVisible();
   await expect(detalhe.getByText(/Pessoa/)).toBeVisible();
+  // "ver estorno" dentro do diálogo troca o lançamento; "Voltar" devolve ao original.
+  await detalhe.getByRole("button", { name: "ver estorno" }).click();
+  await expect(detalhe.getByRole("button", { name: "ver original" })).toBeVisible();
+  await detalhe.getByRole("button", { name: "Voltar" }).click();
+  await expect(detalhe.getByRole("button", { name: "ver estorno" })).toBeVisible();
+  await expect(detalhe.getByText("Dados completos deste lançamento.")).toBeVisible();
   await shot(page, `guild-detalhe-estorno-${tag()}`, 1440);
   await shot(page, `guild-detalhe-estorno-${tag()}`, 390);
   await page.keyboard.press("Escape");
   await expect(detalhe).toBeHidden();
+  // Rótulo do tipo diz o que está aplicado: "Tipo: Estorno", e "+1" quando entra mais um.
+  if (!isMobile(page)) {
+    await expect(page.getByRole("button", { name: "Tipo: Estorno", exact: true })).toBeVisible();
+    await openMenu(page, "Tipo");
+    await page.getByRole("checkbox", { name: "Saque", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Tipo: Estorno +1", exact: true })).toBeVisible();
+    await page.getByRole("checkbox", { name: "Saque", exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
 
   // 9. CSV: baixa com os mesmos filtros (evento, hoje e só estornos) e as mesmas três linhas da tela.
   const botao = page.getByRole("button", { name: "Exportar CSV" });
@@ -289,6 +304,7 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
         { amount: "-50", kind: "split_fee", memo: `Taxa do split ${run}` },
         { amount: "-400", kind: "withdrawal", memo: `Saque ${run}` },
         { amount: "90", currency: "buffunfa", kind: "adjustment", memo: `Buffunfa ${run}` },
+        { amount: "5", kind: "adjustment", memo: `Descrição longa de propósito para conferir o corte da linha e o ver detalhes ${run} com um fim que só aparece no diálogo` },
       ],
     });
     await as.staff();
@@ -308,10 +324,28 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
         await page.keyboard.press("Escape");
       }
     }
+    // Estornos no celular e no desktop: filtra por Estorno e fotografa a lista com as linhas de estorno.
+    await tipo(page, "Estorno");
+    await shot(page, `guild-lista-estornos-${tag()}`, 1440);
+    // No celular o painel aberto empurra a lista para fora da tela: recolhe antes da foto.
+    if (isMobile(page)) await page.getByRole("button", { name: /^Filtros/ }).click();
+    await shot(page, `guild-lista-estornos-${tag()}`, 390);
+    if (isMobile(page)) await abrirFiltros(page);
+    await tipo(page, "Estorno");
     await setTema(page, "light");
     await shot(page, `guild-lista-clara-${tag()}`, 1440);
     await shot(page, `guild-lista-clara-${tag()}`, 390);
+    // Carteira do membro no claro: usa as mesmas abas e tokens.
+    await login(page, "969", `variados${run}`);
+    await page.goto("/carteira");
+    await esperarCarga(page);
+    await shot(page, `guild-carteira-clara-${tag()}`, 1440);
+    await shot(page, `guild-carteira-clara-${tag()}`, 390);
     await setTema(page, "dark");
+    // Volta à staff e ao extrato para o passo 11 (a sessão de membro não lê o extrato).
+    await as.staff();
+    await page.goto("/staff/extrato");
+    await esperarCarga(page);
   }
 
   // 11. Lista cheia, com o painel de filtros aberto: a foto que a revisão visual usa.
@@ -505,4 +539,53 @@ test("extrato: CSV com erro do servidor mostra a mensagem e não baixa nada (TAS
   await page.waitForTimeout(500);
   expect(downloads).toBe(0);
   await page.unroute(csv);
+});
+
+test("extrato: nome da pessoa vindo da URL aparece no filtro, e o detalhe abre pelo teclado com retorno do foco (TASK-099)", async ({ page }) => {
+  const run = `${tag()}u${Date.now().toString(36)}`;
+  const nome = `urlNome${run}`;
+  await login(page, "981", nome, { ledger: dezLancamentos(run) });
+  await login(page, "982", `staffUrl${run}`, { roles: ["staff"] });
+  const membros = (await (await page.request.get(`/api/admin/members?search=${nome}`)).json()) as { members: { id: string }[] };
+  await page.goto(`/staff/extrato?userId=${membros.members[0]!.id}`);
+  await esperarCarga(page);
+  await expect(linhas(page).first()).toContainText(nome);
+  if (isMobile(page)) {
+    await abrirFiltros(page);
+    // O nome aparece também no gatilho do desktop (oculto aqui): conta só o que está visível.
+    await expect(page.locator("section[aria-label='Filtros do extrato']").getByText(nome).locator("visible=true")).toBeVisible();
+  } else {
+    await expect(page.getByRole("button", { name: `Pessoa: ${nome}`, exact: true })).toBeVisible();
+  }
+
+  // Teclado: foco no "ver detalhes" da primeira linha, Enter abre o diálogo, Escape devolve o foco ao mesmo botão.
+  const detalhes = page.getByRole("button", { name: "ver detalhes" }).first();
+  await detalhes.focus();
+  await page.keyboard.press("Enter");
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByRole("heading", { name: "Lançamento" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toBeHidden();
+  await expect(detalhes).toBeFocused();
+});
+
+test("extrato: colunas na ordem pedida, subtítulo novo e nenhum · solto nas linhas (TASK-099)", async ({ page }) => {
+  const run = `${tag()}o${Date.now().toString(36)}`;
+  await login(page, "983", `ordem${run}`, { ledger: dezLancamentos(run) });
+  await login(page, "984", `staffOrdem${run}`, { roles: ["staff"] });
+  await page.goto("/staff/extrato");
+  await esperarCarga(page);
+  await expect(page.getByText("Quem recebe e quem pagou em prata e Buffunfa, com os estornos. Só leitura.")).toBeVisible();
+  if (!isMobile(page)) {
+    const colunas = await page.getByRole("columnheader").allTextContents();
+    expect(colunas.map((c) => c.trim())).toEqual(["Data", "Pessoa", "Valor", "Lançamento", "Evento", "Moeda", "Origem", "Autor"]);
+  }
+  // Nenhum "·" solto no começo ou no fim de um item de linha: os itens quebram sem separador sobrando.
+  const sobrando = await page.locator("tbody [data-meta] > span").evaluateAll((itens) =>
+    itens
+      .filter((i) => (i as HTMLElement).offsetParent !== null)
+      .map((i) => i.textContent!.trim())
+      .filter((t) => /^·|·$/.test(t)),
+  );
+  expect(sobrando).toEqual([]);
 });
