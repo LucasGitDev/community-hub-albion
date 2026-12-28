@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { discordId, ORIGIN } from "./session";
 
 /** Aprovação de nick pela staff (TASK-013, Q14/Q31). Discord IDs por projeto: desktop e mobile rodam em paralelo no mesmo banco. */
@@ -83,4 +83,158 @@ test("membro sem permissão não abre a fila nem a API (AC#3)", async ({ page })
   await page.goto("/staff/membros");
   await expect(page.getByRole("heading", { name: "Acesso negado" })).toBeVisible();
   expect((await page.request.get("/api/staff/nick-requests")).status()).toBe(403);
+});
+
+/**
+ * Não aplicado no Discord (TASK-106). O bot fica desligado no e2e: a falha real nunca acontece, então a lista e a
+ * nova tentativa são interceptadas no formato real da API. O 503 sem bot é o único desfecho que não é trocado.
+ */
+const PESSOA_ID = "0a6b1c2d-0000-4000-8000-0000000000a1";
+const MSG_PERMISSAO = "O Discord recusou: o bot não tem permissão, ou o cargo dele está abaixo do cargo Membro ou do membro. Confira Gerenciar Apelidos e Gerenciar Cargos.";
+const MSG_TEMPO = "O Discord demorou para responder. Tente de novo.";
+
+interface PendenciaFalsa {
+  userId: string;
+  displayName: string | null;
+  discordUsername: string;
+  gameNick: string | null;
+  items: { action: "nickname" | "member_role"; reason: string; reasonMessage: string; attempts: number; lastAttemptAt: string }[];
+}
+
+const agora = () => new Date(Date.now() - 2 * 3_600_000).toISOString();
+const pendencia = (over: Partial<PendenciaFalsa> = {}): PendenciaFalsa => ({
+  userId: PESSOA_ID,
+  displayName: "Ana Teste",
+  discordUsername: "ana.teste",
+  gameNick: "AnaVelha",
+  items: [{ action: "nickname", reason: "bot_permission", reasonMessage: MSG_PERMISSAO, attempts: 1, lastAttemptAt: agora() }],
+  ...over,
+});
+
+/** Intercepta a lista (GET) e a nova tentativa (POST). `lista` = null deixa a rota real (bot desligado, sem pendência). */
+async function interceptarNaoAplicado(page: Page, lista: { status: number; people?: PendenciaFalsa[] } | null, tentativa?: { status: number; body: unknown; delayMs?: number; onCall?: () => void }) {
+  if (lista) {
+    await page.route(
+      (url) => url.pathname === "/api/staff/nick-sync-failures",
+      async (route: Route) => {
+        if (lista.status !== 200) return route.fulfill({ status: lista.status, contentType: "application/json", body: JSON.stringify({ message: "Falha ao carregar." }) });
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ people: lista.people ?? [] }) });
+      },
+    );
+  }
+  if (tentativa) {
+    await page.route(
+      (url) => /\/api\/staff\/nick-sync-failures\/[^/]+\/retry$/.test(url.pathname),
+      async (route: Route) => {
+        tentativa.onCall?.();
+        if (tentativa.delayMs) await new Promise((resolve) => setTimeout(resolve, tentativa.delayMs));
+        await route.fulfill({ status: tentativa.status, contentType: "application/json", body: JSON.stringify(tentativa.body) });
+      },
+    );
+  }
+}
+
+test.describe("não aplicado no Discord (TASK-106)", () => {
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
+  test("pendência aparece acima dos pedidos, com o que faltou, o motivo, as tentativas e Tentar de novo", async ({ page }) => {
+    await login(page, "71000000000000201", "naoaplicou", ["staff"]);
+    await interceptarNaoAplicado(page, { status: 200, people: [pendencia({ items: [
+      { action: "nickname", reason: "bot_permission", reasonMessage: MSG_PERMISSAO, attempts: 2, lastAttemptAt: agora() },
+      { action: "member_role", reason: "timeout", reasonMessage: MSG_TEMPO, attempts: 1, lastAttemptAt: agora() },
+    ] })] });
+    await page.goto("/staff/membros");
+    const secao = page.getByRole("region", { name: "Não aplicado no Discord" });
+    await expect(secao.getByText("Ana Teste")).toBeVisible();
+    await expect(secao.getByText("Apelido vigente: AnaVelha")).toBeVisible();
+    await expect(secao.getByText(MSG_PERMISSAO)).toBeVisible();
+    await expect(secao.getByText("2 tentativas")).toBeVisible();
+    const botao = secao.getByRole("button", { name: "Tentar de novo" });
+    await expect(botao).toBeVisible();
+    // A seção fica acima da fila de pedidos.
+    const topoSecao = (await secao.boundingBox())!.y;
+    const topoFila = (await page.getByRole("heading", { name: "Pedidos para conferir" }).boundingBox())!.y;
+    expect(topoSecao).toBeLessThan(topoFila);
+    if (test.info().project.name === "mobile") expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await snap(page, "nao-aplicado-com-pendencia");
+  });
+
+  test("tentar de novo que deu certo tira a pessoa da lista com aviso e leva o foco ao cabeçalho da fila", async ({ page }) => {
+    await login(page, "71000000000000202", "naoaplicou2", ["staff"]);
+    await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] }, { status: 200, body: { person: null } });
+    await page.goto("/staff/membros");
+    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    await expect(page.getByText("Aplicado no Discord", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Não aplicado no Discord" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Pedidos para conferir" })).toBeFocused();
+  });
+
+  test("tentar de novo que falha de novo atualiza o motivo e anuncia ao leitor de tela", async ({ page }) => {
+    await login(page, "71000000000000203", "naoaplicou3", ["staff"]);
+    await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] }, { status: 200, body: { person: pendencia({ items: [{ action: "nickname", reason: "timeout", reasonMessage: MSG_TEMPO, attempts: 2, lastAttemptAt: agora() }] }) } });
+    await page.goto("/staff/membros");
+    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    const secao = page.getByRole("region", { name: "Não aplicado no Discord" });
+    await expect(secao.getByRole("listitem").getByText(MSG_TEMPO)).toBeVisible();
+    await expect(secao.getByText("2 tentativas")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Ainda não aplicado para Ana Teste" })).toHaveCount(1);
+    await snap(page, "nao-aplicado-falhou-de-novo");
+  });
+
+  test("tentando: botão ocupado e um envio só, mesmo com clique duplo", async ({ page }) => {
+    await login(page, "71000000000000204", "naoaplicou4", ["staff"]);
+    let chamadas = 0;
+    await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] }, { status: 200, body: { person: null }, delayMs: 700, onCall: () => chamadas++ });
+    await page.goto("/staff/membros");
+    const botao = page.getByRole("button", { name: "Tentar de novo" });
+    await botao.dblclick();
+    await expect(page.getByRole("button", { name: "Tentando…" })).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Não aplicado no Discord" })).toHaveCount(0);
+    expect(chamadas).toBe(1);
+  });
+
+  test("erro ao carregar as pendências não derruba a fila de pedidos", async ({ page }) => {
+    await login(page, "71000000000000205", "naoaplicou5", ["staff"]);
+    await interceptarNaoAplicado(page, { status: 500 });
+    await page.goto("/staff/membros");
+    await expect(page.getByText("Não deu para carregar o que falta no Discord")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Pedidos para conferir" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Aprovação de nick" })).toBeVisible();
+  });
+
+  test("sem pendência a seção não aparece", async ({ page }) => {
+    await login(page, "71000000000000206", "naoaplicou6", ["staff"]);
+    await interceptarNaoAplicado(page, { status: 200, people: [] });
+    await page.goto("/staff/membros");
+    await expect(page.getByRole("heading", { name: "Pedidos para conferir" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Não aplicado no Discord" })).toHaveCount(0);
+  });
+
+  test("bot desligado: a tentativa mostra a frase da API e a lista continua aberta", async ({ page }) => {
+    await login(page, "71000000000000207", "naoaplicou7", ["staff"]);
+    await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] });
+    await page.route(
+      (url) => /\/api\/staff\/nick-sync-failures\/[^/]+\/retry$/.test(url.pathname),
+      (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "O bot está desligado: não dá para aplicar no Discord agora. Ligue o bot e tente de novo." }) }),
+    );
+    await page.goto("/staff/membros");
+    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    await expect(page.getByRole("region", { name: "Não aplicado no Discord" }).getByRole("listitem").getByText("O bot está desligado: não dá para aplicar no Discord agora.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Não aplicado no Discord" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Pedidos para conferir" })).toBeVisible();
+  });
+
+  test("nome longo quebra sem empurrar os botões para fora da tela", async ({ page }) => {
+    await login(page, "71000000000000208", "naoaplicou8", ["staff"]);
+    const longo = "Maria Fernanda da Silva Oliveira Santos Pereira de Almeida Costa Souza Lima Rocha Ferreira";
+    await interceptarNaoAplicado(page, { status: 200, people: [pendencia({ displayName: longo, discordUsername: "usuario.com.nome.muito.grande.para.caber.na.linha" })] });
+    await page.goto("/staff/membros");
+    const botao = page.getByRole("button", { name: "Tentar de novo" });
+    await expect(botao).toBeVisible();
+    const largura = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(largura).toBe(true);
+    await snap(page, "nao-aplicado-nome-longo");
+  });
 });
