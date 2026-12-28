@@ -1,4 +1,4 @@
-import type { EventDto } from "@albion-hub/shared";
+import type { EventDto, LootSplitDto } from "@albion-hub/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -20,6 +20,8 @@ import {
   listEventRoles,
   listLedgerEntriesByReference,
   listWithdrawals,
+  previewLootSplitReversal,
+  reverseLedgerEntry,
   openVoiceSession,
   PAID_IN_GAME_MEMO,
   requestWithdrawal,
@@ -1103,7 +1105,7 @@ describe.skipIf(!baseUrl)("rascunho de loot split (TASK-027, Postgres real)", ()
         const { owner, a, b, split } = await twoPeopleEvent({ type: "percent", value: 1000n }, 1_000_000n);
         expect((await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id })).ok).toBe(true);
         const estorno = await reverseLootSplit(handle.db, split.id, { reason: "loot contado errado", actorUserId: owner.id });
-        expect(estorno).toEqual({ ok: true, reversed: 3 });
+        expect(estorno).toMatchObject({ ok: true, reversed: 3 });
         const [saldoA, saldoB, saldoOwner] = await balances(a.id, b.id, owner.id);
         expect([saldoA, saldoB, saldoOwner]).toEqual([0n, 0n, 0n]);
         // Os originais continuam lá: o extrato mostra as duas metades (Q24).
@@ -1125,6 +1127,158 @@ describe.skipIf(!baseUrl)("rascunho de loot split (TASK-027, Postgres real)", ()
       it("rascunho não tem o que estornar", async () => {
         const { split } = await twoPeopleEvent(NO_FEE, 1_000n);
         expect(await reverseLootSplit(handle.db, split.id, { reason: "errado", actorUserId: null })).toEqual({ ok: false, reason: "not_confirmed", status: "draft" });
+      });
+    });
+
+    describe("estorno da leva com pago no jogo (TASK-098)", () => {
+      /** Prévia antes, estorno depois: o saldo que a prévia promete tem de ser o saldo que o estorno deixa. */
+      const previewAndReverse = async (splitId: string, reverse: () => Promise<unknown>) => {
+        const previewed = await previewLootSplitReversal(handle.db, splitId);
+        if (!previewed.ok) throw new Error(previewed.reason);
+        const people = previewed.preview.people;
+        for (const p of people) expect(await getLedgerBalance(handle.db, p.userId, "silver")).toBe(p.balanceSilver);
+        await reverse();
+        for (const p of people) expect(await getLedgerBalance(handle.db, p.userId, "silver")).toBe(p.balanceAfterSilver);
+        return previewed.preview;
+      };
+      const reversalsOf = async (userId: string, referenceType: "loot_split" | "withdrawal") =>
+        (await handle.db.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.userId, userId))).filter(
+          (e) => e.kind === "reversal" && e.referenceType === referenceType,
+        );
+      const lineOf = (split: LootSplitDto, userId: string) => split.lines.find((l) => l.userId === userId)!.id;
+      const withdrawalId = (c: { paidInGame: { userId: string; withdrawalId: string }[] }, userId: string) => c.paidInGame.find((p) => p.userId === userId)!.withdrawalId;
+
+      it("(a) paga no jogo: estornar a leva deixa a pessoa em zero, não devendo o crédito (TASK-098, AC#2)", async () => {
+        const { owner, a, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(JSON.stringify(confirmed));
+        expect(await balances(a.id)).toEqual([0n]);
+        const preview = await previewAndReverse(split.id, () => reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id }));
+        expect(preview.people.find((p) => p.userId === a.id)).toMatchObject({ creditSilver: 666_700n, paidInGameSilver: 666_700n, balanceSilver: 0n, balanceAfterSilver: 0n });
+        expect(await balances(a.id, b.id, owner.id)).toEqual([0n, 0n, 0n]);
+      });
+
+      it("(b) não paga, prata na carteira: estornar zera quem recebeu na carteira (TASK-098, AC#2)", async () => {
+        const { owner, a, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        expect((await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [], markedBy: owner.id } })).ok).toBe(true);
+        expect(await balances(a.id, b.id)).toEqual([666_700n, 333_300n]);
+        const preview = await previewAndReverse(split.id, () => reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id }));
+        expect(preview.people.find((p) => p.userId === b.id)).toMatchObject({ creditSilver: 333_300n, paidInGameSilver: 0n, balanceAfterSilver: 0n });
+        expect(await balances(a.id, b.id, owner.id)).toEqual([0n, 0n, 0n]);
+      });
+
+      it("(c) pago desfeito antes (TASK-097), depois leva estornada: zero, e o débito não é estornado de novo (TASK-098, AC#3)", async () => {
+        const { owner, a, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(JSON.stringify(confirmed));
+        const payment = withdrawalId(confirmed, a.id);
+        expect(await reversePaidInGame(handle.db, split.id, { withdrawalIds: [payment], reason: "marcado por engano", actorUserId: owner.id })).toMatchObject({ ok: true, reversed: [{ userId: a.id }] });
+        expect(await balances(a.id)).toEqual([666_700n]);
+        const preview = await previewAndReverse(split.id, () => reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id }));
+        expect(preview.people.find((p) => p.userId === a.id)).toMatchObject({ creditSilver: 666_700n, paidInGameSilver: 0n, balanceAfterSilver: 0n });
+        expect(await balances(a.id)).toEqual([0n]);
+        // Um estorno do débito do saque: o desfazer de antes. O estorno da leva não acrescenta outro.
+        expect(await reversalsOf(a.id, "withdrawal")).toHaveLength(1);
+      });
+
+      it("(d) prata na carteira já sacada pela fila: fica em -valor, e o saque da fila não é estornado (TASK-098, AC#4)", async () => {
+        const { owner, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        expect((await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [], markedBy: owner.id } })).ok).toBe(true);
+        const pedido = await requestWithdrawal(handle.db, { userId: b.id, amount: 333_300n });
+        if (!pedido.ok) throw new Error(JSON.stringify(pedido));
+        expect(await approveWithdrawal(handle.db, pedido.withdrawal.id, { actorUserId: owner.id })).toMatchObject({ ok: true });
+        expect(await settleWithdrawal(handle.db, pedido.withdrawal.id, { actorUserId: owner.id, note: "pago em prata" })).toMatchObject({ ok: true });
+        expect(await balances(b.id)).toEqual([0n]);
+        const preview = await previewAndReverse(split.id, () => reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id }));
+        expect(preview.people.find((p) => p.userId === b.id)).toMatchObject({ creditSilver: 333_300n, paidInGameSilver: 0n, balanceSilver: 0n, balanceAfterSilver: -333_300n });
+        expect(await balances(b.id)).toEqual([-333_300n]);
+        expect(await reversalsOf(b.id, "withdrawal")).toHaveLength(0);
+        expect(await listWithdrawals(handle.db, { userId: b.id, status: ["settled"] })).toMatchObject([{ id: pedido.withdrawal.id, status: "settled" }]);
+      });
+
+      it("(e) dono com participação e taxa, as duas pagas no jogo: zero, nas duas linhas (TASK-098, AC#2, AC#6)", async () => {
+        const owner = await nextUser();
+        const other = await nextUser();
+        const channel = `ch-e${++seq}`;
+        const start = new Date("2026-04-03T20:00:00.000Z");
+        const finish = new Date("2026-04-03T21:00:00.000Z");
+        const event = await finishedEvent(owner.id, channel, start, finish, [owner.id, other.id]);
+        await voice(owner.discordId, channel, start, finish);
+        await voice(other.discordId, channel, start, finish);
+        const created = await createLootSplit(handle.db, { eventId: event.id, totalSilver: 1_000n, fee: { type: "fixed", value: 100n }, createdBy: owner.id });
+        if (!created.ok) throw new Error(created.reason);
+        const confirmed = await confirmLootSplit(handle.db, created.split.id, {
+          actorUserId: owner.id,
+          paidInGame: { lineIds: created.split.lines.map((l) => l.id), markedBy: owner.id },
+        });
+        if (!confirmed.ok) throw new Error(confirmed.reason);
+        expect(await balances(owner.id, other.id)).toEqual([0n, 0n]);
+        const preview = await previewAndReverse(created.split.id, () => reverseLootSplit(handle.db, created.split.id, { reason: "loot errado", actorUserId: owner.id }));
+        // Uma pessoa só, com a participação e a taxa somadas.
+        expect(preview.people.filter((p) => p.userId === owner.id)).toHaveLength(1);
+        expect(preview.people.find((p) => p.userId === owner.id)).toMatchObject({ creditSilver: 550n, paidInGameSilver: 550n, balanceAfterSilver: 0n });
+        expect(await balances(owner.id, other.id)).toEqual([0n, 0n]);
+        expect(await reversalsOf(owner.id, "loot_split")).toHaveLength(2);
+      });
+
+      it("(f) dois estornos SIMULTÂNEOS da mesma leva: o efeito acontece uma vez (TASK-098, AC#4)", async () => {
+        const { owner, a, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        expect((await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } })).ok).toBe(true);
+        const results = await Promise.all(Array.from({ length: 4 }, () => reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id })));
+        expect(results.filter((r) => r.ok)).toHaveLength(1);
+        expect(results.filter((r) => !r.ok && r.reason === "already_reversed")).toHaveLength(3);
+        expect(await balances(a.id, b.id, owner.id)).toEqual([0n, 0n, 0n]);
+        expect(await reversalsOf(a.id, "loot_split")).toHaveLength(1);
+        expect(await reversalsOf(a.id, "withdrawal")).toHaveLength(1);
+        expect(await reversalsOf(b.id, "loot_split")).toHaveLength(1);
+      });
+
+      it("(g) estorno da leva e desfazer do pago SIMULTÂNEOS: saldo zero, sem crédito dobrado e sem deadlock (TASK-098, AC#4)", async () => {
+        const { owner, a, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(JSON.stringify(confirmed));
+        const payment = withdrawalId(confirmed, a.id);
+        const [leva, desfazer] = await Promise.all([
+          reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id }),
+          reversePaidInGame(handle.db, split.id, { withdrawalIds: [payment], reason: "marcado por engano", actorUserId: owner.id }),
+        ]);
+        expect(leva.ok).toBe(true);
+        expect(desfazer.ok).toBe(true);
+        expect(await balances(a.id, b.id, owner.id)).toEqual([0n, 0n, 0n]);
+        expect(await reversalsOf(a.id, "loot_split")).toHaveLength(1);
+        expect(await reversalsOf(a.id, "withdrawal")).toHaveLength(1);
+      });
+
+      it("legado: leva estornada pela versão antiga com o pago no jogo ainda ativo é corrigida por 'Desfazer pago no jogo' e zera a conta", async () => {
+        const { owner, a, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(JSON.stringify(confirmed));
+        // Estado que o código antigo deixava: créditos estornados, pago no jogo intacto, e a marca de estorno
+        // que o preenchimento da migration 0033 teria gravado.
+        for (const entry of await listLedgerEntriesByReference(handle.db, "loot_split", split.id))
+          await reverseLedgerEntry(handle.db, entry.id, { reason: "loot errado", actorUserId: owner.id });
+        await handle.db.update(schema.lootSplits).set({ reversedAt: new Date(), reversedBy: owner.id, reversalReason: "loot errado" }).where(eq(schema.lootSplits.id, split.id));
+        expect(await balances(a.id)).toEqual([-666_700n]);
+        // A prévia de uma leva já estornada não oferece nada.
+        expect(await previewLootSplitReversal(handle.db, split.id)).toEqual({ ok: false, reason: "already_reversed" });
+        expect(await reversePaidInGame(handle.db, split.id, { withdrawalIds: [withdrawalId(confirmed, a.id)], reason: "corrigido", actorUserId: owner.id })).toMatchObject({ ok: true, reversed: [{ userId: a.id }] });
+        expect(await balances(a.id)).toEqual([0n]);
+        expect(await reverseLootSplit(handle.db, split.id, { reason: "de novo", actorUserId: owner.id })).toEqual({ ok: false, reason: "already_reversed" });
+      });
+
+      it("pago no jogo sem ator: a leva não é estornada e nada muda (o banco exige quem desfez o saque)", async () => {
+        const { owner, a, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(JSON.stringify(confirmed));
+        expect(await reverseLootSplit(handle.db, split.id, { reason: "job", actorUserId: null })).toEqual({ ok: false, reason: "actor_required" });
+        expect(await balances(a.id)).toEqual([0n]);
+        expect((await getLootSplit(handle.db, split.id))!.reversal).toBeNull();
+      });
+
+      it("prévia recusa rascunho e leva inexistente", async () => {
+        const { split } = await twoPeopleEvent(NO_FEE, 1_000n);
+        expect(await previewLootSplitReversal(handle.db, split.id)).toEqual({ ok: false, reason: "not_confirmed", status: "draft" });
+        expect(await previewLootSplitReversal(handle.db, "00000000-0000-4000-8000-000000000000")).toEqual({ ok: false, reason: "not_found" });
       });
     });
 
