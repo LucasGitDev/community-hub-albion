@@ -1,4 +1,4 @@
-import { type BanRoleStatus } from "@albion-hub/shared";
+import { BAN_ROLE_PENDING_REASON, type BanRoleStatus } from "@albion-hub/shared";
 import { and, asc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { banRoles, users } from "./schema.js";
@@ -11,8 +11,8 @@ import { banRoles, users } from "./schema.js";
  * - `not_removed` sempre leva motivo.
  */
 
-/** Motivo do cargo guardado antes de a remoção tentar tirá-lo: o estado "ainda não tentado" existe no banco. */
-export const BAN_ROLE_PENDING_REASON = "Ainda não tentado";
+/** Reexportado para quem usa o banco (a constante vive no shared, lida pela tela também). */
+export { BAN_ROLE_PENDING_REASON };
 
 export interface BanRoleRow {
   userId: string;
