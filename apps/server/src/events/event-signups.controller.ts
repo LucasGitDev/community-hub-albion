@@ -2,13 +2,17 @@ import { BadRequestException, Body, ConflictException, Controller, Delete, Forbi
 import {
   asSubject,
   eventJoinSchema,
+  eventSignupLateSchema,
   eventSignupMoveSchema,
   eventStatusLabel,
   firstIssue,
+  formatAmount,
   insufficientEntryFeeMessage,
   isUuid,
+  type EventDto,
   type EventMemberDto,
   type EventSignupDto,
+  type EventSignupListItemDto,
 } from "@albion-hub/shared";
 import type { Response } from "express";
 import { Authorize, CurrentAuth, type AuthorizedRequest } from "../auth/authorize.js";
@@ -28,6 +32,16 @@ const SIGNUP_ERRORS = {
   roleFull: "Essa role está lotada. Tire alguém dela antes de colocar mais gente.",
   notOpen: (status: string) => `As inscrições não estão abertas: o evento está ${status}.`,
   frozen: (status: string) => `O evento está ${status}: a lista não muda mais.`,
+  /** Com o evento em andamento a lista é outra: a vaga livre é preenchida pelo caller, sem sugerir espera (TASK-093, item 7). */
+  roleFullRunning: "Essa role está lotada. Abra mais uma vaga nela ou tire alguém antes.",
+  waitlistWhileRunning: "Com o evento em andamento não existe espera. Para tirar a pessoa do evento, use Tirar do evento.",
+  insufficientFunds: (fee: bigint) => `Essa pessoa não tem Buffunfa suficiente para a taxa de ${formatAmount(fee, "buffunfa")}.`,
+  alreadySignedUpLate: "Essa pessoa já está inscrita neste evento. Use a troca de role.",
+  unknownMember: "Membro não encontrado.",
+  addNotRunning: (status: string) => `Inscrever no meio da call só com o evento em andamento. Agora o evento está ${status}.`,
+  removeNotRunning: (status: string) => `Tirar alguém da lista só com o evento em andamento. Agora o evento está ${status}.`,
+  onlyOwnerOrStaff: "Só o owner do evento ou a staff pode mexer na lista de inscritos.",
+  banned: (reason: string) => `Esta conta está banida e não pode se inscrever em eventos. Motivo: ${reason}`,
 } as const;
 
 /**
@@ -50,15 +64,23 @@ export class EventSignupsController {
     return event;
   }
 
+  /** Quem edita a lista: dono do evento ou staff. Usado antes de qualquer mensagem de estado (TASK-093, item 10). */
+  private canEdit(event: EventDto, auth: Auth): boolean {
+    return auth.ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
+  }
+
   /** Lista + nome de exibição de cada pessoa citada (inscritos e owner), para o painel não mostrar uuid (TASK-023). */
   @Get(":id/signups")
   @Authorize("read", "Event")
-  async list(@Param("id") id: string, @Res({ passthrough: true }) res: Response): Promise<{ signups: EventSignupDto[]; members: EventMemberDto[] }> {
+  async list(@Param("id") id: string, @Res({ passthrough: true }) res: Response, @CurrentAuth() auth: Auth): Promise<{ signups: EventSignupListItemDto[]; members: EventMemberDto[] }> {
     const event = await this.load(id);
     res.setHeader("Cache-Control", "no-store");
     const signups = await this.signups.list(event.id);
     const members = await this.signups.members([event.ownerUserId, ...signups.map((s) => s.userId)]);
-    return { signups, members };
+    if (!this.canEdit(event, auth)) return { signups, members };
+    // `chargeOnAccept` só para quem edita e só na espera: diz se aceitar agora cobra a taxa, para a tela avisar antes (TASK-093).
+    const charging = new Set(await this.signups.acceptCharges(event.id));
+    return { signups: signups.map((s) => (s.status === "waitlist" ? { ...s, chargeOnAccept: charging.has(s.id) } : s)), members };
   }
 
   /** Entra na role (ou troca). Quem entra é sempre a sessão, nunca um id vindo do corpo (AC#3). */
@@ -119,7 +141,58 @@ export class EventSignupsController {
     if (result.reason === "unknown_role") throw new BadRequestException(SIGNUP_ERRORS.unknownRole);
     if (result.reason === "not_signed_up") throw new ConflictException(SIGNUP_ERRORS.notSignedUp);
     if (result.reason === "already_there") throw new ConflictException(SIGNUP_ERRORS.alreadyThere);
-    if (result.reason === "role_full") throw new ConflictException(SIGNUP_ERRORS.roleFull);
+    if (result.reason === "waitlist_while_running") throw new ConflictException(SIGNUP_ERRORS.waitlistWhileRunning);
+    if (result.reason === "insufficient_funds") throw new ConflictException(SIGNUP_ERRORS.insufficientFunds(result.fee));
+    if (result.reason === "role_full") throw new ConflictException(event.status === "running" ? SIGNUP_ERRORS.roleFullRunning : SIGNUP_ERRORS.roleFull);
+    throw new NotFoundException("Evento não encontrado.");
+  }
+
+  /**
+   * Aceita quem não está na lista, com o evento em andamento (TASK-093, item 4). Mesma regra da pergunta
+   * do bot: cobra a taxa (ou reaproveita a que não foi estornada) e a presença começa agora. Ordem das
+   * checagens: corpo, depois dono/staff (403 antes de qualquer mensagem sobre o estado), depois o evento.
+   * A resposta nunca traz o saldo da pessoa (PE17).
+   */
+  @Post(":id/signups/late")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize()
+  async addLate(@Param("id") id: string, @Body() body: unknown, @CurrentAuth() auth: Auth): Promise<EventSignupDto> {
+    const parsed = eventSignupLateSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(firstIssue(parsed.error));
+    const event = await this.load(id);
+    if (!this.canEdit(event, auth)) throw new ForbiddenException(SIGNUP_ERRORS.onlyOwnerOrStaff);
+    assertEventEditable(event);
+    const result = await this.signups.addLate({ eventId: event.id, userId: parsed.data.userId, slotId: parsed.data.slotId, actorUserId: auth.user.id });
+    if (result.ok) return result.signup;
+    if (result.reason === "banned") throw new ForbiddenException(SIGNUP_ERRORS.banned(result.banReason));
+    if (result.reason === "unknown_user") throw new NotFoundException(SIGNUP_ERRORS.unknownMember);
+    if (result.reason === "already_signed_up") throw new ConflictException(SIGNUP_ERRORS.alreadySignedUpLate);
+    if (result.reason === "not_running") throw new ConflictException(SIGNUP_ERRORS.addNotRunning(eventStatusLabel(result.status)));
+    if (result.reason === "unknown_role") throw new BadRequestException(SIGNUP_ERRORS.unknownRole);
+    if (result.reason === "role_full") throw new ConflictException(SIGNUP_ERRORS.roleFullRunning);
+    if (result.reason === "insufficient_funds") throw new ConflictException(SIGNUP_ERRORS.insufficientFunds(result.fee));
+    throw new NotFoundException("Evento não encontrado.");
+  }
+
+  /**
+   * Tira um inscrito (confirmado ou da espera) com o evento em andamento (TASK-093, item 5). A linha fica no
+   * histórico como cancelada, sem devolução de taxa (F6-13) e sem promover ninguém da espera.
+   * Esta rota vem **depois** de `DELETE :id/signups/me`: o Express casa na ordem de declaração.
+   */
+  @Delete(":id/signups/:userId")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize()
+  async remove(@Param("id") id: string, @Param("userId") userId: string, @CurrentAuth() auth: Auth): Promise<EventSignupDto> {
+    if (!isUuid(userId)) throw new BadRequestException("Id do membro inválido.");
+    const event = await this.load(id);
+    if (!this.canEdit(event, auth)) throw new ForbiddenException(SIGNUP_ERRORS.onlyOwnerOrStaff);
+    assertEventEditable(event);
+    const result = await this.signups.remove(event.id, userId, auth.user.id);
+    if (result.ok) return result.signup;
+    if (result.reason === "not_running") throw new ConflictException(SIGNUP_ERRORS.removeNotRunning(eventStatusLabel(result.status)));
+    if (result.reason === "not_signed_up") throw new ConflictException(SIGNUP_ERRORS.notSignedUp);
     throw new NotFoundException("Evento não encontrado.");
   }
 }
