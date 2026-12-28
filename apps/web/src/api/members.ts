@@ -83,10 +83,6 @@ export const retryBanRoles = (userId: string): Promise<{ roleRemoval: BanRoleRem
 export const unbanMember = (userId: string): Promise<{ removedRoles: BanRoleView[] }> => api(`/api/admin/members/${userId}/ban`, { method: "DELETE" });
 
 /**
- * Estado atual do banimento de um membro, lido de novo da lista de banidos: a lista é a única rota que traz os
- * cargos guardados. `null` = não achou (a tela mantém o que já tinha); `{ ban: null }` = foi desbanido em outro lugar.
- */
-/**
  * Estado atual de uma pessoa para o diálogo de banir. `unbanned` quer dizer que ela existe e não está banida
  * (desbanida por outra pessoa); `missing` quer dizer que a busca não a achou, e isso é erro de atualização.
  */

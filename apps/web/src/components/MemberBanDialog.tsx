@@ -130,8 +130,8 @@ export function MemberBanDialog({
 
 const memberName = (member: AdminMember) => member.gameNick || member.displayName || member.discordUsername;
 
-/** Rodapé na mesma ordem do DOM nas duas larguras: o Tab segue a leitura. No celular, a ação fica acima de "Voltar" ou "Fechar". */
-const FOOTER = "flex-col sm:flex-row sm:justify-start";
+/** Ação primeiro no DOM: acima de "Voltar" ou "Fechar" no celular, e à direita no desktop, como no resto do painel. */
+const FOOTER = "flex-col sm:flex-row-reverse sm:justify-start";
 /** Sombra fixa embaixo da lista que rola: sinal de que há mais itens, com o token de borda do tema. */
 const LIST_MORE = "shadow-[inset_0_-12px_12px_-12px_var(--border)]";
 
