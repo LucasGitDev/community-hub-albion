@@ -49,7 +49,7 @@ interface EventView {
 /**
  * Mensagens de inscrição do evento: a original no canal de eventos (TASK-022, AC#1) e as cópias em
  * outros canais (TASK-062). Assina os hooks pós-commit: transição de estado (abriu, fechou, começou,
- * cancelou) e mudança na lista (entrou, saiu, caller moveu). O evento vira mensagem quando abre; depois
+ * cancelou), correção de nome, descrição ou taxa (ME8) e mudança na lista (entrou, saiu, caller moveu). O evento vira mensagem quando abre; depois
  * disso toda mudança edita as mesmas mensagens, então os botões e as vagas nunca ficam mentindo. Falha
  * do Discord é logada e nunca lança: a inscrição já está gravada.
  */
@@ -69,6 +69,8 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     this.unsubscribe.push(
       this.events.onEventTransition((e) => this.sync(e.event.id)),
+      // Nome, descrição ou taxa mudaram no painel (ME8): a original e as cópias mostram o valor novo.
+      this.events.onEventEdited((e) => this.sync(e.event.id)),
       this.signups.onSignupChanged((e) => this.sync(e.eventId)),
     );
   }
