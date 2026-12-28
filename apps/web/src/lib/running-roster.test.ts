@@ -1,7 +1,7 @@
 import { defineAbilityFor, type EventDto, type EventStatus } from "@albion-hub/shared";
 import { describe, expect, it } from "vitest";
 import type { RoleView } from "./events";
-import { allRolesFull, canEditRunningRoster, chargeButtonLabel, chargeTitle, feeAmount, needsConfirmation, removeLines, runningTargets, searchTerm } from "./running-roster";
+import { addFeeLabel, allRolesFull, canEditRunningRoster, chargeButtonLabel, chargeTitle, feeAmount, hasChangeTargets, needsConfirmation, removeLines, runningTargets, searchTerm, waitlistBand } from "./running-roster";
 
 const CALLER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -110,8 +110,28 @@ describe("textos de cobrança e saída", () => {
   it("toda saída diz que ninguém subiu da espera e que a presença recomeça na volta", () => {
     for (const lines of [removeLines({ confirmed: true, fee: 0n }), removeLines({ confirmed: false, fee: 0n })]) {
       expect(lines).toContain("Ninguém sobe da espera no lugar dela.");
-      expect(lines).toContain("Se voltar, a presença conta de novo a partir da volta.");
+      expect(lines).toContain("Se voltar, a presença recomeça na volta.");
     }
+  });
+
+  it("não repete o 'Sai da lista': o título do diálogo já diz que a pessoa sai", () => {
+    expect(removeLines({ confirmed: true, fee: 30n }).join(" ")).not.toMatch(/Sai da lista/);
+  });
+
+  it("faixa da espera: com taxa fala da devolução e da nova cobrança; sem taxa, não cita taxa", () => {
+    expect(waitlistBand(true)).toBe("A taxa foi devolvida no início. Dar vaga cobra de novo.");
+    expect(waitlistBand(false)).toBe("Ninguém sobe sozinho depois do início. Escolha quem entra.");
+    expect(waitlistBand(false)).not.toMatch(/taxa/);
+  });
+
+  it("busca: quem cobra mostra o valor; quem não cobra diz que não tem taxa", () => {
+    expect(addFeeLabel(true, 30n)).toBe("Cobra 30 BUF");
+    expect(addFeeLabel(false, 30n)).toBe("Sem taxa");
+  });
+
+  it("'Trocar de role' só aparece com outra role para ir", () => {
+    expect(hasChangeTargets([])).toBe(false);
+    expect(hasChangeTargets([{ slotId: "a", name: "Healer", full: false, own: false }])).toBe(true);
   });
 });
 
