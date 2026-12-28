@@ -105,7 +105,8 @@ describe.skipIf(!baseUrl)("blacklist de pessoas pela API (TASK-114.01)", () => {
     const clash = await create(staff.cookie, oneEntry([{ kind: "player_id", value: "albion-http-1" }], { displayName: "Segunda" }));
     expect(clash.status).toBe(409);
     expect(clash.body.message).toContain("Primeira");
-    expect(clash.body.message).toContain(first.body.entry.id);
+    expect(clash.body.message).not.toContain(first.body.entry.id);
+    expect(clash.body.conflicts[0].entry.id).toBe(first.body.entry.id);
     expect(clash.body.conflicts).toEqual([expect.objectContaining({ kind: "player_id", entry: { id: first.body.entry.id, displayName: "Primeira" } })]);
   });
 
