@@ -631,16 +631,9 @@ function RoleRoster({
 
   return (
     <section className="px-4 py-3" aria-label={`Role ${role.name}`}>
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="font-medium">{role.name}</h3>
-        <span className={cn("num text-sm", role.full ? "text-muted-foreground" : "font-semibold")}>
-          {role.confirmed}/{role.slots}
-        </span>
-      </div>
+      {/* Cabeçalho da role (nome, confirmados/vagas e "Mudar vagas") é do editor; a descrição (TASK-039)
+          vem junto, sob o nome, porque é por ela que o caller julga se a pessoa certa está na role. */}
       <RoleSlotsEditor eventId={eventId} eventStatus={eventStatus} role={role} editable={slotsEditable} onSaved={onSlotsSaved} />
-      {/* A descrição (TASK-039) fica sob o nome no roster: é por ela que o caller julga se a pessoa
-          certa está na role certa antes de mover alguém. */}
-      {role.description && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{role.description}</p>}
 
       <ul className="mt-2 space-y-1.5">
         {confirmed.map((signup) => (
