@@ -5,7 +5,9 @@ import { AdminMembersController } from "../admin/admin-members.controller.js";
 import { AdminUsersController } from "../admin/admin-users.controller.js";
 import { MemberBanController } from "../admin/member-ban.controller.js";
 import { ReferralsController } from "../admin/referrals.controller.js";
+import { BAN_ROLE_BUDGET_MS, BanRoleRemovalService, DEFAULT_BAN_ROLE_BUDGET_MS } from "../members/ban-role-removal.service.js";
 import { MemberBanService } from "../members/member-ban.service.js";
+import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "../bot/discord-guild.gateway.js";
 import { MEMBER_IMPORTER, type MemberImporter } from "../members/member-importer.token.js";
 import { AUTH_ENV, AuthController } from "./auth.controller.js";
 import { AuthorizeGuard } from "./authorize.js";
@@ -21,7 +23,7 @@ export class AuthModule {
    * `memberImporter` só é passado por teste: em produção o BotModule (global) fornece o MEMBER_IMPORTER,
    * e sem bot o endpoint responde 503 pelo token opcional.
    */
-  static register(env: Env, memberImporter?: MemberImporter): DynamicModule {
+  static register(env: Env, memberImporter?: MemberImporter, discordGuild?: DiscordGuildGateway): DynamicModule {
     return {
       module: AuthModule,
       // Dev login só existe quando habilitado (env proíbe em produção).
@@ -32,7 +34,11 @@ export class AuthModule {
         AuthorizeGuard,
         SameOriginGuard,
         MemberBanService,
+        BanRoleRemovalService,
+        { provide: BAN_ROLE_BUDGET_MS, useValue: DEFAULT_BAN_ROLE_BUDGET_MS },
         ...(memberImporter ? [{ provide: MEMBER_IMPORTER, useValue: memberImporter }] : []),
+        // Dublê do Discord só em teste; em produção a porta vem do BotModule (global, exportada).
+        ...(discordGuild ? [{ provide: DISCORD_GUILD_GATEWAY, useValue: discordGuild }] : []),
         { provide: DISCORD_OAUTH_CLIENT, useValue: new FetchDiscordOAuthClient({ clientId: env.DISCORD_CLIENT_ID, clientSecret: env.DISCORD_CLIENT_SECRET }) },
       ],
       exports: [SessionService, AuthorizeGuard],
