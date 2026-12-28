@@ -46,7 +46,7 @@ function readScope(auth: Auth, rawQuery: Record<string, unknown>): { query: Guil
   const { query } = parsed;
   return {
     query,
-    filters: { userId: query.userId, kind: query.kind, currency: query.currency, from: period.from, until: period.until, eventId: query.eventId },
+    filters: { userId: query.userId, kind: query.kind, currency: query.currency, from: period.from, until: period.until, eventId: query.eventId, entryId: query.entryId },
   };
 }
 

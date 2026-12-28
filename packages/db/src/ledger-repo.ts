@@ -365,6 +365,8 @@ export interface GuildLedgerFilters {
   /** Instante final, **exclusivo** (início do dia seguinte ao `to`, calculado por `guildLedgerPeriod`). */
   until?: Date;
   eventId?: string;
+  /** Um lançamento só, pelo id (o original de um estorno). Combina com os outros filtros. */
+  entryId?: string;
 }
 
 export interface GuildLedgerRow {
@@ -427,6 +429,7 @@ export async function listGuildLedger(db: Database, filters: GuildLedgerFilters,
         filters.from ? gte(ledgerEntries.createdAt, filters.from) : undefined,
         filters.until ? lt(ledgerEntries.createdAt, filters.until) : undefined,
         filters.eventId ? sql`${eventIdOfEntry()} = ${filters.eventId}` : undefined,
+        filters.entryId ? eq(ledgerEntries.id, filters.entryId) : undefined,
         page.cursor ? beforeCursor(page.cursor.id) : undefined,
       ),
     )

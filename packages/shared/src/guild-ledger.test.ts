@@ -92,6 +92,12 @@ describe("parseGuildLedgerQuery (TASK-099)", () => {
     expect(q).toMatchObject({ userId: PERSON, eventId: eventHex });
   });
 
+  it("entryId (o lançamento aberto pelo link de estorno) aceita maiúsculas e recusa lixo", () => {
+    const entry = "fedcba98-7654-4321-8abc-def012345678";
+    expect(ok({ entryId: entry.toUpperCase() })).toMatchObject({ entryId: entry });
+    expect(error({ entryId: "x" })).toContain("Lançamento inválido");
+  });
+
   it("parâmetro desconhecido é erro, para um typo não devolver o extrato inteiro", () => {
     expect(error({ evento: EVENT })).toContain('Filtro desconhecido: "evento"');
   });
