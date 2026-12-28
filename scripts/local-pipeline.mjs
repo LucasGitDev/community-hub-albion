@@ -42,7 +42,8 @@ function die(msg, hint) {
 function run(cmd, { quiet = false, allowFail = false, stdin } = {}) {
   if (!quiet) console.log(`\n$ ${cmd}`);
   const r = spawnSync(cmd, { shell: true, stdio: stdin === undefined ? "inherit" : ["pipe", "inherit", "inherit"], input: stdin });
-  if (!allowFail && r.status !== 0) die(`comando falhou (${r.status}): ${cmd}`);
+  // Com quiet, o comando não aparece nem na falha: ele pode carregar segredo (ex.: a URL do webhook).
+  if (!allowFail && r.status !== 0) die(quiet ? `comando falhou (${r.status})` : `comando falhou (${r.status}): ${cmd}`);
   return r.status ?? 1;
 }
 
@@ -175,9 +176,12 @@ function deploy() {
     console.warn("\n⚠ EASYPANEL_DEPLOY_WEBHOOK ausente: imagem publicada, deploy não disparado.");
     return;
   }
-  // O comando não é ecoado: a URL do webhook é o segredo inteiro (quem tem ela dispara deploy).
-  run(`curl -fsS -X POST ${JSON.stringify(webhook)} > /dev/null`, { quiet: true });
-  console.log("\n$ curl -fsS -X POST <EASYPANEL_DEPLOY_WEBHOOK>");
+  // TASK-100 (AC6): quem faz o POST é scripts/trigger-deploy.mjs, que lê a URL do env e nunca a imprime.
+  // Não há curl aqui: o curl imprime o host no stderr e o comando inteiro iria para a mensagem de erro.
+  process.env.EASYPANEL_DEPLOY_WEBHOOK = webhook;
+  if (run("node scripts/trigger-deploy.mjs", { quiet: true, allowFail: true }) !== 0) {
+    die("webhook do Easypanel não aceitou o deploy (detalhe acima, sem a URL).", "Nada de verificação foi feito: o deploy não foi disparado.");
+  }
   console.log(`\n✓ Deploy disparado no Easypanel (sha-${short}).`);
 
   // TASK-100: só termina verde quando a produção responde com o commit publicado. HUB_URL não aparece no log.
