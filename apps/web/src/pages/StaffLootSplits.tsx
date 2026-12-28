@@ -206,8 +206,8 @@ export function StaffLootSplits() {
 /** Falta dividir: o evento e há quanto tempo foi finalizado; o motivo; e o botão que leva à aba Acerto. */
 function PendingTable({ items, now }: { items: PendingSettlementDto[]; now: Date }) {
   return (
-    <Table>
-      <TableHeader>
+    <Table className="max-sm:block">
+      <TableHeader className="max-sm:hidden">
         <TableRow className="hover:bg-transparent">
           <TableHead>Evento</TableHead>
           <TableHead className="hidden sm:table-cell">Motivo</TableHead>
@@ -216,10 +216,10 @@ function PendingTable({ items, now }: { items: PendingSettlementDto[]; now: Date
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody className="max-sm:block">
         {items.map((item) => (
-          <TableRow key={item.eventId}>
-            <TableCell className="min-w-0 whitespace-normal">
+          <TableRow key={item.eventId} className="max-sm:block">
+            <TableCell className="min-w-0 whitespace-normal max-sm:block max-sm:w-full">
               <p className="font-medium break-words">
                 {item.eventName} <EventCode code={item.eventCode} className="text-xs text-muted-foreground" />
               </p>
@@ -234,7 +234,7 @@ function PendingTable({ items, now }: { items: PendingSettlementDto[]; now: Date
             <TableCell className="hidden sm:table-cell">
               <ReasonPill kind={item.kind} />
             </TableCell>
-            <TableCell className="text-right">
+            <TableCell className="text-right max-sm:block max-sm:w-full max-sm:pt-0 max-sm:text-left">
               <Button asChild size="sm" className="press max-sm:min-h-11 md:h-8">
                 <Link to={`/staff/eventos?evento=${item.eventId}`}>{pendingActionLabel(item.kind)}</Link>
               </Button>
@@ -260,8 +260,8 @@ function ReasonPill({ kind }: { kind: PendingSettlementDto["kind"] }) {
  */
 function PaidTable({ items, onOpen }: { items: LootSplitBoardItemDto[]; onOpen: (eventId: string, splitId: string) => void }) {
   return (
-    <Table>
-      <TableHeader>
+    <Table className="max-md:block">
+      <TableHeader className="max-md:hidden">
         <TableRow className="hover:bg-transparent">
           <TableHead>Evento</TableHead>
           <TableHead className="hidden text-right md:table-cell">Total</TableHead>
@@ -273,7 +273,7 @@ function PaidTable({ items, onOpen }: { items: LootSplitBoardItemDto[]; onOpen: 
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody className="max-md:block">
         {items.map((item) => (
           <PaidRow key={item.id} item={item} onOpen={onOpen} />
         ))}
@@ -290,8 +290,8 @@ function PaidRow({ item, onOpen }: { item: LootSplitBoardItemDto; onOpen: (event
   const confirmed = `Leva ${item.number} · ${formatDateTime(item.confirmedAt)} · confirmou ${item.confirmedByNick ?? "—"}`;
 
   return (
-    <TableRow>
-      <TableCell className="min-w-0 whitespace-normal">
+    <TableRow className="max-md:block">
+      <TableCell className="min-w-0 whitespace-normal max-md:block max-md:w-full">
         <div className="flex items-baseline justify-between gap-3">
           <p className="min-w-0 font-medium break-words">
             {item.eventName} <EventCode code={item.eventCode} className="text-xs text-muted-foreground" />
@@ -315,7 +315,7 @@ function PaidRow({ item, onOpen }: { item: LootSplitBoardItemDto; onOpen: (event
       <TableCell className="hidden lg:table-cell">
         <SituationPill item={item} />
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="text-right max-md:block max-md:w-full max-md:pt-0 max-md:text-left">
         <Button
           type="button"
           variant="outline"
