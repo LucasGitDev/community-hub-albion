@@ -251,7 +251,8 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
  * Achar o membro quando o diálogo é aberto da fila, onde não existe linha de onde tirar o nome. Usa a
  * mesma busca da lista de jogadores (servidor é a autoridade; nada é filtrado aqui).
  */
-export function MemberPicker({ onPick }: { onPick: (member: StaffWithdrawTarget) => void }) {
+/** `autoFocus` padrão `true` (o diálogo de saque abre já na busca). O extrato da guilda passa `false`: a página não toma o foco. */
+export function MemberPicker({ onPick, autoFocus = true }: { onPick: (member: StaffWithdrawTarget) => void; autoFocus?: boolean }) {
   const [search, setSearch] = useState("");
   /** Resultado do termo que o servidor respondeu: guardar o termo junto evita mostrar a lista antiga. */
   const [found, setFound] = useState<{ term: string; members: AdminMember[] } | null>(null);
@@ -279,7 +280,7 @@ export function MemberPicker({ onPick }: { onPick: (member: StaffWithdrawTarget)
     <div className="space-y-3">
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nick ou usuário do Discord" className="pl-9" aria-label="Buscar membro" />
+        <Input autoFocus={autoFocus} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nick ou usuário do Discord" className="pl-9" aria-label="Buscar membro" />
       </div>
       {loading ? (
         <p className="flex items-center gap-2 px-1 py-3 text-sm text-muted-foreground">
