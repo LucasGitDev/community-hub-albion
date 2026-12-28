@@ -89,12 +89,14 @@ export type DecideNickRequestResult =
 export async function decideNickRequest(db: Database, input: DecideNickRequestInput): Promise<DecideNickRequestResult> {
   return db.transaction(async (tx) => {
     if (input.decision === "approved") {
-      // Banido não recebe nick nem o cargo Membro (TASK-113, item 7). A linha do usuário é travada com FOR UPDATE:
-      // o banimento trava a mesma linha, então aprovar e banir não se cruzam e um vence por inteiro.
+      // Banido não recebe nick nem o cargo Membro (TASK-113, item 7). Ordem de travas: primeiro o pedido, depois o
+      // usuário. Recusar trava o pedido e depois o usuário (no fluxo original), então aprovar tem de seguir a mesma
+      // ordem: travar o usuário antes causaria deadlock entre aprovar e recusar. O banimento trava só o usuário.
       const [pending] = await tx
         .select({ userId: nickRequests.userId })
         .from(nickRequests)
-        .where(and(eq(nickRequests.id, input.requestId), eq(nickRequests.status, "pending")));
+        .where(and(eq(nickRequests.id, input.requestId), eq(nickRequests.status, "pending")))
+        .for("update");
       if (pending) {
         const [owner] = await tx.select({ bannedAt: users.bannedAt }).from(users).where(eq(users.id, pending.userId)).for("update");
         if (owner?.bannedAt) return { ok: false, reason: "banned" };
