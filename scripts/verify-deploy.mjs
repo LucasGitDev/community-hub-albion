@@ -46,7 +46,7 @@ export function decideDeploy({ expected, running, relation }) {
  * Só o código do erro, nunca a mensagem: a mensagem de falha de rede traz host e porta (ex.: "connect
  * ECONNREFUSED 127.0.0.1:3000"). Sobe a cadeia de `cause`, pega `code` ou o token E... da mensagem.
  */
-function errorCode(err) {
+export function errorCode(err) {
   if (err?.name === "TimeoutError" || err?.name === "AbortError") return "timeout";
   for (let e = err; e; e = e.cause) {
     if (typeof e.code === "string" && /^[A-Z_]{3,}$/.test(e.code)) return e.code;
