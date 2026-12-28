@@ -1,10 +1,13 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
+import { SchedulerRegistry } from "@nestjs/schedule";
+import { Routine } from "../scheduling/routine.js";
 import { EventsService } from "./events.service.js";
 
 export const EVENTS_CLOCK = Symbol("EVENTS_CLOCK");
 export const SIGNUPS_CLOSE_INTERVAL_MS = Symbol("SIGNUPS_CLOSE_INTERVAL_MS");
 /** 30s: granularidade boa o bastante para um horário marcado e barata (índice parcial só nos `open`). */
 export const DEFAULT_SIGNUPS_CLOSE_INTERVAL_MS = 30_000;
+export const EVENT_SIGNUPS_CLOSE_ROUTINE = "events-signups-close";
 
 export type Clock = () => Date;
 
@@ -16,44 +19,38 @@ export type Clock = () => Date;
 @Injectable()
 export class EventSignupsCloseService implements OnApplicationShutdown {
   private readonly logger = new Logger("EventSignupsClose");
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private inFlight = false;
+  private readonly routine: Routine;
 
   constructor(
     @Inject(EventsService) private readonly events: EventsService,
     @Inject(EVENTS_CLOCK) private readonly clock: Clock,
     @Inject(SIGNUPS_CLOSE_INTERVAL_MS) private readonly intervalMs: number,
-  ) {}
+    @Inject(SchedulerRegistry) registry: SchedulerRegistry,
+  ) {
+    this.routine = new Routine(EVENT_SIGNUPS_CLOSE_ROUTINE, registry, this.logger);
+  }
 
   /** Idempotente: chamar de novo não cria segundo timer. */
   start(): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => void this.sweep(), this.intervalMs);
-    this.timer.unref?.();
+    this.routine.start(this.intervalMs, () => this.closeDueNow());
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.routine.stop();
   }
 
   onApplicationShutdown(): void {
     this.stop();
   }
 
-  /** Uma passada. Nunca lança: erro de banco vira log e a próxima passada tenta de novo. */
+  /** Uma passada. Nunca lança: erro de banco vai para o log e a próxima passada tenta de novo. Devolve 0 quando pulou ou falhou. */
   async sweep(): Promise<number> {
-    if (this.inFlight) return 0;
-    this.inFlight = true;
-    try {
-      const closed = await this.events.closeDue(this.clock());
-      if (closed.length > 0) this.logger.log(`Inscrições fechadas no horário: ${closed.map((e) => e.name).join(", ")}`);
-      return closed.length;
-    } catch (error) {
-      this.logger.error(`Falha ao fechar inscrições no horário: ${String(error)}`);
-      return 0;
-    } finally {
-      this.inFlight = false;
-    }
+    return (await this.routine.run(() => this.closeDueNow())) ?? 0;
+  }
+
+  private async closeDueNow(): Promise<number> {
+    const closed = await this.events.closeDue(this.clock());
+    if (closed.length > 0) this.logger.log(`Inscrições fechadas no horário: ${closed.map((e) => e.name).join(", ")}`);
+    return closed.length;
   }
 }
