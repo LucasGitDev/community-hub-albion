@@ -1,6 +1,6 @@
-import type { LootSplitDto, LootSplitPaymentDto } from "@albion-hub/shared";
+import type { LootSplitDto, LootSplitPaymentDto } from "./loot-split.js";
 import { describe, expect, it } from "vitest";
-import { groupTotals, isPaidInGame, peopleText, recipientsOf } from "./split-payments";
+import { groupTotals, isPaidInGame, peopleText, recipientsOf } from "./loot-split-payments.js";
 
 const payment = (amount: string, reversed = false): LootSplitPaymentDto => ({
   withdrawalId: `w-${amount}`,
