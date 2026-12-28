@@ -10,6 +10,7 @@ import { useWallet } from "@/api/WalletProvider";
 import { useShopOrderQueue } from "@/api/ShopQueueProvider";
 import { useWithdrawalQueue } from "@/api/QueueProvider";
 import { ThemeToggle } from "@/theme/theme";
+import { AppVersionLabel } from "@/components/AppVersionLabel";
 
 interface NavItem {
   to: string;
@@ -83,6 +84,8 @@ export function AppShell() {
             <LogOut className="size-4" />
           </button>
         </div>
+        {/* TASK-100: versão no ar, rodapé da barra lateral (desktop). Some sozinho sem dado. */}
+        <AppVersionLabel className="px-3 pb-3" />
       </aside>
 
       <div className="flex min-w-0 flex-col">
