@@ -21,6 +21,8 @@ import * as eventsApi from "@/api/events";
 import { errorText } from "@/api/http";
 import * as splitsApi from "@/api/splits";
 import { useCurrentUser } from "@/auth/AuthProvider";
+import { canReadAnyWallet } from "@albion-hub/shared";
+import { Link } from "react-router";
 import { EventBuffunfaStep } from "@/components/EventBuffunfa";
 import { Amount } from "@/components/display";
 import { Step } from "@/components/settlement-step";
@@ -70,6 +72,7 @@ interface SettlementData {
 }
 
 export function EventSettlement({ event, onChanged, onDraftChange }: { event: EventDto; onChanged: () => void; onDraftChange: (hasDraft: boolean) => void }) {
+  const { ability } = useCurrentUser();
   const [data, setData] = useState<SettlementData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -122,6 +125,14 @@ export function EventSettlement({ event, onChanged, onDraftChange }: { event: Ev
 
   return (
     <div className="divide-y">
+      {/* TASK-099: o extrato geral mostra o que este evento gerou. Só para quem lê qualquer carteira. */}
+      {canReadAnyWallet(ability) && (
+        <div className="flex justify-end px-4 py-2">
+          <Link to={`/staff/extrato?eventId=${event.id}`} className="press inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline md:min-h-8">
+            Ver lançamentos deste evento
+          </Link>
+        </div>
+      )}
       <EventDetailsStep event={event} open={open} onChanged={onChanged} />
       <FeeStep
         event={event}
