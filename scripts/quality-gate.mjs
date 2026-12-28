@@ -10,6 +10,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { buildArgs, currentBuildInfo } from "./build-info.mjs";
 
 const OUT = ".quality";
 const cfg = JSON.parse(readFileSync("quality.config.json", "utf8"));
@@ -74,9 +75,12 @@ const checks = {
 
   image() {
     // TASK-006: builda a imagem de produção e faz smoke no container (SPA + API, sem Discord e sem banco).
-    const tag = "albion-hub:quality";
+    // QUALITY_IMAGE_TAG só existe para testar o smoke sem disputar a tag de outro gate em andamento.
+    const tag = process.env.QUALITY_IMAGE_TAG || "albion-hub:quality";
     const name = `albion-hub-smoke-${process.pid}`;
-    const build = sh(`docker build -t ${tag} .`);
+    // TASK-100: o build leva versão, commit e data; o smoke confere que /api/version devolve o commit.
+    const info = currentBuildInfo(process.env.GITHUB_SHA || undefined);
+    const build = sh(`docker build ${buildArgs(info)} -t ${tag} .`);
     if (build.code !== 0) return { id: "image", label: "Imagem Docker (build + smoke)", status: "fail", value: "build falhou", threshold: "build + smoke ok", blocking: true };
     const env = "-e DISCORD_TOKEN=smoke.fake.token -e GUILD_ID=123456789012345678 -e DISCORD_BOT_ENABLED=false -e RUN_MIGRATIONS=false -e DISCORD_CLIENT_ID=223456789012345678 -e DISCORD_CLIENT_SECRET=smoke -e PUBLIC_URL=https://albion-hub.example -e DATABASE_URL=postgres://smoke:smoke@127.0.0.1:1/smoke";
     const run = sh(`docker run -d --name ${name} -p 127.0.0.1::3000 ${env} ${tag}`);
@@ -89,10 +93,19 @@ const checks = {
           `for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:${port}/ && break; sleep 1; done; ` +
             `curl -s -o /dev/null -w "%{http_code} " http://127.0.0.1:${port}/carteira; ` +
             `curl -s -o /dev/null -w "%{http_code} " http://127.0.0.1:${port}/api/nao-existe; ` +
-            `curl -s http://127.0.0.1:${port}/api/health`,
+            `curl -s http://127.0.0.1:${port}/api/health; echo; ` +
+            `curl -s http://127.0.0.1:${port}/api/version`,
         ).output;
-        ok = /200 404 \{"status":"degraded","db":"down","bot":"offline"\}/.test(probe);
-        value = ok ? "build ok, SPA 200, /api 404 JSON, health ok" : "smoke falhou";
+        const healthOk = /200 404 \{"status":"degraded","db":"down","bot":"offline"\}/.test(probe);
+        let servedCommit = null;
+        try {
+          servedCommit = JSON.parse(probe.trim().split("\n").pop() ?? "").commit ?? null;
+        } catch {
+          servedCommit = null;
+        }
+        const versionOk = !!info.APP_COMMIT && servedCommit === info.APP_COMMIT;
+        ok = healthOk && versionOk;
+        value = ok ? "build ok, SPA 200, /api 404 JSON, health ok, /api/version = commit do build" : "smoke falhou";
         if (!ok) sh(`docker logs ${name}`);
       }
     } finally {
