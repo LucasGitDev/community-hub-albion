@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, BAN_REASON_MIN_LENGTH, bannedSignupReply, validateBanReason } from "./ban.js";
+import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, BAN_REASON_MIN_LENGTH, banRoleRemovalMessage, bannedSignupReply, validateBanReason, type BanRoleRemovalOutcome } from "./ban.js";
 import { defineAbilityFor } from "./permissions.js";
 
 describe("motivo do banimento (TASK-050)", () => {
@@ -25,6 +25,23 @@ describe("motivo do banimento (TASK-050)", () => {
     expect(BAN_EFFECTS.length).toBeGreaterThan(0);
     expect(BAN_NON_EFFECTS.some((t) => t.includes("Discord"))).toBe(true);
     expect(BAN_NON_EFFECTS.some((t) => t.includes("saldo"))).toBe(true);
+  });
+});
+
+describe("remoção de cargos no banimento (TASK-113, BL1)", () => {
+  it("cada desfecho tem uma frase própria, em português, que a tela mostra como está", () => {
+    const outcomes: BanRoleRemovalOutcome[] = ["completed", "in_progress", "bot_off", "not_in_guild", "discord_unavailable"];
+    const messages = outcomes.map(banRoleRemovalMessage);
+    expect(new Set(messages).size).toBe(outcomes.length);
+    for (const message of messages) expect(message.length).toBeGreaterThan(10);
+    expect(banRoleRemovalMessage("bot_off")).toContain("Bot desligado");
+    expect(banRoleRemovalMessage("discord_unavailable")).toContain("Discord indisponível");
+    expect(banRoleRemovalMessage("not_in_guild")).toContain("Fora do servidor");
+  });
+
+  it("o efeito declarado não promete só o cargo Membro", () => {
+    expect(BAN_EFFECTS.some((t) => t.includes("Remove o cargo Membro"))).toBe(false);
+    expect(BAN_EFFECTS.some((t) => t.includes("todos os cargos"))).toBe(true);
   });
 });
 
