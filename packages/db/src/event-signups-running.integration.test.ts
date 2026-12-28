@@ -4,6 +4,7 @@ import {
   addLateEventSignup,
   applyEventTransition,
   banUser,
+  closeVoiceSession,
   createDb,
   createEvent,
   getLedgerBalance,
@@ -620,6 +621,76 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento (TASK-093, Post
       const membro = await named("cand93gratis", 0n);
       await start(id, new Date("2026-05-31T21:00:00.000Z"));
       expect(await listAddCandidates(handle.db, { eventId: id, search: "cand93gratis" })).toEqual([{ userId: membro.id, name: "cand93gratis", chargeOnAdd: false }]);
+    });
+  });
+
+  describe("caller só adiciona quem está na call agora (TASK-093, regra da call)", () => {
+    const CH = "call-93-regra";
+    const enter = (discordId: string, at: Date, channel = CH) => openVoiceSession(handle.db, { discordUserId: discordId, channelId: channel, at });
+    const leave = (discordId: string, at: Date) => closeVoiceSession(handle.db, discordId, at);
+
+    it("quem está na call entra e a taxa é cobrada uma vez", async () => {
+      const { id, healer } = await openEvent(10n, "Regra da call, dentro");
+      await start(id, new Date("2026-06-01T20:00:00.000Z"));
+      const dentro = await user(100n);
+      await enter(dentro.discordId, new Date("2026-06-01T20:01:00.000Z"));
+      const res = await addLateEventSignup(handle.db, { eventId: id, userId: dentro.id, slotId: healer, actorUserId: owner, at: new Date("2026-06-01T20:02:00.000Z"), requiredCallChannelId: CH });
+      if (!res.ok) throw new Error(res.reason);
+      expect(res.charged).toBe(10n);
+      expect(await balance(dentro.id)).toBe(90n);
+    });
+
+    it("fora da call: recusa sem cobrar e sem criar inscrição", async () => {
+      const { id, healer } = await openEvent(10n, "Regra da call, fora");
+      await start(id, new Date("2026-06-02T20:00:00.000Z"));
+      const fora = await user(100n);
+      const res = await addLateEventSignup(handle.db, { eventId: id, userId: fora.id, slotId: healer, actorUserId: owner, requiredCallChannelId: CH });
+      expect(res).toMatchObject({ ok: false, reason: "not_in_call" });
+      expect(await balance(fora.id)).toBe(100n);
+      expect(await signupOf(id, fora.id)).toEqual([]);
+    });
+
+    it("saiu da call entre buscar e adicionar: recusa do mesmo jeito", async () => {
+      const { id, healer } = await openEvent(10n, "Regra da call, saiu");
+      await start(id, new Date("2026-06-03T20:00:00.000Z"));
+      const quase = await user(100n);
+      await enter(quase.discordId, new Date("2026-06-03T20:01:00.000Z"));
+      await leave(quase.discordId, new Date("2026-06-03T20:05:00.000Z"));
+      const res = await addLateEventSignup(handle.db, { eventId: id, userId: quase.id, slotId: healer, actorUserId: owner, requiredCallChannelId: CH });
+      expect(res).toMatchObject({ ok: false, reason: "not_in_call" });
+      expect(await balance(quase.id)).toBe(100n);
+    });
+
+    it("sessão aberta em outro canal não conta; evento sem canal ninguém está na call", async () => {
+      const { id, healer } = await openEvent(10n, "Regra da call, outro canal");
+      await start(id, new Date("2026-06-04T20:00:00.000Z"));
+      const outro = await user(100n);
+      await enter(outro.discordId, new Date("2026-06-04T20:01:00.000Z"), "outro-canal-93");
+      expect(await addLateEventSignup(handle.db, { eventId: id, userId: outro.id, slotId: healer, actorUserId: owner, requiredCallChannelId: CH })).toMatchObject({ reason: "not_in_call" });
+      expect(await addLateEventSignup(handle.db, { eventId: id, userId: outro.id, slotId: healer, actorUserId: owner, requiredCallChannelId: null })).toMatchObject({ reason: "not_in_call" });
+    });
+
+    it("sem restrição (staff) adiciona quem está fora da call", async () => {
+      const { id, healer } = await openEvent(0n, "Regra da call, staff");
+      await start(id, new Date("2026-06-05T20:00:00.000Z"));
+      const fora = await user();
+      const res = await addLateEventSignup(handle.db, { eventId: id, userId: fora.id, slotId: healer, actorUserId: owner });
+      expect(res.ok).toBe(true);
+    });
+
+    it("candidatos do caller: só quem está na call; sem restrição, todos; evento sem canal, vazio", async () => {
+      const { id } = await openEvent(0n, "Regra da call, candidatos");
+      await start(id, new Date("2026-06-06T20:00:00.000Z"));
+      const dentro = await user();
+      const fora = await user();
+      await handle.db.update(schema.users).set({ discordUsername: "cand93call_dentro", gameNick: null }).where(eq(schema.users.id, dentro.id));
+      await handle.db.update(schema.users).set({ discordUsername: "cand93call_fora", gameNick: null }).where(eq(schema.users.id, fora.id));
+      await enter(dentro.discordId, new Date("2026-06-06T20:01:00.000Z"));
+      const porCanal = (await listAddCandidates(handle.db, { eventId: id, search: "cand93call", callChannelId: CH })).map((c) => c.userId);
+      expect(porCanal).toEqual([dentro.id]);
+      const todos = (await listAddCandidates(handle.db, { eventId: id, search: "cand93call" })).map((c) => c.userId).sort();
+      expect(todos).toEqual([dentro.id, fora.id].sort());
+      expect(await listAddCandidates(handle.db, { eventId: id, search: "cand93call", callChannelId: null })).toEqual([]);
     });
   });
 });
