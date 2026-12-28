@@ -24,6 +24,11 @@ interface Desfecho {
   roles: Cargo[];
 }
 
+// A lista se atualiza sozinha: uma busca interceptada ainda no ar quando o teste acaba derrubava o worker inteiro.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const RUN = String(Date.now()).slice(-7);
 const u = (name: string) => `${name}-${RUN}${test.info().project.name === "mobile" ? "m" : "d"}`;
 const como = (page: Page, index: string, username: string, roles: ("member" | "caller" | "staff" | "admin")[] = []) => login(page, index, username, { roles });
@@ -307,7 +312,7 @@ test("lista com 15 cargos e um nome longo cabe no celular, com rolagem dentro do
   // A rolagem é da lista, dentro do diálogo: a lista é mais alta do que a área que ocupa.
   expect(await lista.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   // Texto só para leitor de tela fica preso à lista: fora dela, esticava o diálogo e o título abria cortado.
-  expect(await lista.evaluate((el) => [...el.querySelectorAll(".sr-only")].every((n) => (n as HTMLElement).offsetParent?.closest("ul") === el))).toBe(true);
+  expect(await lista.evaluate((el) => Array.from(el.querySelectorAll(".sr-only")).every((n) => (n as HTMLElement).offsetParent?.closest("ul") === el))).toBe(true);
   // Item 6: a sombra embaixo diz que há mais itens (a lista que rola não é cortada em silêncio).
   expect(await lista.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
   // Nada escapa do diálogo nem gera rolagem lateral da página.
