@@ -27,19 +27,43 @@ describe("disjuntor da limpeza diária (TASK-049, AC#5)", () => {
   });
 });
 
-describe("agenda da limpeza (AC#1)", () => {
-  it("de madrugada do mesmo dia quando ainda não passou das 4h", () => {
-    const next = nextGuildCleanupRun(new Date(2026, 8, 17, 1, 30));
-    expect(next).toEqual(new Date(2026, 8, 17, 4, 0, 0, 0));
+/** Brasília é UTC-3 (sem horário de verão desde 2019): 4h de Brasília é 07:00Z. Instantes em UTC, para o teste não depender do TZ do processo. */
+describe("agenda da limpeza: 4h de Brasília (TASK-102, AC#6)", () => {
+  it("de madrugada do mesmo dia quando ainda não passou das 4h de Brasília", () => {
+    // 01:30 em Brasília de 17/09
+    expect(nextGuildCleanupRun(new Date("2026-09-17T04:30:00Z"))).toEqual(new Date("2026-09-17T07:00:00Z"));
   });
 
   it("empurra para o dia seguinte quando o horário já passou", () => {
-    const next = nextGuildCleanupRun(new Date(2026, 8, 17, 4, 0, 0, 0));
-    expect(next).toEqual(new Date(2026, 8, 18, 4, 0, 0, 0));
+    expect(nextGuildCleanupRun(new Date("2026-09-17T07:00:00Z"))).toEqual(new Date("2026-09-18T07:00:00Z"));
+    // 05:00 em Brasília de 17/09
+    expect(nextGuildCleanupRun(new Date("2026-09-17T08:00:00Z"))).toEqual(new Date("2026-09-18T07:00:00Z"));
   });
 
-  it("atravessa a virada do mês", () => {
-    expect(nextGuildCleanupRun(new Date(2026, 8, 30, 23, 59))).toEqual(new Date(2026, 9, 1, 4, 0, 0, 0));
+  it("um segundo antes das 4h ainda é o mesmo dia; o instante exato já é o seguinte", () => {
+    expect(nextGuildCleanupRun(new Date("2026-09-17T06:59:59Z"))).toEqual(new Date("2026-09-17T07:00:00Z"));
+    expect(nextGuildCleanupRun(new Date("2026-09-17T07:00:00Z"))).toEqual(new Date("2026-09-18T07:00:00Z"));
+  });
+
+  it("atravessa a virada do mês e do ano, no relógio de Brasília", () => {
+    // 23:59 de 30/09 em Brasília = 02:59Z de 01/10
+    expect(nextGuildCleanupRun(new Date("2026-10-01T02:59:00Z"))).toEqual(new Date("2026-10-01T07:00:00Z"));
+    expect(nextGuildCleanupRun(new Date("2026-12-31T23:30:00Z"))).toEqual(new Date("2027-01-01T07:00:00Z"));
+  });
+
+  it("o dia civil é o de Brasília, não o de UTC: 22h de Brasília já é o dia seguinte em UTC", () => {
+    // 22:00 de 17/09 em Brasília = 01:00Z de 18/09; a próxima limpeza é 04:00 de 18/09 em Brasília
+    expect(nextGuildCleanupRun(new Date("2026-09-18T01:00:00Z"))).toEqual(new Date("2026-09-18T07:00:00Z"));
+  });
+
+  it("o mesmo instante dá o mesmo resultado em qualquer fuso do processo (TZ=UTC, São Paulo, Tóquio)", () => {
+    // Sem nenhuma dependência de hora local: o resultado é um instante fixo.
+    const cases: [string, string][] = [
+      ["2026-09-17T04:30:00Z", "2026-09-17T07:00:00Z"],
+      ["2026-09-17T07:00:00Z", "2026-09-18T07:00:00Z"],
+      ["2026-03-15T12:00:00Z", "2026-03-16T07:00:00Z"],
+    ];
+    for (const [from, expected] of cases) expect(nextGuildCleanupRun(new Date(from)).toISOString()).toBe(expected.replace("Z", ".000Z"));
   });
 });
 
