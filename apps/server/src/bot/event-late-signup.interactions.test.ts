@@ -325,6 +325,36 @@ describe.skipIf(!baseUrl)("pergunta de inscrição no meio da call (TASK-086, Po
     expect((await signups.list(event.id)).some((m) => m.userId === late.id)).toBe(false);
   });
 
+  it("TASK-091: vaga aberta em andamento depois de enviada a pergunta aparece no clique, e a pessoa entra", async () => {
+    const { event, channelId } = await runningEvent("Vaga aberta depois da pergunta");
+    const open = (await events.get(event.id))!;
+    const tank = open.roles.find((r) => r.name === "Tank")!.id;
+    const healer = open.roles.find((r) => r.name === "Healer")!.id;
+    for (const slot of [tank, healer, healer]) {
+      const filler = await newMember();
+      const added = await addLateEventSignup(handle.db, { eventId: event.id, userId: filler.id, slotId: slot, actorUserId: owner });
+      if (!added.ok) throw new Error(added.reason);
+    }
+    // A pergunta sai com tudo lotado: nada no texto dela diz qual role existe, e ela já está no chat.
+    const late = await newMember();
+    const question = (await arrive(channelId, late))!;
+    const ticket = ticketOf(question.view);
+
+    // A staff abre uma vaga com a call rodando: a mudança não promove ninguém, só deixa a vaga livre.
+    const raised = await events.setRoleSlots(event.id, tank, 2, owner);
+    expect(raised).toMatchObject({ ok: true, changed: true, promoted: [] });
+
+    // O clique lê as roles com vaga na hora: a pergunta antiga oferece a Tank nova, sem reenviar nada.
+    const choosing = fakeClick(ownerDiscordId);
+    await buttons.onAdd([choosing], ticket, late.discordId);
+    expect(buttonIds(choosing)).toContain(eventLateRoleButtonId(ticket, late.discordId, tank));
+
+    const choosen = fakeClick(ownerDiscordId);
+    await buttons.onRole([choosen], ticket, late.discordId, tank);
+    expect(answer(choosen)).toContain("entrou no evento");
+    expect((await signups.list(event.id)).find((m) => m.userId === late.id)).toMatchObject({ roleName: "Tank", status: "confirmed" });
+  });
+
   it("AC#3: Ignorar encerra a pergunta sem inscrever, e os botões dela param de valer", async () => {
     const { event, channelId } = await runningEvent("Ignorar a pergunta");
     const late = await newMember();
