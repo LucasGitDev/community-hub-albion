@@ -15,6 +15,7 @@ import {
 } from "@albion-hub/shared";
 import { Archive, CalendarPlus, CircleDot, Coins, Crown, DoorOpen, Flag, ListOrdered, Lock, Megaphone, Play, Users, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
+import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import * as api from "@/api/events";
 import { errorText } from "@/api/http";
@@ -69,7 +70,16 @@ export function StaffEvents() {
   const { user, ability } = useCurrentUser();
   const load = useCallback(() => api.fetchEventBoard(), []);
   const { data, error, updatedAt, loading, refresh } = usePoll<EventBoard>(load, "Erro ao carregar os eventos");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // `?evento=<id>` abre o evento pedido (link do extrato da guilda e do Acerto, TASK-099). Sem a param, nada muda.
+  const [searchParams] = useSearchParams();
+  const pedidoUrl = searchParams.get("evento");
+  const [selectedId, setSelectedId] = useState<string | null>(pedidoUrl);
+  // Mudança da param com a tela aberta: ajusta o estado durante o render (sem effect e sem render extra).
+  const [pedidoVisto, setPedidoVisto] = useState(pedidoUrl);
+  if (pedidoUrl !== pedidoVisto) {
+    setPedidoVisto(pedidoUrl);
+    if (pedidoUrl) setSelectedId(pedidoUrl);
+  }
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState<EventDto | null>(null);
   const [archiving, setArchiving] = useState<EventDto | null>(null);
@@ -87,8 +97,11 @@ export function StaffEvents() {
   const settling = toSettle(board.events, ability);
   const settlingIds = new Set(settling.map((e) => e.id));
   // Sem escolha ainda, o acerto pendente ganha do evento vivo: é a única coisa aqui com prazo e prata parada.
-  const selected =
-    board.events.find((e) => e.id === selectedId) ?? settling.find((e) => e.ownerUserId === user.id) ?? live.find((e) => e.ownerUserId === user.id) ?? live[0] ?? board.events[0] ?? null;
+  // Evento pedido pela URL que não está na lista: não se abre outro no lugar em silêncio (TASK-099).
+  const pedidoFora = !!data && !!pedidoUrl && selectedId === pedidoUrl && !board.events.some((e) => e.id === pedidoUrl);
+  const selected = pedidoFora
+    ? null
+    : (board.events.find((e) => e.id === selectedId) ?? settling.find((e) => e.ownerUserId === user.id) ?? live.find((e) => e.ownerUserId === user.id) ?? live[0] ?? board.events[0] ?? null);
 
   async function transition(event: EventDto, action: EventTransition, reason?: string) {
     setBusy(true);
@@ -216,7 +229,17 @@ export function StaffEvents() {
               )}
             </Panel>
 
-            {selected ? (
+            {pedidoFora ? (
+              <Panel title="Evento não encontrado" titleId="staff-events-detail">
+                <div className="p-4">
+                  <EmptyState
+                    icon={<Users />}
+                    title="Este evento não está na lista."
+                    description="Ele pode estar arquivado ou ser antigo demais para aparecer aqui. Escolha outro evento na lista ao lado."
+                  />
+                </div>
+              </Panel>
+            ) : selected ? (
               <EventDetail
                 key={selected.id}
                 event={selected}
