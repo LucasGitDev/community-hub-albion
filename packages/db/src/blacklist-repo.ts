@@ -193,7 +193,7 @@ export interface EditEntryInput {
 
 export type EditEntryResult =
   | { ok: true; before: EntryRow; after: EntryRow; added: IdentifierRow[]; removed: IdentifierRow[] }
-  | { ok: false; reason: "not_found" | "removed" | "unknown_identifier" | "same_identifier_in_both_lists" | "last_identifier"; }
+  | { ok: false; reason: "not_found" | "removed" | "unknown_identifier" | "same_identifier_in_both_lists" | "last_identifier" | "protected_target"; }
   | { ok: false; reason: "conflict"; conflicts: IdentifierConflict[] };
 
 /**
@@ -214,6 +214,9 @@ export async function editEntry(db: Database, input: EditEntryInput): Promise<Ed
     const [locked] = await tx.select().from(blacklistEntries).where(eq(blacklistEntries.id, input.entryId)).for("update");
     if (!locked) return { ok: false, reason: "not_found" };
     if (!locked.active) return { ok: false, reason: "removed" };
+    // Nota e identificadores de entrada de staff ou admin são de admin: quem não é admin não apaga nem troca.
+    const touchesProtected = input.internalNote !== undefined || removeIds.length > 0;
+    if (touchesProtected && (await protectedFromActor(tx, input.actorId, locked.linkedUserId))) return { ok: false, reason: "protected_target" };
     const current = (await loadIdentifiers(tx, [input.entryId])).get(input.entryId) ?? [];
     const removed = current.filter((i) => removeIds.includes(i.id));
     if (removed.length !== new Set(removeIds).size) return { ok: false, reason: "unknown_identifier" };
@@ -255,19 +258,25 @@ export type RemoveEntryResult =
  * - entrada de banimento de alguém da staff ou admin, por quem não é admin: `protected_target` (BL3, hierarquia);
  * - entrada de banimento com a pessoa ainda banida: `still_banned` (é preciso desbanir antes).
  */
+/**
+ * Hierarquia da blacklist (TASK-114.01): entrada vinculada a alguém da staff ou admin só é mexida por admin.
+ * Vale para qualquer origem, e é lida depois de travar a entrada. Sem vínculo, não há proteção.
+ */
+async function protectedFromActor(tx: BlacklistTx, actorId: string, linkedUserId: string | null): Promise<boolean> {
+  if (!linkedUserId) return false;
+  const [actorIsAdmin] = await tx.select({ userId: userRoles.userId }).from(userRoles).where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "admin")));
+  if (actorIsAdmin) return false;
+  const targetRoles = await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, linkedUserId));
+  return targetRoles.some((r) => r.role === "staff" || r.role === "admin");
+}
+
 export async function removeEntry(db: Database, input: { entryId: string; actorId: string }): Promise<RemoveEntryResult> {
   return db.transaction(async (tx): Promise<RemoveEntryResult> => {
     await lockActorUser(tx, input.actorId);
     const [locked] = await tx.select().from(blacklistEntries).where(eq(blacklistEntries.id, input.entryId)).for("update");
     if (!locked) return { ok: false, reason: "not_found" };
     if (!locked.active) return { ok: false, reason: "already_removed" };
-    if (locked.origin === "ban" && locked.linkedUserId) {
-      const [actorIsAdmin] = await tx.select({ userId: userRoles.userId }).from(userRoles).where(and(eq(userRoles.userId, input.actorId), eq(userRoles.role, "admin")));
-      if (!actorIsAdmin) {
-        const targetRoles = await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, locked.linkedUserId));
-        if (targetRoles.some((r) => r.role === "staff" || r.role === "admin")) return { ok: false, reason: "protected_target" };
-      }
-    }
+    if (await protectedFromActor(tx, input.actorId, locked.linkedUserId)) return { ok: false, reason: "protected_target" };
     // Entrada vinculada a alguém banido agora, de qualquer origem, não sai: a pessoa sairia da lista ainda banida.
     if (locked.linkedUserId) {
       const [linked] = await tx.select({ bannedAt: users.bannedAt }).from(users).where(eq(users.id, locked.linkedUserId));
