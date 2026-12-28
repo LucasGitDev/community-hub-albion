@@ -28,7 +28,7 @@ import { Amount } from "@/components/display";
 import { INLINE_LINK } from "@/components/ledger";
 import { Step } from "@/components/settlement-step";
 import { ReverseSplitDialog, SplitPayments } from "@/components/SplitPayments";
-import { isPaidInGame, recipientsOf } from "@/lib/split-payments";
+import { isPaidInGame, recipientsOf } from "@albion-hub/shared";
 import { Pill } from "@/components/display";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -38,7 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
-import { peopleText } from "@/lib/split-payments";
+import { peopleText } from "@albion-hub/shared";
 import {
   confirmBlockedReason,
   eventFee,

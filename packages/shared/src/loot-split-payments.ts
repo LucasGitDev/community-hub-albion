@@ -1,7 +1,9 @@
-import type { LootSplitDto, LootSplitPaymentDto } from "@albion-hub/shared";
+import type { LootSplitDto, LootSplitPaymentDto } from "./loot-split.js";
 
 /**
- * Quem recebeu numa leva confirmada (TASK-097). Cada entrada é **um crédito**: quem participou e também é o
+ * Quem recebeu numa leva confirmada (TASK-097). Vive no shared porque a aba Acerto e a página de levas
+ * (TASK-103) somam os mesmos números: uma regra, duas telas.
+ * Cada entrada é **um crédito**: quem participou e também é o
  * caller aparece duas vezes (a parte dele e a taxa com sobra), porque são dois pagamentos e cada um se
  * desfaz por si.
  */

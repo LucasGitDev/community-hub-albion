@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
-import { groupTotals, isPaidInGame, peopleText, recipientsOf, type Recipient } from "@/lib/split-payments";
+import { groupTotals, isPaidInGame, peopleText, recipientsOf, type Recipient } from "@albion-hub/shared";
 import { cn } from "@/lib/utils";
 
 /**
