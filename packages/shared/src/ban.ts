@@ -51,6 +51,12 @@ export const BAN_NON_EFFECTS = [
   "Não apaga a conta: ela continua na lista, marcada como banida, e dá para desbanir.",
 ] as const;
 
+/**
+ * Motivo gravado enquanto o cargo ainda não foi tentado (TASK-113). Fica no shared porque o banco grava e a
+ * tela lê: se um lado mudar sem o outro, "pendente" vira "não saiu" sem aviso.
+ */
+export const BAN_ROLE_PENDING_REASON = "Ainda não tentado";
+
 /** Estado de um cargo que o banimento tentou tirar. `removed` é terminal: nova tentativa nunca o desfaz. */
 export const BAN_ROLE_STATUSES = ["removed", "not_removed"] as const;
 export type BanRoleStatus = (typeof BAN_ROLE_STATUSES)[number];
