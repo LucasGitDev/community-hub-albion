@@ -4,25 +4,31 @@ import {
   changeEventDetails,
   changeEventEntryFee,
   changeEventRoleSlots,
+  changeEventSchedule,
   closeDueEvents,
   createEvent,
   getEvent,
+  reopenEvent,
   listEventOwnerHistory,
   listEventSignupMembers,
   listTimelineUsers,
   listEvents,
   transferEventOwner,
   type ChangeEventRoleSlotsResult,
+  type ChangeEventScheduleResult,
   type CreateEventResult,
+  type EventScheduleChangeInput,
   type DbHandle,
   type EntryFeeRefund,
   type EventEditableFields,
   type EventEditResult,
   type EventTransitionPrecondition,
   type EventTransitionResult,
+  type ReopenEventInput,
+  type ReopenEventResult,
   type TransferEventOwnerResult,
 } from "@albion-hub/db";
-import { EVENT_TRANSITIONS, formatAmount, type EventCreateInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventSignupDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
+import { EVENT_TRANSITIONS, formatAmount, formatBrasilia, type EventCreateInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventSignupDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineActor, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { ListenerSet } from "../members/listener-set.js";
@@ -47,8 +53,8 @@ export interface EventTransitionEvent {
   event: EventDto;
   from: EventStatus;
   to: EventStatus;
-  /** Ação chamada (`start`, `cancel`...) ou `auto-close` quando foi o fechamento automático (AC#5). */
-  transition: EventTransition | "auto-close";
+  /** Ação chamada (`start`, `cancel`...), `auto-close` quando foi o fechamento automático (AC#5) ou `reopen` (TASK-094). */
+  transition: EventTransition | "auto-close" | "reopen";
   /** Quem pediu; null quando foi o job. */
   actorUserId: string | null;
   /** Motivo escrito no cancelamento (TASK-025); null nas outras transições. */
@@ -100,6 +106,8 @@ const EDIT_FIELDS: Record<keyof EventEditableFields, { action: TimelineAction; l
   name: { action: "event.name_changed", label: "Nome" },
   description: { action: "event.description_changed", label: "Descrição" },
   entryFee: { action: "event.entry_fee_changed", label: "Taxa de entrada" },
+  startsAt: { action: "event.starts_at_changed", label: "Início" },
+  signupsCloseAt: { action: "event.signups_close_changed", label: "Fechamento das inscrições" },
 };
 
 /**
@@ -223,6 +231,34 @@ export class EventsService {
   }
 
   /**
+   * Muda início e/ou fechamento das inscrições (TASK-094, ME7). Serviço único (doc-002): painel e comando
+   * passam por aqui. A regra de estado e de ordem é do repo, sob trava; depois do commit, a mesma rotina de
+   * edição publica um registro por horário que mudou (ME8) e refaz o embed. Horário igual não publica nada.
+   */
+  async changeSchedule(id: string, input: EventScheduleChangeInput, actorUserId: string): Promise<ChangeEventScheduleResult> {
+    const result = await changeEventSchedule(this.handle.db, id, input);
+    if (result.ok) await this.afterEdit(id, actorUserId, result.edit);
+    return result;
+  }
+
+  /**
+   * Reabre inscrições fechadas antes do início (TASK-094, ME7). Serviço único: quem decide é o repo, sob
+   * trava. Depois do commit sai **um** registro de reabertura (estado, fechamento antes e depois, início se
+   * mudou, quem subiu da espera) e o evento vai ao listener de transição como `reopen`, para o embed
+   * reativar os botões. Não é uma transição `open`: não tem o registro "Inscrições abertas" de sempre.
+   */
+  async reopen(id: string, input: ReopenEventInput, actorUserId: string): Promise<ReopenEventResult> {
+    const result = await reopenEvent(this.handle.db, id, input);
+    if (!result.ok) return result;
+    await publishAfterCommit(this.timeline, this.logger, async () => {
+      const people = await loadTimelinePeople(this.handle.db, [actorUserId, ...result.promoted.map((p) => p.userId)]);
+      return reopenEntry(result, people.actor(actorUserId), result.promoted.map((p) => people.name(p.userId)));
+    });
+    await this.listeners.emit({ event: result.event, from: "closed", to: "open", transition: "reopen", actorUserId, refunds: [] }, `evento ${id}`);
+    return result;
+  }
+
+  /**
    * Corrige nome e descrição do evento (TASK-029, AC#2). Quem barra evento arquivado é o
    * `assertEventEditable` do controller, pelo mesmo caminho da taxa: uma frase só para todo o acerto.
    * Mudança de valor publica antes e depois na timeline e refaz o embed (ME8).
@@ -311,8 +347,36 @@ function diffEditableFields(before: EventEditableFields, after: EventEditableFie
   if (before.name !== after.name) changes.push({ field: "name", from: before.name, to: after.name });
   if (before.description !== after.description) changes.push({ field: "description", from: before.description, to: after.description });
   if (before.entryFee !== after.entryFee) changes.push({ field: "entryFee", from: before.entryFee.toString(), to: after.entryFee.toString() });
+  // Horário compara por instante: dois `Date` com o mesmo valor não são o mesmo objeto.
+  if (before.startsAt?.getTime() !== after.startsAt?.getTime()) changes.push({ field: "startsAt", from: instantText(before.startsAt), to: instantText(after.startsAt) });
+  if (before.signupsCloseAt?.getTime() !== after.signupsCloseAt?.getTime())
+    changes.push({ field: "signupsCloseAt", from: instantText(before.signupsCloseAt), to: instantText(after.signupsCloseAt) });
   return changes;
 }
+
+const instantText = (date: Date | null): string | null => date?.toISOString() ?? null;
+
+/** Registro da reabertura (TASK-094): estado, fechamento antes e depois, início se mudou, quem subiu da espera. */
+function reopenEntry(result: Extract<ReopenEventResult, { ok: true }>, actor: TimelineActor, promotedNames: string[]): TimelineEntry {
+  const { event, before, after } = result;
+  const details = [{ name: "Estado", value: "fechado → aberto" }];
+  // Só os horários que mudaram nesta chamada: o que ficou como estava não é novidade para quem lê.
+  if (before.startsAt?.getTime() !== after.startsAt?.getTime()) details.push({ name: "Início", value: `${showInstant(before.startsAt)} → ${showInstant(after.startsAt)}` });
+  if (before.signupsCloseAt?.getTime() !== after.signupsCloseAt?.getTime())
+    details.push({ name: "Fechamento das inscrições", value: `${showInstant(before.signupsCloseAt)} → ${showInstant(after.signupsCloseAt)}` });
+  details.push({ name: "Promovidos da espera", value: promotedNames.length === 0 ? "ninguém" : String(promotedNames.length) });
+  return {
+    action: "event.signups_reopened",
+    summary: `Inscrições reabertas: ${event.name}`,
+    actor,
+    target: { name: event.name, id: event.id },
+    recordId: event.id,
+    details,
+    ...(promotedNames.length > 0 ? { list: { title: "Promovidos da espera", items: promotedNames } } : {}),
+  };
+}
+
+const showInstant = (date: Date | null): string => (date ? formatBrasilia(date) : "sem horário");
 
 /** Registro da timeline para um campo corrigido: antes, depois e o evento (ME8, AC#5). */
 function editEntry(event: EventDto, change: EventFieldChange, actor: TimelineActor): TimelineEntry {
@@ -332,5 +396,6 @@ function editEntry(event: EventDto, change: EventFieldChange, actor: TimelineAct
 
 function showEditValue(field: keyof EventEditableFields, value: string | null): string {
   if (field === "entryFee") return formatAmount(BigInt(value ?? "0"), "buffunfa");
+  if (field === "startsAt" || field === "signupsCloseAt") return value ? formatBrasilia(new Date(value)) : "sem horário";
   return value ?? "(vazio)";
 }
