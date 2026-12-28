@@ -1,11 +1,11 @@
 import { ACTIVE_EVENT_SIGNUP_STATUSES, ENTRY_FEE_REFUND_REASONS, NO_ENTRY_FEE, roleSlotsEditable, type EventDto, type EventMemberDto, type EventOccupancyDto, type EventSignupDto, type EventSignupStatus, type EventStatus } from "@albion-hub/shared";
-import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { refundEntryFee } from "./entry-fee-repo.js";
 import { spendCurrencyTx } from "./ledger-repo.js";
 import { getEvent } from "./events-repo.js";
 import { memberNick } from "./member-nick.js";
-import { eventRoleSlots, eventSignups, events, users } from "./schema.js";
+import { eventRoleSlots, eventSignups, events, ledgerEntries, users } from "./schema.js";
 
 /**
  * Inscrição por role com lista de espera (TASK-022, Q27).
@@ -50,13 +50,33 @@ export type LeaveEventResult =
   | { ok: false; reason: "not_found" | "not_signed_up" }
   | { ok: false; reason: "not_open"; status: EventStatus };
 
-export type MoveEventSignupResult =
-  | ({ ok: true } & EventSignupChange)
-  | { ok: false; reason: "not_found" | "unknown_role" | "not_signed_up" | "already_there" | "role_full" }
-  | { ok: false; reason: "closed_event"; status: EventStatus };
+/** O que a inscrição era antes da mudança: a timeline mostra o antes e o depois (TASK-093). */
+export interface SignupPrevious {
+  roleName: string;
+  status: EventSignupStatus;
+  position: number;
+}
 
-/** Estados em que a lista ainda pode mudar pelo caller/owner (AC#4): antes do evento rodar. */
-const EDITABLE_BY_STAFF: readonly EventStatus[] = ["open", "closed"];
+export type MoveEventSignupResult =
+  /** `charged` é a taxa cobrada de novo no aceite da espera com o evento em andamento; null nos outros casos. */
+  | ({ ok: true; previous: SignupPrevious; charged: bigint | null; eventStatus: EventStatus } & EventSignupChange)
+  | { ok: false; reason: "not_found" | "unknown_role" | "not_signed_up" | "already_there" | "role_full" }
+  | { ok: false; reason: "closed_event"; status: EventStatus }
+  /** Confirmado não volta para a espera com o evento em andamento: espera não existe mais ali (TASK-093, item 3). */
+  | { ok: false; reason: "waitlist_while_running" }
+  /** Taxa do aceite maior que o saldo. Só o número da taxa sai; o saldo fica no banco. */
+  | { ok: false; reason: "insufficient_funds"; fee: bigint; balance: bigint };
+
+export type RemoveEventSignupResult =
+  | { ok: true; signup: EventSignupDto; previous: SignupPrevious }
+  | { ok: false; reason: "not_found" | "not_signed_up" }
+  | { ok: false; reason: "not_running"; status: EventStatus };
+
+/**
+ * Estados em que o caller/owner mexe na lista (AC#4). Com `running` (TASK-093) a mudança é outra: não há
+ * espera, a troca não cobra e quem é aceito da espera paga de novo. Ver `moveEventSignup`.
+ */
+const EDITABLE_BY_STAFF: readonly EventStatus[] = ["open", "closed", "running"];
 
 /** Trava a linha do evento e devolve o que a inscrição precisa decidir: estado, nome e taxa de entrada. */
 async function lockEvent(tx: Tx, eventId: string): Promise<{ status: EventStatus; name: string; entryFee: bigint } | null> {
@@ -155,6 +175,61 @@ async function promoteFirstWaiting(tx: Tx, slotId: string, at: Date, exclude: st
 
 async function cancel(tx: Tx, id: string, decidedBy: string | null, at: Date): Promise<void> {
   await tx.update(eventSignups).set({ status: "cancelled", position: 0, decidedBy, updatedAt: at }).where(eq(eventSignups.id, id));
+}
+
+/** Estorno gravado para esta cobrança? O índice de `reversal_of` garante que há no máximo um. */
+async function isEntryReversed(tx: Tx, entryId: string): Promise<boolean> {
+  const [row] = await tx.select({ id: ledgerEntries.id }).from(ledgerEntries).where(eq(ledgerEntries.reversalOf, entryId)).limit(1);
+  return row !== undefined;
+}
+
+/** Taxa mais recente que esta pessoa pagou neste evento, estornada ou não (TASK-093, item 4). */
+async function latestFeeEntryId(tx: Tx, eventId: string, userId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ feeEntryId: eventSignups.feeEntryId })
+    .from(eventSignups)
+    .where(and(eq(eventSignups.eventId, eventId), eq(eventSignups.userId, userId), isNotNull(eventSignups.feeEntryId)))
+    .orderBy(desc(eventSignups.createdAt))
+    .limit(1);
+  return row?.feeEntryId ?? null;
+}
+
+type AcceptFee =
+  | { ok: true; feeEntryId: string | null; charged: bigint | null }
+  | { ok: false; reason: "insufficient_funds"; fee: bigint; balance: bigint }
+  | { ok: false; reason: "unknown_user" };
+
+/**
+ * Taxa de quem é aceito com o evento **em andamento** (TASK-093, itens 2 e 4). Dentro da transação de
+ * quem chama, com o evento já travado.
+ *
+ * - Se a cobrança anterior ainda **não** foi estornada, reaproveita o lançamento: cobrar de novo seria
+ *   cobrar em dobro. É o caso de quem foi tirado e voltou (F6-13 não devolve).
+ * - Se foi estornada (o início devolve a espera, F6-42; sair antes do início também), cobra de novo, com
+ *   lançamento **novo**: a linha nova nunca aponta para o estornado.
+ * - Evento sem taxa não cobra nada.
+ */
+async function acceptFee(
+  tx: Tx,
+  input: { userId: string; actorUserId: string; eventId: string; eventName: string; entryFee: bigint; previousFeeEntryId: string | null },
+): Promise<AcceptFee> {
+  if (input.previousFeeEntryId && !(await isEntryReversed(tx, input.previousFeeEntryId))) return { ok: true, feeEntryId: input.previousFeeEntryId, charged: null };
+  if (input.entryFee <= NO_ENTRY_FEE) return { ok: true, feeEntryId: null, charged: null };
+  const paid = await spendCurrencyTx(tx, {
+    userId: input.userId,
+    currency: "buffunfa",
+    amount: input.entryFee,
+    kind: "entry_fee",
+    reference: { type: "event", id: input.eventId },
+    // Quem aceita não é quem paga: o extrato diz quem mandou cobrar (mesma regra do aceite pelo bot).
+    createdBy: input.actorUserId,
+    memo: `Taxa de entrada: ${input.eventName}`,
+  });
+  if (paid.ok) return { ok: true, feeEntryId: paid.entry.id, charged: input.entryFee };
+  if (paid.reason === "unknown_user") return { ok: false, reason: "unknown_user" };
+  // Taxa é sempre positiva aqui, então o único outro motivo possível é o usuário não existir.
+  if (paid.reason === "insufficient_funds") return { ok: false, reason: "insufficient_funds", fee: input.entryFee, balance: paid.balance };
+  return { ok: false, reason: "unknown_user" };
 }
 
 interface InsertInput {
@@ -337,8 +412,19 @@ export async function leaveEvent(db: Database, input: { eventId: string; userId:
 }
 
 /**
- * Caller/owner (ou staff) move um inscrito entre role e espera (AC#4). Vale enquanto o evento não rodou.
- * Mandar para uma role lotada é recusado em vez de estourar a vaga: quem manda decide quem sai primeiro.
+ * Caller/owner (ou staff) move um inscrito entre role e espera (AC#4). Mandar para uma role lotada é
+ * recusado em vez de estourar a vaga: quem manda decide quem sai primeiro.
+ *
+ * Com o evento **em andamento** (TASK-093) as regras mudam, e cada uma tem motivo:
+ * - confirmado troca de role sem cobrança: a pessoa já está dentro da call, e a taxa é do evento. A taxa e
+ *   o `presence_from` vão para a linha nova, senão quem entrou atrasado ganharia presença desde o início;
+ * - quem está na espera e ganha vaga é **aceito de verdade**: paga a taxa de novo (o início a devolveu) e a
+ *   presença começa no aceite (`acceptFee`);
+ * - confirmado não volta para a espera: espera não existe com o evento rodando;
+ * - a vaga que sobra não promove ninguém (sem `promoteFirstWaiting`): quem decide é o caller.
+ *
+ * Em `open` e `closed` o comportamento de antes continua igual, só que a linha nova agora copia também o
+ * `presence_from` (sempre null nesses estados, mas a regra fica no lugar certo).
  */
 export async function moveEventSignup(
   db: Database,
@@ -349,16 +435,43 @@ export async function moveEventSignup(
     const event = await lockEvent(tx, input.eventId);
     if (!event) return { ok: false as const, reason: "not_found" as const };
     if (!EDITABLE_BY_STAFF.includes(event.status)) return { ok: false as const, reason: "closed_event" as const, status: event.status };
+    const running = event.status === "running";
     const current = await findActiveSignup(tx, input.eventId, input.userId);
     if (!current) return { ok: false as const, reason: "not_signed_up" as const };
     const slot = await findSlot(tx, input.eventId, input.target.kind === "role" ? input.target.slotId : current.slotId);
     if (!slot) return { ok: false as const, reason: "unknown_role" as const };
     if (input.target.kind === "role" && current.slotId === slot.id && current.status === "confirmed") return { ok: false as const, reason: "already_there" as const };
     if (input.target.kind === "waitlist" && current.status === "waitlist") return { ok: false as const, reason: "already_there" as const };
+    if (running && input.target.kind === "waitlist") return { ok: false as const, reason: "waitlist_while_running" as const };
     if (input.target.kind === "role") {
       const free = slot.slots - (await confirmedCount(tx, slot.id)) - (current.slotId === slot.id && current.status === "confirmed" ? 1 : 0);
       if (free <= 0) return { ok: false as const, reason: "role_full" as const };
     }
+
+    // Aceite da espera com o evento rodando: paga de novo (ou reaproveita, se a cobrança não foi estornada)
+    // e a presença começa agora. Confirmado trocando de role não passa por aqui: carrega a taxa e a presença.
+    let feeEntryId = current.feeEntryId;
+    let presenceFrom = current.presenceFrom;
+    let charged: bigint | null = null;
+    if (running && current.status === "waitlist") {
+      const fee = await acceptFee(tx, {
+        userId: input.userId,
+        actorUserId: input.actorUserId,
+        eventId: input.eventId,
+        eventName: event.name,
+        entryFee: event.entryFee,
+        previousFeeEntryId: current.feeEntryId,
+      });
+      if (!fee.ok) {
+        if (fee.reason === "insufficient_funds") return { ok: false as const, reason: "insufficient_funds" as const, fee: fee.fee, balance: fee.balance };
+        return { ok: false as const, reason: "not_signed_up" as const };
+      }
+      feeEntryId = fee.feeEntryId;
+      charged = fee.charged;
+      presenceFrom = at;
+    }
+
+    const previous: SignupPrevious = { roleName: current.roleName, status: current.status, position: current.position };
     await cancel(tx, current.id, input.actorUserId, at);
     const signup = await insertSignup(tx, {
       eventId: input.eventId,
@@ -366,15 +479,61 @@ export async function moveEventSignup(
       slot,
       decidedBy: input.actorUserId,
       force: input.target.kind === "waitlist" ? "waitlist" : "confirmed",
-      // O caller mover alguém não recobra nem devolve: a pessoa continua inscrita no mesmo evento.
-      feeEntryId: current.feeEntryId,
+      // Mover não recobra nem devolve: a pessoa continua inscrita no mesmo evento, com a mesma taxa.
+      feeEntryId,
+      presenceFrom,
       at,
     });
     // Exclui quem acabou de ser mandado para a espera: senão ele voltaria sozinho para a vaga que liberou.
-    const promoted = current.status === "confirmed" ? await promoteFirstWaiting(tx, current.slotId, at, signup.id) : null;
+    // Em andamento não promove ninguém (TASK-093, item 6).
+    const promoted = !running && current.status === "confirmed" ? await promoteFirstWaiting(tx, current.slotId, at, signup.id) : null;
     await resequenceSlots(tx, [slot.id, current.slotId], at);
-    return { ok: true as const, signup: await reload(tx, signup.id), promoted };
+    return { ok: true as const, signup: await reload(tx, signup.id), promoted, previous, charged, eventStatus: event.status };
   });
+}
+
+/**
+ * Tira um inscrito (confirmado ou da espera) com o evento em andamento (TASK-093, item 5). A linha fica
+ * como `cancelled`, no histórico. **Sem devolução** de taxa (F6-13) e **sem promoção**: a vaga fica livre
+ * e quem decide é o caller. Fora de `running` recusa: antes do início a saída é pelo botão do embed.
+ */
+export async function removeEventSignup(db: Database, input: { eventId: string; userId: string; actorUserId: string; at?: Date }): Promise<RemoveEventSignupResult> {
+  const at = input.at ?? new Date();
+  return db.transaction(async (tx) => {
+    const event = await lockEvent(tx, input.eventId);
+    if (!event) return { ok: false as const, reason: "not_found" as const };
+    if (event.status !== "running") return { ok: false as const, reason: "not_running" as const, status: event.status };
+    const current = await findActiveSignup(tx, input.eventId, input.userId);
+    if (!current) return { ok: false as const, reason: "not_signed_up" as const };
+    await cancel(tx, current.id, input.actorUserId, at);
+    await resequenceWaitlist(tx, current.slotId, at);
+    return {
+      ok: true as const,
+      signup: await reload(tx, current.id),
+      previous: { roleName: current.roleName, status: current.status, position: current.position },
+    };
+  });
+}
+
+/**
+ * Ids das inscrições da espera que, se aceitas agora, cobrariam taxa (TASK-093): só com o evento em
+ * andamento e taxa maior que zero, e sem a cobrança anterior ainda não estornada. É o que o painel mostra
+ * antes do clique. Mesma regra de `acceptFee`, lida sem escrever nada.
+ */
+export async function listWaitlistAcceptCharges(db: Database, eventId: string): Promise<string[]> {
+  const [event] = await db.select({ status: events.status, entryFee: events.entryFee }).from(events).where(eq(events.id, eventId));
+  if (!event || event.status !== "running" || event.entryFee <= NO_ENTRY_FEE) return [];
+  const waiting = await db
+    .select({ id: eventSignups.id, feeEntryId: eventSignups.feeEntryId })
+    .from(eventSignups)
+    .where(and(eq(eventSignups.eventId, eventId), eq(eventSignups.status, "waitlist")));
+  const feeIds = waiting.map((w) => w.feeEntryId).filter((id): id is string => id !== null);
+  const reversed = new Set<string>();
+  if (feeIds.length > 0) {
+    const rows = await db.select({ reversalOf: ledgerEntries.reversalOf }).from(ledgerEntries).where(inArray(ledgerEntries.reversalOf, feeIds));
+    for (const row of rows) if (row.reversalOf) reversed.add(row.reversalOf);
+  }
+  return waiting.filter((w) => w.feeEntryId === null || reversed.has(w.feeEntryId)).map((w) => w.id);
 }
 
 /* ------------------------------------------- inscrição no meio da call (TASK-086) */
@@ -408,7 +567,7 @@ export async function listEventFreeRoleSlots(db: Database, eventId: string): Pro
 
 export type AddLateEventSignupResult =
   | ({ ok: true; charged: bigint | null; presenceFrom: Date } & EventSignupChange)
-  | { ok: false; reason: "not_found" | "unknown_role" | "already_signed_up" | "role_full" }
+  | { ok: false; reason: "not_found" | "unknown_role" | "already_signed_up" | "role_full" | "unknown_user" }
   | { ok: false; reason: "not_running"; status: EventStatus }
   | { ok: false; reason: "insufficient_funds"; fee: bigint; balance: bigint };
 
@@ -425,6 +584,8 @@ export type AddLateEventSignupResult =
  *   presença continua sendo a mesma, com a janela dessa pessoa começando mais tarde.
  *
  * A taxa de entrada é cobrada igual à inscrição normal (F6-13): entrar atrasado não é entrar de graça.
+ * Quem já esteve inscrito **neste** evento, foi tirado e não teve a taxa estornada, não paga de novo: o
+ * lançamento antigo é reaproveitado (TASK-093, item 4). O mesmo vale para o aceite pela pergunta do bot.
  */
 export async function addLateEventSignup(
   db: Database,
@@ -438,26 +599,23 @@ export async function addLateEventSignup(
     const slot = await findSlot(tx, input.eventId, input.slotId);
     if (!slot) return { ok: false as const, reason: "unknown_role" as const };
     if (await findActiveSignup(tx, input.eventId, input.userId)) return { ok: false as const, reason: "already_signed_up" as const };
+    const [member] = await tx.select({ id: users.id }).from(users).where(eq(users.id, input.userId));
+    if (!member) return { ok: false as const, reason: "unknown_user" as const };
     if ((await confirmedCount(tx, slot.id)) >= slot.slots) return { ok: false as const, reason: "role_full" as const };
 
-    let feeEntryId: string | null = null;
-    let charged: bigint | null = null;
-    if (event.entryFee > NO_ENTRY_FEE) {
-      const paid = await spendCurrencyTx(tx, {
-        userId: input.userId,
-        currency: "buffunfa",
-        amount: event.entryFee,
-        kind: "entry_fee",
-        reference: { type: "event", id: input.eventId },
-        // Diferente do `joinEventRole`, quem paga não é quem mandou cobrar: o extrato do jogador
-        // precisa dizer sozinho quem aceitou a inscrição dele no meio da call.
-        createdBy: input.actorUserId,
-        memo: `Taxa de entrada: ${event.name}`,
-      });
-      if (!paid.ok) return { ok: false as const, reason: "insufficient_funds" as const, fee: event.entryFee, balance: paid.reason === "insufficient_funds" ? paid.balance : 0n };
-      feeEntryId = paid.entry.id;
-      charged = event.entryFee;
+    const fee = await acceptFee(tx, {
+      userId: input.userId,
+      actorUserId: input.actorUserId,
+      eventId: input.eventId,
+      eventName: event.name,
+      entryFee: event.entryFee,
+      previousFeeEntryId: await latestFeeEntryId(tx, input.eventId, input.userId),
+    });
+    if (!fee.ok) {
+      if (fee.reason === "insufficient_funds") return { ok: false as const, reason: "insufficient_funds" as const, fee: fee.fee, balance: fee.balance };
+      return { ok: false as const, reason: "unknown_user" as const };
     }
+    const { feeEntryId, charged } = fee;
     const signup = await insertSignup(tx, {
       eventId: input.eventId,
       userId: input.userId,

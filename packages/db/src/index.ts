@@ -147,7 +147,9 @@ export {
   listEventsOccupancy,
   listMemberNicks,
   listUserEventSignups,
+  listWaitlistAcceptCharges,
   moveEventSignup,
+  removeEventSignup,
   type AddLateEventSignupResult,
   type ChangeEventRoleSlotsResult,
   type EventFreeRoleSlot,
@@ -156,6 +158,8 @@ export {
   type JoinEventRoleResult,
   type LeaveEventResult,
   type MoveEventSignupResult,
+  type RemoveEventSignupResult,
+  type SignupPrevious,
 } from "./event-signups-repo.js";
 export {
   getLedgerBalance,
