@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Download, type Page } from "@playwright/test";
-import { ORIGIN } from "./session";
+import { discordId, ORIGIN } from "./session";
 
 /** Catálogo de roles e templates (TASK-020, Q8). Discord IDs e nomes por projeto: desktop e mobile rodam em paralelo no mesmo banco. */
 
@@ -9,7 +9,7 @@ const tag = () => (test.info().project.name === "mobile" ? "M" : "D");
 async function login(page: Page, base: string, username: string, roles: string[] = []) {
   const suffix = tag() === "M" ? "9" : "8";
   const res = await page.request.post("/api/auth/dev-login", {
-    data: { discordId: `${base}${suffix}`, username: `${username}${suffix}`, roles },
+    data: { discordId: discordId(base), username: `${username}${suffix}`, roles },
     headers: { Origin: ORIGIN },
   });
   expect(res.status()).toBe(204);

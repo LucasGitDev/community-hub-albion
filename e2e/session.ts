@@ -2,10 +2,11 @@
  * Login de e2e sem Discord, compartilhado pelas specs que precisam de prata de verdade (carteira do
  * membro na TASK-031, fila da staff na TASK-032).
  *
- * **Discord ID novo a cada rodada, sempre.** A prata é semeada no ledger, que é append-only: reusar um
- * id fixo somaria os lançamentos da execução anterior e o saldo esperado mudaria da segunda rodada em
- * diante. O id carrega o timestamp do processo; o `index` separa os testes e o sufixo separa desktop de
- * mobile, que rodam em paralelo contra o mesmo banco.
+ * **Discord ID único por arquivo, projeto, index e worker, sempre.** A prata é semeada no ledger, que é
+ * append-only: uma conta reaproveitada soma lançamentos de outra spec e o saldo esperado quebra. Antes o id
+ * vinha só do timestamp do worker, e specs com o mesmo index no mesmo worker viravam a mesma conta (TASK-093).
+ * Agora o id é montado a partir do arquivo, do projeto e do index no mapa deste processo, e fica estável
+ * quando o mesmo arquivo pede o mesmo index de novo no mesmo worker.
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -24,10 +25,30 @@ export interface LedgerSeed {
   memo?: string;
 }
 
-const RUN = String(Date.now());
+/** Contas por processo de worker. Um contador por worker, junto com o id do worker, garante unicidade. */
+const MAX_ACCOUNTS_PER_WORKER = 1000;
+const accounts = new Map<string, string>();
+let nextAccount = 0;
 
-/** Id único por rodada, teste e projeto. Discord ID tem 17 a 20 dígitos. */
-export const discordId = (index: string): string => `7${RUN}${index}${test.info().project.name === "mobile" ? "9" : "8"}`;
+/**
+ * Id do Discord para o index dado, único por arquivo de spec, projeto, index e worker. Formato: "7" +
+ * timestamp (13 dígitos) + worker (2 dígitos) + contador (3 dígitos) = 19 dígitos, só números (Discord ID
+ * tem 17 a 20). Chamar de novo com o mesmo index no mesmo arquivo e projeto devolve o mesmo id.
+ */
+export const discordId = (index: string): string => {
+  const info = test.info();
+  const key = `${info.file}|${info.project.name}|${index}`;
+  const known = accounts.get(key);
+  if (known) return known;
+  if (info.workerIndex > 99) throw new Error(`e2e: worker ${info.workerIndex} passa do limite de 99 para montar Discord ID.`);
+  if (nextAccount >= MAX_ACCOUNTS_PER_WORKER) {
+    throw new Error(`e2e: o worker ${info.workerIndex} passou de ${MAX_ACCOUNTS_PER_WORKER} contas (último: ${info.file}). Divida a spec ou reduza logins.`);
+  }
+  const id = `7${String(Date.now())}${String(info.workerIndex).padStart(2, "0")}${String(nextAccount).padStart(3, "0")}`;
+  nextAccount += 1;
+  accounts.set(key, id);
+  return id;
+};
 
 export interface LoginOptions {
   /** Mesmos papéis de `ROLES` no shared; repetidos aqui porque o e2e compila fora dos workspaces. */
