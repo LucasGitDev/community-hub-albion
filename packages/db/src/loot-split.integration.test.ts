@@ -1196,6 +1196,76 @@ describe.skipIf(!baseUrl)("rascunho de loot split (TASK-027, Postgres real)", ()
         expect(await listWithdrawals(handle.db, { userId: b.id, status: ["settled"] })).toMatchObject([{ id: pedido.withdrawal.id, status: "settled" }]);
       });
 
+      it("estorno e aprovação que pegam o usuário e o saque em ordens diferentes não dão deadlock (TASK-098, revisão de concorrência)", async () => {
+        const { owner, a, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(confirmed.reason);
+        const wid = withdrawalId(confirmed, a.id);
+        let started!: () => void;
+        const holding = new Promise<void>((resolve) => (started = resolve));
+        // Aprovação na ordem de `lockWithdrawal`: trava o usuário e, só depois, o saque da leva.
+        const approval = handle.db.transaction(async (tx) => {
+          await tx.execute(sql`select id from users where id = ${b.id} for update`);
+          started();
+          // Tempo para o estorno chegar e, se a ordem estiver errada, já travar o saque.
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          await tx.execute(sql`select id from withdrawals where id = ${wid} for update`);
+        });
+        await holding;
+        const reversal = reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id });
+        const [approvalOutcome, reversalOutcome] = await Promise.allSettled([approval, reversal]);
+        expect(approvalOutcome.status, approvalOutcome.status === "rejected" ? String(approvalOutcome.reason) : "").toBe("fulfilled");
+        expect(reversalOutcome.status, reversalOutcome.status === "rejected" ? String(reversalOutcome.reason) : "").toBe("fulfilled");
+        expect(reversalOutcome.status === "fulfilled" && reversalOutcome.value).toMatchObject({ ok: true });
+        expect(await balances(a.id, b.id)).toEqual([0n, 0n]);
+      });
+
+      it("pedido de saque concorrente ao estorno: ou entra na fila antes e fica visível, ou é recusado por saldo (repetido, TASK-098)", async () => {
+        for (let round = 0; round < 6; round++) {
+          const { owner, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+          const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [], markedBy: owner.id } });
+          if (!confirmed.ok) throw new Error(confirmed.reason);
+          const credit = (await balances(b.id))[0]!;
+          const [reversal, pedido] = await Promise.all([
+            reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id }),
+            requestWithdrawal(handle.db, { userId: b.id, amount: credit }),
+          ]);
+          expect(reversal).toMatchObject({ ok: true });
+          // Nunca os dois ok com o saldo já devolvido: se o pedido entrou, entrou com o saldo de antes e fica na fila.
+          const reserved = (await getWithdrawalBalance(handle.db, b.id)).reserved;
+          if (pedido.ok) expect(reserved).toBe(credit);
+          else {
+            expect(pedido.reason).toBe("insufficient");
+            expect(reserved).toBe(0n);
+          }
+          expect(await balances(b.id)).toEqual([0n]);
+        }
+      });
+
+      it("evento arquivado entre a leitura e a transação: o estorno recusa e não cria lançamento (TASK-098, revisão de arquivamento)", async () => {
+        const { owner, a, b, event, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        expect((await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [], markedBy: owner.id } })).ok).toBe(true);
+        const antes = await balances(a.id, b.id);
+        // O serviço já leu o evento como finalizado: o arquivamento chega depois, direto no banco.
+        await handle.db.execute(sql`update events set status = 'archived', archived_at = now() where id = ${event.id}`);
+        expect(await reverseLootSplit(handle.db, split.id, { reason: "loot errado", actorUserId: owner.id })).toEqual({ ok: false, reason: "event_not_editable", status: "archived" });
+        expect(await balances(a.id, b.id)).toEqual(antes);
+        expect(await reversalsOf(a.id, "loot_split")).toHaveLength(0);
+        expect(await reversalsOf(b.id, "loot_split")).toHaveLength(0);
+        const [row] = await handle.db.select({ reversedAt: schema.lootSplits.reversedAt }).from(schema.lootSplits).where(eq(schema.lootSplits.id, split.id));
+        expect(row!.reversedAt).toBeNull();
+      });
+
+      it("evento arquivado: o desfazer do pago no jogo continua permitido (TASK-098, AC#7)", async () => {
+        const { owner, a, event, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
+        const confirmed = await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [lineOf(split, a.id)], markedBy: owner.id } });
+        if (!confirmed.ok) throw new Error(confirmed.reason);
+        await handle.db.execute(sql`update events set status = 'archived', archived_at = now() where id = ${event.id}`);
+        const desfeito = await reversePaidInGame(handle.db, split.id, { withdrawalIds: [withdrawalId(confirmed, a.id)], reason: "marcado por engano", actorUserId: owner.id });
+        expect(desfeito).toMatchObject({ ok: true });
+        expect(await listWithdrawals(handle.db, { userId: a.id, status: ["reversed"] })).toHaveLength(1);
+      });
+
       it("prévia mostra o saque pendente da fila por pessoa, sem mexer no saldo (TASK-098, aviso de fila)", async () => {
         const { owner, a, b, split } = await twoPeopleEvent(NO_FEE, 1_000_000n);
         expect((await confirmLootSplit(handle.db, split.id, { actorUserId: owner.id, paidInGame: { lineIds: [], markedBy: owner.id } })).ok).toBe(true);
