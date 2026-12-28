@@ -556,7 +556,7 @@ function EventDetail({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <EventMeta event={event} />
               {canChangeSchedule && (
-                <Button id={`${event.id}-schedule`} variant="ghost" size="sm" className="-ml-2 h-11 px-2 text-muted-foreground sm:h-9" onClick={() => setScheduling(true)}>
+                <Button id={`${event.id}-schedule`} variant="ghost" size="sm" className="-ml-2.5 h-11 px-2 text-muted-foreground sm:h-9" onClick={() => setScheduling(true)}>
                   <CalendarClock />
                   Mudar horário
                 </Button>
