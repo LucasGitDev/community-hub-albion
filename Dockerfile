@@ -35,6 +35,13 @@ COPY --from=build --chown=node:node /out ./
 COPY --from=build --chown=node:node /repo/apps/web/dist ./web
 # PNG do emoji da Buffunfa: o bot tenta criá-lo na guild no boot (F6-28).
 COPY --from=build --chown=node:node /repo/assets ./assets
+# Versão, commit e data do build (TASK-100): build-args viram ENV só aqui, depois das cópias. Fora do
+# estágio de build de propósito: trocar o commit não invalida as camadas pesadas (pnpm, turbo, vite).
+# Sem build-args ficam vazios e GET /api/version responde null.
+ARG APP_VERSION=
+ARG APP_COMMIT=
+ARG APP_BUILT_AT=
+ENV APP_VERSION=$APP_VERSION APP_COMMIT=$APP_COMMIT APP_BUILT_AT=$APP_BUILT_AT
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
