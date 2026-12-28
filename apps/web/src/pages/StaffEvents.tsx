@@ -15,7 +15,7 @@ import {
   type EventTemplateDto,
   type EventTransition,
 } from "@albion-hub/shared";
-import { Archive, CalendarPlus, CalendarSearch, CircleDot, Coins, Crown, DoorOpen, Flag, ListOrdered, Lock, Megaphone, Play, Users, X } from "lucide-react";
+import { Archive, CalendarClock, CalendarPlus, CalendarSearch, CircleDot, Coins, Crown, DoorOpen, Flag, ListOrdered, Lock, Megaphone, Play, Users, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -36,7 +36,9 @@ import {
   type ConfirmTarget,
   type RunningRosterControls,
 } from "@/components/running-signups";
+import { ReopenEventDialog, ScheduleEventDialog } from "@/components/event-schedule-dialogs";
 import { RoleSlotsEditor } from "@/components/role-slots-editor";
+import { ScheduleFields } from "@/components/schedule-fields";
 import { RoleTargetButton } from "@/components/role-target-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canSettle, showsSettlement, toSettle } from "@/lib/settlement";
@@ -51,7 +53,9 @@ import { useCurrentUser } from "@/auth/AuthProvider";
 import {
   availableTransitions,
   canEditRoleSlots,
+  canEditSchedule,
   canManageRoster,
+  canReopenEvent,
   canSummonAbsentees,
   canSetEntryFee,
   canTransferOwner,
@@ -64,6 +68,7 @@ import {
 } from "@/lib/events";
 import { canEditRunningRoster, hasFee, needsConfirmation, waitlistBand } from "@/lib/running-roster";
 import { fetchEventTemplates } from "@/templates/api";
+import { brasiliaInputToIso, scheduleOrderError, type ScheduleDraft } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 
 /** Rótulo e ícone de cada ação de estado, na ordem em que o caller usa (Q26). */
@@ -372,6 +377,11 @@ function EventDetail({
   /** Chamado de quem não entrou na call (TASK-087, AC#4). */
   const canSummon = canSummonAbsentees(event, ability);
   const [summoning, setSummoning] = useState(false);
+  /** Diálogos de horário e de reabertura (TASK-094). */
+  const [scheduling, setScheduling] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const canChangeSchedule = canEditSchedule(event, ability);
+  const canReopen = canReopenEvent(event, ability);
 
   /**
    * Com o evento em andamento, quem edita a lista ganha menu por pessoa, "Dar vaga" na espera e a adição
@@ -543,7 +553,15 @@ function EventDetail({
       <div className="space-y-4 border-b px-4 py-3">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
-            <EventMeta event={event} />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <EventMeta event={event} />
+              {canChangeSchedule && (
+                <Button id={`${event.id}-schedule`} variant="ghost" size="sm" className="h-11 px-2 text-muted-foreground sm:h-9" onClick={() => setScheduling(true)}>
+                  <CalendarClock />
+                  Mudar horário
+                </Button>
+              )}
+            </div>
             {event.description && <p className="mt-1 text-sm text-muted-foreground">{event.description}</p>}
             <EventCancelledNote event={event} className="mt-2" />
             <EventArchivedNote event={event} className="mt-2" />
@@ -561,7 +579,7 @@ function EventDetail({
           <p className="text-sm text-muted-foreground">Evento finalizado. Quem conduz ainda acerta a taxa e os splits, e arquiva quando terminar.</p>
         )}
         {hasDraft && actions.includes("archive") && <DraftBlocksArchiveNote />}
-        {actions.length > 0 || canSummon ? (
+        {actions.length > 0 || canSummon || canReopen ? (
           <div className="flex flex-wrap gap-2">
             {/* Primeiro da fila durante o evento: é a ação que o caller repete enquanto a call enche. */}
             {canSummon && (
@@ -574,6 +592,13 @@ function EventDetail({
               >
                 <Megaphone />
                 {summoning ? "Chamando…" : "Chamar quem falta"}
+              </Button>
+            )}
+            {/* Reabrir é ação do estado fechado, mas em contorno (não `default`): o único preenchido continua sendo "Iniciar". */}
+            {canReopen && (
+              <Button id={`${event.id}-reopen`} variant="outline" size="sm" disabled={busy} onClick={() => setReopening(true)}>
+                <DoorOpen />
+                Reabrir inscrições
               </Button>
             )}
             {actions.map((action) => {
@@ -643,6 +668,28 @@ function EventDetail({
           gone={confirmGone}
           onClose={closeConfirm}
           onConfirm={() => void confirmPending()}
+        />
+      )}
+      {scheduling && (
+        <ScheduleEventDialog
+          event={event}
+          onClose={() => setScheduling(false)}
+          onSaved={() => {
+            setScheduling(false);
+            onChanged();
+          }}
+        />
+      )}
+      {reopening && (
+        <ReopenEventDialog
+          event={event}
+          onClose={() => setReopening(false)}
+          onDone={() => {
+            setReopening(false);
+            onChanged();
+          }}
+          returnFocusId={`${event.id}-reopen`}
+          fallbackFocusId={`${event.id}-schedule`}
         />
       )}
       {adding && runningControls && (
@@ -957,13 +1004,12 @@ function ArchiveEventDialog({ event, busy, onClose, onConfirm }: { event: EventD
 
 /** Criação de evento a partir de template (Q9): as roles e vagas são copiadas do template no ato. */
 function CreateEventDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (event: EventDto) => void }) {
-  const ids = { name: useId(), description: useId(), starts: useId(), closes: useId() };
+  const ids = { name: useId(), description: useId() };
   const [templates, setTemplates] = useState<EventTemplateDto[] | null>(null);
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [startsAt, setStartsAt] = useState("");
-  const [signupsCloseAt, setSignupsCloseAt] = useState("");
+  const [schedule, setSchedule] = useState<ScheduleDraft>({ startsAt: "", signupsCloseAt: "" });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -977,12 +1023,15 @@ function CreateEventDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   }, []);
 
   const template = templates?.find((t) => t.id === templateId) ?? null;
-  const local = (value: string) => (value.trim() === "" ? null : new Date(value).toISOString());
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!templateId) return toast.error("Escolha um template para o evento.");
-    const body = { templateId, name, description, startsAt: local(startsAt), signupsCloseAt: local(signupsCloseAt) };
+    // Horário de Brasília, nunca o fuso do navegador (ver `lib/schedule.ts`).
+    const startsAt = brasiliaInputToIso(schedule.startsAt);
+    const signupsCloseAt = brasiliaInputToIso(schedule.signupsCloseAt);
+    if (startsAt === undefined || signupsCloseAt === undefined) return toast.error("Corrija o horário digitado.");
+    const body = { templateId, name, description, startsAt, signupsCloseAt };
     const parsed = eventCreateSchema.safeParse(body);
     if (!parsed.success) return toast.error(firstIssue(parsed.error));
     setBusy(true);
@@ -1048,16 +1097,7 @@ function CreateEventDialog({ onClose, onCreated }: { onClose: () => void; onCrea
               className="mt-1.5 min-h-16"
             />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <Label htmlFor={ids.starts}>Início previsto (opcional)</Label>
-              <Input id={ids.starts} type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className="mt-1.5" />
-            </div>
-            <div>
-              <Label htmlFor={ids.closes}>Fechar inscrições em (opcional)</Label>
-              <Input id={ids.closes} type="datetime-local" value={signupsCloseAt} onChange={(e) => setSignupsCloseAt(e.target.value)} className="mt-1.5" />
-            </div>
-          </div>
+          <ScheduleFields value={schedule} onChange={setSchedule} disabled={busy} closeError={scheduleOrderError(schedule)} />
 
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
