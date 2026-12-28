@@ -148,6 +148,32 @@ describe.skipIf(!baseUrl)("banimento com remoção de cargos pela API (TASK-113)
     expect(gateway.addRole).not.toHaveBeenCalled();
   });
 
+  it("a lista de membros traz os cargos do banimento vigente e o estado de cada um; desbanido não tem mais", async () => {
+    const boss = await session("810000000000000041", "chefe-r5", ["admin"]);
+    const alvo = await session("810000000000000042", "alvo-r5");
+    discord.roles = [MEMBRO, DIRETORIA, IMPULSIONADOR];
+    discord.removed = [];
+    discord.failRemove.set("r-membro", 50013);
+    discord.readError = null;
+    await ban(boss.cookie, alvo.id, "consulta da lista de cargos");
+
+    const listed = await http().get("/api/admin/members?search=alvo-r5").set("Cookie", boss.cookie);
+    expect(listed.status).toBe(200);
+    const member = listed.body.members.find((m: { id: string }) => m.id === alvo.id);
+    expect(member.ban.roles).toEqual(
+      expect.arrayContaining([
+        { roleId: "r-diretoria", name: "Diretoria", status: "removed", reason: null },
+        { roleId: "r-membro", name: "Membro", status: "not_removed", reason: expect.stringContaining("permissão") },
+        { roleId: "r-boost", name: "Impulsionador", status: "not_removed", reason: expect.stringContaining("integração") },
+      ]),
+    );
+
+    discord.failRemove.clear();
+    await unban(boss.cookie, alvo.id);
+    const after = await http().get("/api/admin/members?search=alvo-r5").set("Cookie", boss.cookie);
+    expect(after.body.members.find((m: { id: string }) => m.id === alvo.id).ban).toBeNull();
+  });
+
   it("fora do servidor: o banimento vale e a resposta diz 'fora do servidor'", async () => {
     const boss = await session("810000000000000021", "chefe-r3", ["admin"]);
     const alvo = await session("810000000000000022", "alvo-r3");
