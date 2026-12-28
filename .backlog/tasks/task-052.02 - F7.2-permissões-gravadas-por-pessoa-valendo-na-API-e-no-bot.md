@@ -4,6 +4,7 @@ title: 'F7.2: permissões gravadas por pessoa, valendo na API e no bot'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:33'
+updated_date: '2026-12-28 13:51'
 labels: []
 milestone: m-7
 dependencies:
@@ -44,6 +45,10 @@ Dois pontos dependem do papel e viram falha de segurança se ficarem para trás:
 - [ ] #8 Quem não é admin não consegue banir admin nem quem tem capacidade fora do conjunto Caller
 - [ ] #9 Remover o conjunto Caller de quem também é Staff não tira capacidade que o Staff ainda dá
 - [ ] #10 Cada mudança publica na timeline quem mudou, de quem, e o que entrou e saiu; salvar sem mudar nada não publica
+- [ ] #11 Abrir saque para outro já marcado como pago no jogo exige também a capacidade de pagar saques
+- [ ] #12 Definir e pagar o prêmio em Buffunfa do evento tem capacidade própria, presente nos conjuntos Caller e Staff, ou é dito na frase de quem divide o loot
+- [ ] #13 Desbanir segue a mesma hierarquia de banir
+- [ ] #14 Ninguém fora o admin aprova, recusa ou paga o próprio saque, ou a decisão de permitir fica registrada no doc-005 com o comportamento atual conferido
 <!-- AC:END -->
 
 ## Definition of Done
@@ -58,3 +63,9 @@ Dois pontos dependem do papel e viram falha de segurança se ficarem para trás:
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Origem dos quatro últimos critérios: security-review da TASK-052.01 em 2026-12-28. Hoje nada disso é alcançável, porque as capacidades só chegam pelos conjuntos Caller e Staff; passa a ser quando uma puder ser concedida sozinha.
+<!-- SECTION:NOTES:END -->

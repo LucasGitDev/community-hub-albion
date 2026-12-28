@@ -4,7 +4,7 @@ title: 'F7.3: tela Acessos no lugar de Papéis'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:33'
-updated_date: '2026-12-28 13:37'
+updated_date: '2026-12-28 13:51'
 labels: []
 milestone: m-7
 dependencies:
@@ -53,3 +53,9 @@ ordinal: 17000
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Da revisão da TASK-052.01: o menu da fila de saques exige aprovar, então quem só recusa ou só paga não o vê; abrir saque e banir dependem de ver membros para chegar à pessoa pela tela; marcar pago no jogo sozinha não serve sem poder dividir o evento, e a tela precisa dizer isso.
+<!-- SECTION:NOTES:END -->
