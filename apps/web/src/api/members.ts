@@ -86,8 +86,17 @@ export const unbanMember = (userId: string): Promise<{ removedRoles: BanRoleView
  * Estado atual do banimento de um membro, lido de novo da lista de banidos: a lista é a única rota que traz os
  * cargos guardados. `null` = não achou (a tela mantém o que já tinha); `{ ban: null }` = foi desbanido em outro lugar.
  */
-export async function fetchBanOf(member: AdminMember): Promise<{ ban: AdminMember["ban"] } | null> {
-  const page = await fetchAdminMembers({ search: member.discordUsername, filter: "banidos", page: 1 });
-  const found = page.members.find((m) => m.id === member.id);
-  return found ? { ban: found.ban } : null;
+/**
+ * Estado atual de uma pessoa para o diálogo de banir. `unbanned` quer dizer que ela existe e não está banida
+ * (desbanida por outra pessoa); `missing` quer dizer que a busca não a achou, e isso é erro de atualização.
+ */
+export type BanState = { state: "banned"; ban: NonNullable<AdminMember["ban"]> } | { state: "unbanned" } | { state: "missing" };
+
+export async function fetchBanState(member: AdminMember): Promise<BanState> {
+  const banidos = await fetchAdminMembers({ search: member.discordUsername, filter: "banidos", page: 1 });
+  const hit = banidos.members.find((m) => m.id === member.id);
+  if (hit?.ban) return { state: "banned", ban: hit.ban };
+  const todos = await fetchAdminMembers({ search: member.discordUsername, filter: "todos", page: 1 });
+  const same = todos.members.find((m) => m.id === member.id);
+  return same && !same.ban ? { state: "unbanned" } : { state: "missing" };
 }

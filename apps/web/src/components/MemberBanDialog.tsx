@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Ban, Check, CircleCheck, Clock, Loader2, RefreshCw, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, BAN_ROLE_PENDING_REASON, validateBanReason, type BanRoleRemovalView, type BanRoleView } from "@albion-hub/shared";
-import { banMember, fetchBanOf, retryBanRoles, unbanMember, type AdminMember } from "@/api/members";
+import { banMember, fetchBanState, retryBanRoles, unbanMember, type AdminMember } from "@/api/members";
 import { errorText } from "@/api/http";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +11,7 @@ import {
   banOutcomeCopy,
   banRoleReportState,
   banRoleSummary,
+  rolesAfterRetry,
   type BanOutcomeCopy,
   type BanOutcomeSource,
   UNBAN_ROLES_WARNING,
@@ -37,7 +38,7 @@ type Busy = "retry" | "refresh" | "unban" | null;
 interface Notice {
   memberId: string;
   id: number;
-  kind: "ban" | "roles" | "unban";
+  kind: "ban" | "roles" | "unban" | "gone";
   view: BanRoleRemovalView | null;
   removedRoles: BanRoleView[];
   hadStoredRoles: boolean;
@@ -110,7 +111,9 @@ export function MemberBanDialog({
         }}
       >
         {member &&
-          (current?.kind === "unban" ? (
+          (current?.kind === "gone" ? (
+            <GoneDone key={`${member.id}-${current.id}`} member={member} onClose={close} />
+          ) : current?.kind === "unban" ? (
             <UnbanDone key={`${member.id}-${current.id}`} member={member} notice={current} onClose={close} />
           ) : member.ban ? (
             <BannedBody key={member.id} member={member} ban={member.ban} notice={current} onNotice={publish} onBanUpdated={onBanUpdated} onUnbanned={onUnbanned} onClose={close} onBusy={setBusy} />
@@ -127,11 +130,17 @@ export function MemberBanDialog({
 
 const memberName = (member: AdminMember) => member.gameNick || member.displayName || member.discordUsername;
 
+/** Rodapé na mesma ordem do DOM nas duas larguras: o Tab segue a leitura. No celular, a ação fica acima de "Voltar" ou "Fechar". */
+const FOOTER = "flex-col sm:flex-row sm:justify-start";
+/** Sombra fixa embaixo da lista que rola: sinal de que há mais itens, com o token de borda do tema. */
+const LIST_MORE = "shadow-[inset_0_-12px_12px_-12px_var(--border)]";
+
 /** Título e resumo do resultado. `alert` só para aviso (algo não saiu); sucesso e andamento são `status`. Foco ao aparecer. */
 function Announce({ tone, children }: { tone: BanOutcomeCopy["tone"]; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.focus();
+    ref.current?.scrollIntoView({ block: "nearest" });
+    ref.current?.focus({ preventScroll: true });
   }, []);
   return (
     <div ref={ref} tabIndex={-1} role={tone === "warning" ? "alert" : "status"} className="space-y-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -144,7 +153,9 @@ function Announce({ tone, children }: { tone: BanOutcomeCopy["tone"]; children: 
 function ErrorMessage({ text }: { text: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    ref.current?.focus();
+    // O erro nasce depois do formulário. "nearest" encosta o erro na borda de baixo, sem o padding do diálogo, e ele parece cortado.
+    ref.current?.scrollIntoView({ block: "center" });
+    ref.current?.focus({ preventScroll: true });
   }, []);
   return (
     <p ref={ref} role="alert" tabIndex={-1} className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -155,7 +166,8 @@ function ErrorMessage({ text }: { text: string }) {
 
 /** Altura de botão do painel no desktop; no celular, alvo de 44px. */
 const TARGET = "h-auto min-h-11 py-2 whitespace-normal text-center break-words sm:h-9 sm:min-h-0 sm:py-0";
-const TITLE = "flex items-start gap-2 text-left [overflow-wrap:anywhere]";
+// O título do componente comum reserva folga para o X; este diálogo não tem X, então a folga some (alinha com o texto).
+const TITLE = "flex items-start gap-2 px-0 text-left sm:pr-0 [overflow-wrap:anywhere]";
 
 function BanForm({ member, onClose, onBanned, onBusy }: { member: AdminMember; onClose: () => void; onBanned: (ban: Ban, view: BanRoleRemovalView) => void; onBusy: (busy: boolean) => void }) {
   const [reason, setReason] = useState("");
@@ -223,7 +235,7 @@ function BanForm({ member, onClose, onBanned, onBusy }: { member: AdminMember; o
 
       {error && <ErrorMessage key={error.id} text={error.text} />}
 
-      <DialogFooter className="sm:flex-row-reverse sm:justify-start">
+      <DialogFooter className={FOOTER}>
         <Button variant="destructive" className={`press ${TARGET}`} disabled={busy || !check.ok} onClick={() => void submit()}>
           {busy ? <Loader2 className="animate-spin" /> : <Ban />}
           {busy ? "Banindo…" : `Banir ${name}`}
@@ -293,7 +305,7 @@ function BannedBody({
       async () => {
         const { roleRemoval } = await retryBanRoles(member.id);
         // A resposta traz os cargos do banco, também com o bot desligado. Resposta vazia não apaga a lista que já havia.
-        const fresh = roleRemoval.roles.length > 0 ? roleRemoval.roles : roles;
+        const fresh = rolesAfterRetry(roleRemoval.roles, roles);
         setStale(false);
         onBanUpdated({ ...ban, roles: fresh });
         onNotice({ kind: source === "ban" ? "ban" : "roles", view: roleRemoval, removedRoles: [], hadStoredRoles: false });
@@ -306,10 +318,16 @@ function BannedBody({
       "refresh",
       async () => {
         const before = JSON.stringify(roles);
-        const fresh = await fetchBanOf(member);
-        if (!fresh) throw new Error("Não deu para atualizar: a pessoa não apareceu na lista de banidos.");
+        const fresh = await fetchBanState(member);
+        if (fresh.state === "missing") throw new Error("Não deu para atualizar: a pessoa não apareceu na lista de banidos.");
+        if (fresh.state === "unbanned") {
+          // Desbanida por outra pessoa: a linha sai de banida e o diálogo diz isso, em vez de virar o formulário de banir.
+          onNotice({ kind: "gone", view: null, removedRoles: [], hadStoredRoles: false });
+          onUnbanned();
+          return;
+        }
         onBanUpdated(fresh.ban);
-        setStale(fresh.ban !== null && JSON.stringify(fresh.ban.roles) === before);
+        setStale(JSON.stringify(fresh.ban.roles) === before);
       },
       "Não deu para atualizar agora.",
     );
@@ -358,12 +376,12 @@ function BannedBody({
         )}
         {state !== "complete" && roles.length > 0 && <RoleReport roles={roles} />}
         {errorBlock}
-        <DialogFooter className="sm:flex-row-reverse sm:justify-start">
+        <DialogFooter className={FOOTER}>
+          {refreshButton}
+          {retryButton}
           <Button variant="ghost" className={TARGET} onClick={onClose} disabled={busy !== null}>
             Fechar
           </Button>
-          {retryButton}
-          {refreshButton}
         </DialogFooter>
       </>
     );
@@ -431,13 +449,13 @@ function BannedBody({
         </p>
       )}
 
-      <DialogFooter>
-        <Button variant="ghost" className={TARGET} data-initial-focus onClick={onClose} disabled={busy !== null}>
-          Voltar
-        </Button>
+      <DialogFooter className={FOOTER}>
         <Button className={`press ${TARGET}`} disabled={busy !== null} onClick={() => void unban()}>
           {busy === "unban" ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
           {busy === "unban" ? "Desbanindo…" : `Desbanir ${name}`}
+        </Button>
+        <Button variant="ghost" className={TARGET} data-initial-focus onClick={onClose} disabled={busy !== null}>
+          Voltar
         </Button>
       </DialogFooter>
     </>
@@ -463,7 +481,29 @@ function UnbanDone({ member, notice, onClose }: { member: AdminMember; notice: N
       </Announce>
       {notice.removedRoles.length > 0 && <RoleList title="Cargos que saíram no banimento" roles={notice.removedRoles} />}
       <p className="text-sm text-muted-foreground">{text}</p>
-      <DialogFooter className="sm:flex-row-reverse sm:justify-start">
+      <DialogFooter className={FOOTER}>
+        <Button variant="ghost" className={TARGET} onClick={onClose}>
+          Fechar
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** Desbanida por outra pessoa enquanto o diálogo estava aberto. A linha já saiu de banida. */
+function GoneDone({ onClose }: { member: AdminMember; onClose: () => void }) {
+  return (
+    <>
+      <Announce tone="neutral">
+        <DialogHeader className="text-left">
+          <DialogTitle className={TITLE}>
+            <ShieldCheck className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0">Esta pessoa já foi desbanida.</span>
+          </DialogTitle>
+          <DialogDescription>A lista foi atualizada. Ela já não aparece como banida.</DialogDescription>
+        </DialogHeader>
+      </Announce>
+      <DialogFooter className={FOOTER}>
         <Button variant="ghost" className={TARGET} onClick={onClose}>
           Fechar
         </Button>
@@ -504,7 +544,7 @@ function RoleReport({ roles }: { roles: BanRoleView[] }) {
   return (
     <div className="space-y-2">
       <p className="num text-xs text-muted-foreground">{banRoleSummary(roles)}</p>
-      <ul ref={ref} aria-label="Cargos do banido" tabIndex={overflows ? 0 : undefined} className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
+      <ul ref={ref} aria-label="Cargos do banido" tabIndex={overflows ? 0 : undefined} className={`max-h-56 divide-y overflow-y-auto rounded-md border text-sm ${overflows ? LIST_MORE : ""}`}>
         {ordered.map((role) => {
           const pending = role.status === "not_removed" && role.reason === BAN_ROLE_PENDING_REASON;
           const kept = role.status === "not_removed" && !pending;
@@ -546,7 +586,7 @@ function RoleList({ title, roles }: { title: string; roles: BanRoleView[] }) {
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">{title}</p>
-      <ul ref={ref} aria-label={title} tabIndex={overflows ? 0 : undefined} className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
+      <ul ref={ref} aria-label={title} tabIndex={overflows ? 0 : undefined} className={`max-h-56 divide-y overflow-y-auto rounded-md border text-sm ${overflows ? LIST_MORE : ""}`}>
         {roles.map((role) => (
           <li key={role.roleId} className="flex min-w-0 items-start gap-2 px-3 py-2">
             <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
