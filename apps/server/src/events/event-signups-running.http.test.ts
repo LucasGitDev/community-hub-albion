@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { banUser, createDb, createSession, getLedgerBalance, grantRole, insertLedgerEntry, runMigrations, schema, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { banUser, closeVoiceSession, createDb, createSession, getLedgerBalance, grantRole, insertLedgerEntry, openVoiceSession, runMigrations, schema, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import type { EventDto, EventSignupDto, Role } from "@albion-hub/shared";
 import { eq, sql } from "drizzle-orm";
 import request from "supertest";
@@ -111,6 +111,7 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
     return `ah_session=${token}`;
   }
 
+  const alvoDiscordId = "930000000000000006";
   const userId = async (discordId: string) => (await upsertUserByDiscordId(handle.db, { discordId, discordUsername: `u${discordId.slice(-3)}` })).id;
   const http = () => request(app.getHttpServer());
   const send = (method: "post" | "patch" | "delete", path: string, cookie: string | null, body: object = {}, origin = PUBLIC_URL) => {
@@ -127,8 +128,21 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
     const cookie = await login(discordId, ["member"]);
     const id = await userId(discordId);
     if (buffunfa > 0n) await giveBuffunfa(id, buffunfa);
-    return { cookie, id };
+    return { cookie, id, discordId };
   }
+
+  /** Canal de voz do evento (o bot cria no início; o teste põe um direto no banco). */
+  const callOf = async (eventId: string) => {
+    const channel = `call-93-${eventId.slice(0, 8)}`;
+    await handle.db.update(schema.events).set({ voiceChannelId: channel }).where(eq(schema.events.id, eventId));
+    return channel;
+  };
+  /** Pessoa entra na call agora: sessão de voz aberta no canal do evento. */
+  const enterCall = (discordId: string, channel: string) => openVoiceSession(handle.db, { discordUserId: discordId, channelId: channel, at: new Date(Date.now() - 60_000) });
+  /** Pessoa sai da call agora. */
+  const leaveCall = (discordId: string) => closeVoiceSession(handle.db, discordId, new Date());
+  /** Login de staff/admin/caller+staff com o id do Discord conhecido. */
+  const loginAs = async (discordId: string, roles: Role[]) => ({ cookie: await login(discordId, roles), id: await userId(discordId), discordId });
   const giveBuffunfa = (id: string, amount: bigint) => insertLedgerEntry(handle.db, { userId: id, currency: "buffunfa", amount, kind: "adjustment", memo: "saldo do teste" });
 
   /** Evento com taxa, aberto, Tank (1) e Healer (2) pelo caminho do painel. */
@@ -267,6 +281,7 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
     it("o dono adiciona alguém pelo painel: cobra, grava presença, publica e avisa o embed", async () => {
       const { event, healer } = await runningWithHolder("Adição pela API");
       const novo = await freshMember(100n);
+      await enterCall(novo.discordId, await callOf(event.id));
       const res = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: novo.id, slotId: healer.id });
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ userId: novo.id, roleName: "Healer", status: "confirmed" });
@@ -281,6 +296,7 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
 
     it("recusa banido, membro que não existe, quem já está inscrito e role lotada", async () => {
       const { event, tank, healer } = await runningWithHolder("Recusas pela API");
+      await enterCall(alvoDiscordId, await callOf(event.id));
       await banUser(handle.db, { userId: banidoId, actorId: callerId, reason: "teste" });
       await giveBuffunfa(banidoId, 100n);
       const banned = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: banidoId, slotId: healer.id });
@@ -297,6 +313,7 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
     it("sem saldo recusa e não publica nada", async () => {
       const { event, healer } = await runningWithHolder("Sem saldo na adição");
       const pobre = await freshMember(3n);
+      await enterCall(pobre.discordId, await callOf(event.id));
       const res = await send("post", `/api/events/${event.id}/signups/late`, caller, { userId: pobre.id, slotId: healer.id });
       expect(res.status).toBe(409);
       expect(res.body.message).toBe("Essa pessoa não tem Buffunfa suficiente para a taxa de 10 BUF.");
@@ -466,7 +483,7 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
       await banUser(handle.db, { userId: banido.id, actorId: callerId, reason: "teste" });
       expect((await send("post", `/api/events/${event.id}/transitions/start`, caller)).status).toBe(200);
       expect((await send("delete", `/api/events/${event.id}/signups/${tirado.id}`, caller)).status).toBe(200);
-      const achados = (await search(caller, event.id, "hex93")).body.candidates.map((c: { userId: string }) => c.userId);
+      const achados = (await search(staff, event.id, "hex93")).body.candidates.map((c: { userId: string }) => c.userId);
       expect(achados).toEqual([tirado.id]);
     });
 
@@ -475,14 +492,14 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
       const nick = await namedMember("zz93conta", 0n, "Hcand93Nick");
       await namedMember("hcand93wild%x", 0n);
       await namedMember("hcand93wildYx", 0n);
-      const porNick = (await search(caller, event.id, "hcand93nick")).body.candidates.map((c: { userId: string }) => c.userId);
+      const porNick = (await search(staff, event.id, "hcand93nick")).body.candidates.map((c: { userId: string }) => c.userId);
       expect(porNick).toEqual([nick.id]);
       // `%` é texto: "%x" acha o nome que contém "%x" de verdade, e não tudo que termina em x.
-      const pct = (await search(caller, event.id, "%x")).body.candidates.map((c: { name: string }) => c.name);
+      const pct = (await search(staff, event.id, "%x")).body.candidates.map((c: { name: string }) => c.name);
       expect(pct).toEqual(["hcand93wild%x"]);
-      const lit = (await search(caller, event.id, "wild%")).body.candidates.map((c: { name: string }) => c.name);
+      const lit = (await search(staff, event.id, "wild%")).body.candidates.map((c: { name: string }) => c.name);
       expect(lit).toEqual(["hcand93wild%x"]);
-      expect((await search(caller, event.id, "%%")).body.candidates).toEqual([]);
+      expect((await search(staff, event.id, "%%")).body.candidates).toEqual([]);
     });
 
     it("chargeOnAdd: quem nunca pagou ou teve a taxa estornada paga de novo; quem foi tirado com taxa aberta não", async () => {
@@ -495,14 +512,14 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
       expect((await send("delete", `/api/events/${event.id}/signups/me`, saiu.cookie)).status).toBe(200);
       expect((await send("post", `/api/events/${event.id}/transitions/start`, caller)).status).toBe(200);
       expect((await send("delete", `/api/events/${event.id}/signups/${tirado.id}`, caller)).status).toBe(200);
-      const porId = Object.fromEntries((await search(caller, event.id, "hchg93")).body.candidates.map((c: { userId: string; chargeOnAdd: boolean }) => [c.userId, c.chargeOnAdd]));
+      const porId = Object.fromEntries((await search(staff, event.id, "hchg93")).body.candidates.map((c: { userId: string; chargeOnAdd: boolean }) => [c.userId, c.chargeOnAdd]));
       expect(porId).toEqual({ [novo.id]: true, [tirado.id]: false, [saiu.id]: true });
     });
 
     it("chaves exatas: topo { candidates } e item { userId, name, chargeOnAdd }, sem saldo nem papel nem id do Discord", async () => {
       const { event } = await runningWithHolder("Busca chaves");
       const m = await namedMember("hcand93chaves", 42n, "Hcand93Chaves");
-      const res = await search(caller, event.id, "hcand93chaves");
+      const res = await search(staff, event.id, "hcand93chaves");
       expect(res.status).toBe(200);
       expect(Object.keys(res.body).sort()).toEqual(["candidates"]);
       expect(res.body.candidates).toEqual([{ userId: m.id, name: "Hcand93Chaves", chargeOnAdd: true }]);
@@ -514,9 +531,101 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
     it("limite de 10 e ordem pelo nome", async () => {
       const { event } = await runningWithHolder("Busca limite");
       for (let i = 12; i >= 1; i--) await namedMember(`hcand93lote${String(i).padStart(2, "0")}`, 0n);
-      const nomes = (await search(caller, event.id, "hcand93lote")).body.candidates.map((c: { name: string }) => c.name);
+      const nomes = (await search(staff, event.id, "hcand93lote")).body.candidates.map((c: { name: string }) => c.name);
       expect(nomes).toHaveLength(10);
       expect(nomes[0]).toBe("hcand93lote01");
+    });
+  });
+
+  describe("regra da call: quem o caller pode adicionar (TASK-093)", () => {
+    const addLate = (cookie: string, eventId: string, userId: string, slotId: string) => send("post", `/api/events/${eventId}/signups/late`, cookie, { userId, slotId });
+    const FORA = "Só a staff adiciona quem não está na call do evento.";
+
+    /** Membro com nome controlado, para a busca achar pelo que o teste decidiu. */
+    async function named(name: string, buffunfa = 0n) {
+      const m = await freshMember(buffunfa);
+      await handle.db.update(schema.users).set({ discordUsername: name }).where(eq(schema.users.id, m.id));
+      return m;
+    }
+
+    it("caller com a pessoa na call: entra, cobra uma vez e publica", async () => {
+      const { event, healer } = await runningWithHolder("Call dentro");
+      const channel = await callOf(event.id);
+      const pessoa = await freshMember(100n);
+      await enterCall(pessoa.discordId, channel);
+      const res = await addLate(caller, event.id, pessoa.id, healer.id);
+      expect(res.status).toBe(200);
+      expect(await balance(pessoa.id)).toBe(90n);
+      expect(timeline.only("event.late_signup_added").target).toMatchObject({ id: pessoa.id });
+      // Clique repetido: já inscrito, sem segunda cobrança.
+      expect((await addLate(caller, event.id, pessoa.id, healer.id)).status).toBe(409);
+      expect(await balance(pessoa.id)).toBe(90n);
+    });
+
+    it("caller com a pessoa fora da call: 403 com a frase, sem cobrar e sem publicar", async () => {
+      const { event, healer } = await runningWithHolder("Call fora");
+      await callOf(event.id);
+      const pessoa = await freshMember(100n);
+      const res = await addLate(caller, event.id, pessoa.id, healer.id);
+      expect(res.status).toBe(403);
+      expect(res.body.message).toBe(FORA);
+      expect(await balance(pessoa.id)).toBe(100n);
+      expect(timeline.entries).toEqual([]);
+    });
+
+    it("saiu da call entre buscar e adicionar: 403, sem cobrança", async () => {
+      const { event, healer } = await runningWithHolder("Call saiu");
+      const channel = await callOf(event.id);
+      const pessoa = await named("hcallsaiu93", 100n);
+      await enterCall(pessoa.discordId, channel);
+      const busca = await http().get(`/api/events/${event.id}/signups/candidates?q=hcallsaiu93`).set("Cookie", caller);
+      expect(busca.body.candidates.map((c: { userId: string }) => c.userId)).toEqual([pessoa.id]);
+      await leaveCall(pessoa.discordId);
+      const res = await addLate(caller, event.id, pessoa.id, healer.id);
+      expect(res.status).toBe(403);
+      expect(res.body.message).toBe(FORA);
+      expect(await balance(pessoa.id)).toBe(100n);
+    });
+
+    it("caller que também é staff adiciona quem está fora da call", async () => {
+      const { event, healer } = await runningWithHolder("Caller staff");
+      await callOf(event.id);
+      const chefe = await loginAs("930000000000000010", ["member", "caller", "staff"]);
+      const pessoa = await freshMember(100n);
+      expect((await addLate(chefe.cookie, event.id, pessoa.id, healer.id)).status).toBe(200);
+      expect(await balance(pessoa.id)).toBe(90n);
+    });
+
+    it("staff e admin adicionam quem está fora da call", async () => {
+      const { event, healer } = await runningWithHolder("Staff e admin fora");
+      await callOf(event.id);
+      const admin = await loginAs("930000000000000011", ["member", "admin"]);
+      const pessoa = await freshMember(100n);
+      const pessoa2 = await freshMember(100n);
+      expect((await addLate(staff, event.id, pessoa.id, healer.id)).status).toBe(200);
+      expect((await addLate(admin.cookie, event.id, pessoa2.id, healer.id)).status).toBe(200);
+      expect(await balance(pessoa2.id)).toBe(90n);
+    });
+
+    it("candidatos: o caller só vê quem está na call; staff e admin veem todos", async () => {
+      const { event } = await runningWithHolder("Candidatos por papel");
+      const channel = await callOf(event.id);
+      const dentro = await named("hpapel93dentro");
+      const fora = await named("hpapel93fora");
+      await enterCall(dentro.discordId, channel);
+      const admin = await loginAs("930000000000000011", ["member", "admin"]);
+      const ids = async (cookie: string) => ((await http().get(`/api/events/${event.id}/signups/candidates?q=hpapel93`).set("Cookie", cookie)).body.candidates as { userId: string }[]).map((c) => c.userId).sort();
+      expect(await ids(caller)).toEqual([dentro.id]);
+      expect(await ids(staff)).toEqual([dentro.id, fora.id].sort());
+      expect(await ids(admin.cookie)).toEqual([dentro.id, fora.id].sort());
+    });
+
+    it("evento sem canal: o caller recebe lista vazia, sem erro", async () => {
+      const { event } = await runningWithHolder("Sem canal");
+      await named("hsemcanal93");
+      const res = await http().get(`/api/events/${event.id}/signups/candidates?q=hsemcanal93`).set("Cookie", caller);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ candidates: [] });
     });
   });
 });

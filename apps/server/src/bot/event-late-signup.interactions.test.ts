@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { Test } from "@nestjs/testing";
-import { addLateEventSignup, createDb, createEvent, grantRole, listEventRoles, runMigrations, saveEventTemplate, setEventEntryFee, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { addLateEventSignup, closeVoiceSession, createDb, createEvent, getLedgerBalance, grantRole, openVoiceSession, listEventRoles, runMigrations, saveEventTemplate, setEventEntryFee, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import type { Role } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -225,6 +225,9 @@ describe.skipIf(!baseUrl)("pergunta de inscrição no meio da call (TASK-086, Po
 
   /** Alguém entra na call e o lote é fechado na hora: devolve a última pergunta publicada. */
   async function arrive(channelId: string, ...people: { discordId: string; name: string }[]) {
+    // Como no listener de voz: a sessão de voz abre no banco antes da pergunta (TASK-093, a regra da call lê isso).
+    // Tudo com await antes do laço de chegadas, para o lote não fechar no meio.
+    for (const p of people) await openVoiceSession(handle.db, { discordUserId: p.discordId, channelId, at: new Date() });
     for (const p of people) {
       discord.connect(channelId, p.discordId);
       questions.noteArrival({ discordUserId: p.discordId, channelId, displayName: p.name });
@@ -433,6 +436,21 @@ describe.skipIf(!baseUrl)("pergunta de inscrição no meio da call (TASK-086, Po
     expect(answer(click)).toBe(EVENT_LATE_REPLIES.expired);
     // Nem chegou a consultar o banco: a recusa é antes do defer.
     expect(click.deferReply).not.toHaveBeenCalled();
+  });
+
+  it("TASK-093: quem saiu da call antes do clique não entra; a resposta diz que não está na call", async () => {
+    const { event, channelId } = await runningEvent("Saiu antes do clique");
+    const late = await newMember();
+    const question = (await arrive(channelId, late))!;
+    const tank = (await events.get(event.id))!.roles.find((r) => r.name === "Tank")!.id;
+    // Entre a pergunta e o clique a pessoa sai da call: a sessão de voz fecha no banco.
+    await closeVoiceSession(handle.db, late.discordId, new Date());
+    const reply = vi.fn().mockResolvedValue(undefined);
+    const interaction = fakeClick(ownerDiscordId);
+    await buttons.onRole([{ ...interaction, editReply: reply }], ticketOf(question.view), late.discordId, tank);
+    expect(String(reply.mock.calls.at(-1)?.[0]?.content ?? "")).toContain("não está na call do evento agora");
+    expect(timeline.entries).toEqual([]);
+    expect(await getLedgerBalance(handle.db, late.id, "buffunfa")).toBe(0n);
   });
 
   it("DoD#7: o aceite publica na timeline quem inscreveu quem, com a role e o início da presença", async () => {

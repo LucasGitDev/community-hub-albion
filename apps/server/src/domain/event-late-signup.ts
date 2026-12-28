@@ -104,6 +104,7 @@ export const EVENT_LATE_REPLIES = {
    * daria a qualquer caller um jeito de descobrir o saldo de quem entrou na call dele. A taxa, que é
    * pública, basta para o caller entender a recusa.
    */
+  notInCall: (name: string) => `${name} não está na call do evento agora. Só a staff adiciona quem saiu da call.`,
   banned: (name: string) => `${name} está banido e não pode entrar em evento.`,
   insufficientFunds: (name: string, fee: bigint) => `${name} não tem Buffunfa para a taxa de entrada (${formatAmount(fee, "buffunfa")}). Ninguém foi inscrito.`,
   added: (name: string, role: string) => `**${name}** entrou no evento como **${role}**. A presença dele começa agora.`,

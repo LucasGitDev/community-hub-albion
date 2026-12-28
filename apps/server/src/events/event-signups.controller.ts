@@ -43,6 +43,7 @@ const SIGNUP_ERRORS = {
   addNotRunning: (status: string) => `Inscrever no meio da call só com o evento em andamento. Agora o evento está ${status}.`,
   removeNotRunning: (status: string) => `Tirar alguém da lista só com o evento em andamento. Agora o evento está ${status}.`,
   onlyOwnerOrStaff: "Só o owner do evento ou a staff pode mexer na lista de inscritos.",
+  onlyStaffOutsideCall: "Só a staff adiciona quem não está na call do evento.",
   banned: (reason: string) => `Esta conta está banida e não pode se inscrever em eventos. Motivo: ${reason}`,
 } as const;
 
@@ -172,6 +173,7 @@ export class EventSignupsController {
     if (result.reason === "unknown_user") throw new NotFoundException(SIGNUP_ERRORS.unknownMember);
     if (result.reason === "already_signed_up") throw new ConflictException(SIGNUP_ERRORS.alreadySignedUpLate);
     if (result.reason === "not_running") throw new ConflictException(SIGNUP_ERRORS.addNotRunning(eventStatusLabel(result.status)));
+    if (result.reason === "not_in_call") throw new ForbiddenException(SIGNUP_ERRORS.onlyStaffOutsideCall);
     if (result.reason === "unknown_role") throw new BadRequestException(SIGNUP_ERRORS.unknownRole);
     if (result.reason === "role_full") throw new ConflictException(SIGNUP_ERRORS.roleFullRunning);
     if (result.reason === "insufficient_funds") throw new ConflictException(SIGNUP_ERRORS.insufficientFunds(result.fee));
@@ -198,7 +200,7 @@ export class EventSignupsController {
     if (!parsed.success) throw new BadRequestException(firstIssue(parsed.error));
     if (event.status !== "running") throw new ConflictException(SIGNUP_ERRORS.addNotRunning(eventStatusLabel(event.status)));
     res.setHeader("Cache-Control", "no-store");
-    return { candidates: await this.signups.addCandidates(event.id, parsed.data.q) };
+    return { candidates: await this.signups.addCandidates(event.id, parsed.data.q, auth.user.id) };
   }
 
   /**
