@@ -3,6 +3,7 @@ import { SIGNUPS_CLOSE_AFTER_START_ERROR, REOPEN_CLOSING_PASSED_ERROR, REOPEN_ST
 import {
   brasiliaInputToIso,
   closingPassedWhileOpen,
+  effectiveInstant,
   draftFromEvent,
   hasScheduleChange,
   isoToBrasiliaInput,
@@ -119,6 +120,27 @@ describe("quando avisa do fechamento passado", () => {
     expect(closingPassedWhileOpen("closed", past, now)).toBe(false);
     expect(closingPassedWhileOpen("open", future, now)).toBe(false);
     expect(closingPassedWhileOpen("open", { startsAt: "", signupsCloseAt: "" }, now)).toBe(false);
+  });
+});
+
+describe("instante efetivo: o gravado com segundos vale enquanto o texto não muda", () => {
+  it("fechamento às 10:30:30 gravado não parece passado às 10:30:10 só porque o campo mostra 10:30", () => {
+    const stored = "2027-01-15T13:30:30.000Z";
+    const now = Date.parse("2027-01-15T13:30:10.000Z");
+    const current = { startsAt: null, signupsCloseAt: stored };
+    const draft = { startsAt: "", signupsCloseAt: isoToBrasiliaInput(stored) };
+    expect(closingPassedWhileOpen("open", draft, now, current)).toBe(false);
+    expect(reopenBlockers(draft, now, current).closingPassed).toBe(false);
+    // Sem o gravado, a conta antiga (minuto truncado) diz que passou: é o defeito que este caminho evita.
+    expect(reopenBlockers(draft, now).closingPassed).toBe(true);
+  });
+
+  it("texto digitado de novo vira o instante digitado, mesmo que o gravado tenha segundos", () => {
+    const current = { startsAt: null, signupsCloseAt: "2027-01-15T13:30:30.000Z" };
+    const now = Date.parse("2027-01-15T12:00:00.000Z");
+    expect(effectiveInstant("2027-01-15T10:30", current.signupsCloseAt)).toBe("2027-01-15T13:30:30.000Z");
+    expect(effectiveInstant("2027-01-15T10:31", current.signupsCloseAt)).toBe("2027-01-15T13:31:00.000Z");
+    expect(reopenBlockers({ startsAt: "", signupsCloseAt: "2027-01-15T10:31" }, now, current).closingPassed).toBe(false);
   });
 });
 

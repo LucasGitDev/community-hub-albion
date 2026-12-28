@@ -689,7 +689,7 @@ function EventDetail({
             onChanged();
           }}
           returnFocusId={`${event.id}-reopen`}
-          fallbackFocusId={`${event.id}-schedule`}
+          successFocusId={`${event.id}-schedule`}
         />
       )}
       {adding && runningControls && (
