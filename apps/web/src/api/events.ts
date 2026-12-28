@@ -40,6 +40,20 @@ export const updateEvent = (eventId: string, body: { name: string; description: 
   api(`/api/events/${eventId}`, { method: "PATCH", body: JSON.stringify(body) });
 
 /**
+ * Início e fechamento das inscrições (TASK-094, ME7). Corpo só com o que mudou: ausente não mexe, `null`
+ * limpa, ISO troca. A API recusa com 409 (estado) e 400 (ordem) com a frase pronta; o painel mostra a frase.
+ */
+export const changeEventSchedule = (eventId: string, body: { startsAt?: string | null; signupsCloseAt?: string | null }): Promise<EventDto> =>
+  api(`/api/events/${eventId}/schedule`, { method: "PATCH", body: JSON.stringify(body) });
+
+/**
+ * Reabre inscrições fechadas antes do início (TASK-094, ME7). Confirmados, espera e taxas ficam como estão.
+ * Mesmo corpo da mudança de horário; a API exige fechamento futuro ou nenhum na mesma chamada.
+ */
+export const reopenEvent = (eventId: string, body: { startsAt?: string | null; signupsCloseAt?: string | null }): Promise<EventDto> =>
+  api(`/api/events/${eventId}/reopen`, { method: "POST", body: JSON.stringify(body) });
+
+/**
  * Taxa de entrada em Buffunfa (TASK-058). Vai como string, como todo valor inteiro do projeto (Q20).
  * A API recusa com 409 depois que as inscrições fecham, mesmo que a tela deixe o campo à vista.
  */

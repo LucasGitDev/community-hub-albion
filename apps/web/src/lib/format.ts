@@ -1,4 +1,6 @@
+// Horário de Brasília sempre (TASK-094): o fuso do navegador não pode deslocar o horário do evento.
 const dateTimeFmt = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
   day: "2-digit",
   month: "short",
   hour: "2-digit",

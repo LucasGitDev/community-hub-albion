@@ -6,6 +6,7 @@ import {
   eventEditBlocked,
   roleSlotsEditable,
   freeSlots,
+  scheduleEditable,
   type AppAbility,
   type EventDto,
   type EventMemberDto,
@@ -139,6 +140,17 @@ export const canSummonAbsentees = (event: EventDto, ability: AppAbility): boolea
  */
 export const canEditRoleSlots = (event: EventDto, ability: AppAbility): boolean =>
   roleSlotsEditable(event.status) && ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
+
+/**
+ * Mudar início e fechamento é `update Event` (owner ou staff) em rascunho, aberto e fechado (TASK-094, ME7).
+ * Em andamento, finalizado, cancelado e arquivado o botão nem aparece; a API recusa com 409 igual.
+ */
+export const canEditSchedule = (event: EventDto, ability: AppAbility): boolean =>
+  scheduleEditable(event.status) && ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
+
+/** Reabrir inscrições fechadas é `update Event` (owner ou staff) e só sai de `closed` (TASK-094, ME7). */
+export const canReopenEvent = (event: EventDto, ability: AppAbility): boolean =>
+  event.status === "closed" && ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
 
 /**
  * Mexer na taxa de entrada é `update Event` (owner ou staff) **enquanto as inscrições estão abertas**
