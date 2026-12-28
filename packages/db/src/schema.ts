@@ -1,6 +1,6 @@
-import { BAN_ROLE_STATUSES, BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_CODE_PATTERN, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
+import { BAN_ROLE_STATUSES, BLACKLIST_IDENTIFIER_KINDS, BLACKLIST_ORIGINS, BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_CODE_PATTERN, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 /**
  * Metadados da aplicação (chave/valor). Tabela mínima para provar o pipeline de migrations.
@@ -187,6 +187,85 @@ export const nickRequests = pgTable(
     uniqueIndex("nick_requests_one_pending_per_user_idx").on(t.userId).where(sql`${t.status} = 'pending'`),
     index("nick_requests_status_created_idx").on(t.status, t.createdAt),
     check("nick_requests_decided_consistent", sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`),
+  ],
+);
+
+export const blacklistOriginEnum = pgEnum("blacklist_origin", BLACKLIST_ORIGINS);
+export const blacklistIdentifierKindEnum = pgEnum("blacklist_identifier_kind", BLACKLIST_IDENTIFIER_KINDS);
+
+/**
+ * Blacklist de pessoas (TASK-114.01, BL2 a BL4). Uma entrada é uma pessoa com N identificadores. Tirar não apaga:
+ * `active = false` com quem tirou e quando. Entrada tirada não impede a pessoa de voltar (a unicidade vale só
+ * entre ativas, nos identificadores). Entrada `ban` é a criada pelo banimento: `ban_episode_at` é o `banned_at`
+ * daquele banimento, e é por ele que o desbanimento acha só a sua entrada.
+ *
+ * `active` é a coluna que o identificador copia (ver `blacklistIdentifiers`): o par (id, active) é a chave de
+ * referência da FK composta, então um identificador nunca fica ativo numa entrada tirada.
+ */
+export const blacklistEntries = pgTable(
+  "blacklist_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    displayName: text("display_name").notNull(),
+    /** Texto do mural (BL6/BL7). Nulo = nada escolhido: a entrada fica fora do mural. */
+    publicText: text("public_text"),
+    /** Nota interna (BL7): só no painel, nunca no mural. */
+    internalNote: text("internal_note"),
+    origin: blacklistOriginEnum("origin").notNull().default("manual"),
+    /** Usuário do painel vinculado, quando há (o banimento sempre vincula). */
+    linkedUserId: uuid("linked_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** `banned_at` do banimento que criou a entrada (só origem `ban`). */
+    banEpisodeAt: timestamp("ban_episode_at", { withTimezone: true }),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    active: boolean("active").notNull().default(true),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedByUserId: uuid("removed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    // Alvo da FK composta dos identificadores: o par (id, active) precisa ser único (o id já é, o par é só a referência).
+    unique("blacklist_entries_id_active_uq").on(t.id, t.active),
+    index("blacklist_entries_active_idx").on(t.active),
+    index("blacklist_entries_linked_user_idx").on(t.linkedUserId),
+    check("blacklist_entries_active_matches_removed", sql`${t.active} = (${t.removedAt} is null)`),
+    check("blacklist_entries_display_name_not_blank", sql`length(btrim(${t.displayName})) > 0`),
+    check("blacklist_entries_public_text_not_blank", sql`${t.publicText} is null or length(btrim(${t.publicText})) > 0`),
+    check("blacklist_entries_internal_note_not_blank", sql`${t.internalNote} is null or length(btrim(${t.internalNote})) > 0`),
+    check(
+      "blacklist_entries_ban_origin_consistent",
+      // Sem `linked_user_id` obrigatório de propósito: apagar o usuário zera o vínculo (SET NULL), e a entrada fica.
+      sql`(${t.origin} = 'ban' and ${t.banEpisodeAt} is not null) or (${t.origin} = 'manual' and ${t.banEpisodeAt} is null)`,
+    ),
+  ],
+);
+
+/**
+ * Identificadores de uma entrada (BL4). `normalized_value` é a chave de coincidência (ver `normalizeBlacklistIdentifier`).
+ * A unicidade (kind, normalized_value) vale só entre ATIVOS (índice parcial). `active` é copiado da entrada pela FK
+ * composta com `ON UPDATE CASCADE`: tirar a entrada desativa os identificadores no mesmo UPDATE, e o banco recusa
+ * qualquer identificador ativo numa entrada tirada.
+ */
+export const blacklistIdentifiers = pgTable(
+  "blacklist_identifiers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id").notNull(),
+    active: boolean("active").notNull(),
+    kind: blacklistIdentifierKindEnum("kind").notNull(),
+    value: text("value").notNull(),
+    normalizedValue: text("normalized_value").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({ name: "blacklist_identifiers_entry_fk", columns: [t.entryId, t.active], foreignColumns: [blacklistEntries.id, blacklistEntries.active] })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
+    uniqueIndex("blacklist_identifiers_active_kind_normalized_uq").on(t.kind, t.normalizedValue).where(sql`${t.active}`),
+    uniqueIndex("blacklist_identifiers_entry_kind_normalized_uq").on(t.entryId, t.kind, t.normalizedValue),
+    index("blacklist_identifiers_normalized_idx").on(t.normalizedValue),
+    check("blacklist_identifiers_value_not_blank", sql`length(btrim(${t.value})) > 0 and length(${t.normalizedValue}) > 0`),
   ],
 );
 

@@ -246,6 +246,13 @@
       "when": 1798476312412,
       "tag": "0034_ban_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798501198024,
+      "tag": "0035_blacklist_base",
+      "breakpoints": true
     }
   ]
 }
