@@ -4,7 +4,7 @@ title: Permissões separadas dos papéis
 status: To Do
 assignee: []
 created_date: '2026-09-17 02:20'
-updated_date: '2026-12-27 20:44'
+updated_date: '2026-12-28 13:30'
 labels:
   - rbac
   - backend
@@ -31,3 +31,11 @@ Hoje staff é um bloco: quem é staff ganha tudo que staff faz. O usuário quer 
 - [ ] #7 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #8 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Direção decidida pelo usuário em 2026-12-28: seguir o que já deu certo na albion-tesouraria. Lá a permissão é granular POR PESSOA, sem papel fixo: tabela user_permissions (user_id, subject, action, granted_by, granted_at), ability CASL compilada dessas linhas, admin com acesso total, base mínima para todo logado, tela Acessos com uma marcação por capacidade e frase do que ela libera. Fontes: TASK-112, 119, 140 e 186 da tesouraria; packages/shared/src/permissions.ts, apps/server/src/access/, apps/web/src/pages/Acessos.tsx.
+
+Diferenças do hub que o desenho precisa tratar: member e caller têm regra de dono (caller só mexe no próprio evento) e já há staff e caller em produção, que não podem perder acesso na migração. Falta aprovar o desenho antes de implementar.
+<!-- SECTION:NOTES:END -->
