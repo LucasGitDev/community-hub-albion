@@ -771,7 +771,7 @@ function ConfirmedSplit({
         <SplitPayments eventId={eventId} split={split} index={index} onChanged={onChanged} />
         {/* A conta (presença, taxa, sobra) é conferência: fica a um clique, para quem recebeu vir primeiro. */}
         <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-1 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-1 max-sm:min-h-11 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-4 group-open:rotate-90" aria-hidden />
             Ver a conta da divisão
           </summary>
@@ -1001,7 +1001,14 @@ function ConfirmSplitDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        onOpenAutoFocus={(e) => {
+          // Foco no conteúdo, sem rolar: um botão do rodapé levava o diálogo até o fim no celular e o título sumia.
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus({ preventScroll: true });
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Confirmar a divisão?</DialogTitle>
           <DialogDescription>
@@ -1038,7 +1045,7 @@ function ConfirmSplitDialog({
                   type="button"
                   variant="ghost"
                   size="xs"
-                  className="float-right"
+                  className="float-right max-sm:min-h-11"
                   disabled={busy}
                   onClick={() => setMarked(new Set(noneMarked ? payable.map((r) => r.lineId!) : []))}
                 >
@@ -1124,8 +1131,8 @@ function ConfirmSplitDialog({
         </fieldset>
 
         <DialogFooter>
-          {/* O foco nasce em "Voltar": Enter logo ao abrir não pode lançar prata, porque lançamento não volta. */}
-          <Button autoFocus variant="ghost" disabled={busy} onClick={onClose}>
+          {/* Sem botão focado ao abrir: Enter logo ao abrir não pode lançar prata, porque lançamento não volta. */}
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Voltar
           </Button>
           <Button disabled={busy} aria-busy={busy} onClick={() => onConfirm(payable.filter((r) => marked.has(r.lineId!)).map((r) => r.lineId!))}>
