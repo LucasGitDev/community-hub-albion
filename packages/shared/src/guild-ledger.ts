@@ -114,7 +114,12 @@ export function guildLedgerPeriod(query: { from?: string; to?: string }): { from
   };
 }
 
-const uuidField = (label: string) => z.string({ error: `${label} inválido.` }).regex(UUID, `${label} inválido.`);
+/** UUID aceito em qualquer caixa e normalizado para minúsculas: o evento é comparado como texto no banco. */
+const uuidField = (label: string) =>
+  z
+    .string({ error: `${label} inválido.` })
+    .regex(UUID, `${label} inválido.`)
+    .transform((value) => value.toLowerCase());
 const dayField = (label: string) => z.string().refine(isCalendarDay, `${label} precisa ser uma data válida no formato AAAA-MM-DD.`);
 const kindItem = z.enum(LEDGER_ENTRY_KINDS, {
   error: `Tipo de lançamento inválido: use ${LEDGER_ENTRY_KINDS.join(", ")}.`,

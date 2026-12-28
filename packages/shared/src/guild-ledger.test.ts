@@ -86,6 +86,12 @@ describe("parseGuildLedgerQuery (TASK-099)", () => {
     expect(error({ cursor: "lixo" })).toContain("Cursor do extrato inválido");
   });
 
+  it("userId e eventId em maiúsculas são aceitos e saem em minúsculas (o evento é comparado como texto)", () => {
+    const eventHex = "abcdef01-2345-4678-89ab-cdef01234567";
+    const q = ok({ userId: PERSON.toUpperCase(), eventId: eventHex.toUpperCase() });
+    expect(q).toMatchObject({ userId: PERSON, eventId: eventHex });
+  });
+
   it("parâmetro desconhecido é erro, para um typo não devolver o extrato inteiro", () => {
     expect(error({ evento: EVENT })).toContain('Filtro desconhecido: "evento"');
   });
