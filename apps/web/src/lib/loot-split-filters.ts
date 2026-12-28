@@ -24,7 +24,7 @@ export const CLEAR_LOOT_SPLIT_FILTERS: LootSplitFilters = { event: null, person:
 export const SITUATION_OPTIONS: { id: string; label: string }[] = [
   { id: "all", label: "Todas" },
   { id: "pending", label: "Falta dividir" },
-  { id: "confirmed", label: "Paga" },
+  { id: "confirmed", label: "Confirmada" },
   { id: "paid_undone", label: "Com pago no jogo desfeito" },
   { id: "reversed", label: "Estornada" },
 ];
