@@ -1,9 +1,10 @@
 ---
 id: TASK-113
 title: Banir remove todos os cargos do Discord
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 16:31'
+updated_date: '2026-12-28 16:40'
 labels: []
 milestone: m-12
 dependencies:
@@ -48,3 +49,9 @@ Decisões BL1 e BL3 no doc-005. Hoje banir tira só o cargo Membro, e uma falha 
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Banco: guardar os cargos removidos por banimento. Servidor: porta do Discord remove todos os cargos possíveis e devolve o que não saiu, com motivo; nova tentativa pelo painel; bot não devolve o cargo Membro a banido. Painel: diálogo de banir e de desbanir. Decisões BL1 e BL3.
+<!-- SECTION:PLAN:END -->
