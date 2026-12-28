@@ -32,7 +32,7 @@ export interface ImportDiscordMemberResult {
  * Idempotente e conservador:
  * - conta existente é atualizada (username/avatar/tag), nunca duplicada;
  * - `users.game_nick` só é gravado quando está vazio: nick já aprovado no painel **nunca** é sobrescrito (AC#4);
- * - o papel `member` é concedido via upsert (já ter o papel é no-op).
+ * - o papel `member` é concedido via upsert (já ter o papel é no-op), exceto para quem está banido.
  */
 export async function importDiscordMember(db: Database, input: ImportDiscordMemberInput): Promise<ImportDiscordMemberResult> {
   const { profile, guildTag, nick } = input;
@@ -68,9 +68,12 @@ export async function importDiscordMember(db: Database, input: ImportDiscordMemb
         },
       })
       // xmax = 0 só em linha recém-inserida (no upsert que atualiza, xmax é o id da transação).
-      .returning({ id: users.id, inserted: sql<boolean>`(xmax = 0)` });
+      .returning({ id: users.id, inserted: sql<boolean>`(xmax = 0)`, bannedAt: users.bannedAt });
     const user = row!;
-    const [granted] = await tx.insert(userRoles).values({ userId: user.id, role: "member" }).onConflictDoNothing().returning({ role: userRoles.role });
+    // Banido não ganha papel `member` por importação (TASK-113, item 7): o import não pode virar caminho de volta.
+    const [granted] = user.bannedAt
+      ? []
+      : await tx.insert(userRoles).values({ userId: user.id, role: "member" }).onConflictDoNothing().returning({ role: userRoles.role });
     return {
       userId: user.id,
       created: user.inserted,

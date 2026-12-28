@@ -37,6 +37,7 @@ function parseId(id: string): string {
 function toDecision(result: NickDecisionResult): NickDecisionDto {
   if (!result.ok) {
     if (result.reason === "not_found") throw new NotFoundException("Solicitação não encontrada.");
+    if (result.reason === "banned") throw new ConflictException("Esse membro está banido: o nick não pode ser aprovado enquanto durar o banimento.");
     throw new ConflictException("Essa solicitação já foi decidida. Atualize a fila.");
   }
   const r = result.request;

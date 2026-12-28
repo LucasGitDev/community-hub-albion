@@ -113,6 +113,7 @@ export const NICK_BUTTON_REPLIES = {
   notStaff: "Só a staff pode aprovar ou recusar pedidos de nick.",
   invalid: "Pedido inválido. Use a fila em /staff/membros no painel.",
   notFound: "Pedido não encontrado. Ele pode ter sido removido.",
+  banned: "O membro está banido: o nick não pode ser aprovado enquanto durar o banimento. Recuse o pedido, se for o caso.",
   alreadyDecided: "Esse pedido já foi decidido. Atualizei a mensagem com o resultado.",
   failed: "Não consegui registrar a decisão. Tente de novo ou use o painel.",
   approved: (nick: string) => `Nick ${nick} aprovado.`,

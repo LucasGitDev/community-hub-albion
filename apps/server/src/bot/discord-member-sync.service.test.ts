@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { Test } from "@nestjs/testing";
-import { createDb, requestNick, runMigrations, schema, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { banUser, createDb, requestNick, runMigrations, schema, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB_HANDLE } from "../db/db.module.js";
@@ -125,6 +125,24 @@ describe.skipIf(!baseUrl)("DiscordMemberSync (TASK-014, Postgres real + gateway 
     expect(brokenLog).toHaveBeenCalledWith(expect.stringContaining("db down"));
     expect(gateway.setNickname).not.toHaveBeenCalled();
     log.mockRestore();
+  });
+
+  it("banido não recebe cargo Membro: a aprovação é recusada e, se o evento chegar mesmo assim, o cargo não é dado (TASK-113, item 7)", async () => {
+    const { staff, request, user } = await pending("Banido");
+    await banUser(handle.db, { userId: user.id, actorId: staff.id, reason: "motivo do teste" });
+    expect(await decisions.approve(request.id, staff.id)).toEqual({ ok: false, reason: "banned" });
+    await sync.sync({ decision: "approved", request, previousGameNick: null, deciderUserId: staff.id } as never);
+    expect(gateway.addRole).not.toHaveBeenCalled();
+  });
+
+  it("banimento que entra no meio da sincronização desfaz o cargo Membro que acabou de ser dado (corrida)", async () => {
+    const { discordId, staff, request, user } = await pending("Corrida");
+    gateway.addRole.mockImplementationOnce(async () => {
+      await banUser(handle.db, { userId: user.id, actorId: staff.id, reason: "banido durante a sincronização" });
+    });
+    await sync.sync({ decision: "approved", request, previousGameNick: null, deciderUserId: staff.id } as never);
+    expect(gateway.addRole).toHaveBeenCalledWith(discordId, ROLE, expect.any(String));
+    expect(gateway.removeRole).toHaveBeenCalledWith(discordId, ROLE, expect.stringContaining("Banido"));
   });
 
   it("onModuleDestroy remove o listener", async () => {

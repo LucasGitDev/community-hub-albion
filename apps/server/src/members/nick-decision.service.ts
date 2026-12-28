@@ -16,7 +16,7 @@ export interface NickDecidedEvent {
 
 export type NickDecidedListener = (event: NickDecidedEvent) => void | Promise<void>;
 
-export type NickDecisionResult = { ok: true; request: NickRequest } | { ok: false; reason: "not_found" | "not_pending" };
+export type NickDecisionResult = { ok: true; request: NickRequest } | { ok: false; reason: "not_found" | "not_pending" | "banned" };
 
 /**
  * Único ponto de decisão de nick (doc-002): painel staff (TASK-013) e botões do embed (TASK-015) chamam este serviço.
