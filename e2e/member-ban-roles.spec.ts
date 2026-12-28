@@ -212,10 +212,14 @@ test("banido sem cargos guardados diz que ainda não foi verificado, e oferece t
 });
 
 /** UUID do usuário pela busca da lista (o e2e só conhece o Discord ID). */
+/** Medida só depois da animação de entrada: no meio dela a caixa do diálogo ainda está em escala. */
+async function semAnimacao(dialog: Locator): Promise<void> {
+  await expect.poll(() => dialog.evaluate((node) => node.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+}
+
 /** O elemento está inteiro dentro da área visível do diálogo (que rola por dentro) e da janela. */
 async function dentroDaArea(page: Page, dialog: Locator, el: Locator): Promise<void> {
-  // Medida só depois da animação de entrada: no meio dela a caixa do diálogo ainda está em escala.
-  await expect.poll(() => dialog.evaluate((node) => node.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+  await semAnimacao(dialog);
   const caixa = await dialog.boundingBox();
   const alvo = await el.boundingBox();
   const janela = page.viewportSize();
@@ -505,7 +509,7 @@ test("erro ao desbanir aparece na gestão do banido e recebe o foco (item 9)", a
   await expect(dialog.getByRole("button", { name: "Voltar" })).toBeVisible();
 });
 
-test("formulário de banir: título na margem do texto, Banir acima de Voltar no celular e Tab na ordem visual (item 1, 2)", async ({ page }) => {
+test("formulário de banir: título na margem do texto, Banir acima de Voltar no celular (item 1, 2)", async ({ page }) => {
   const username = u("cargo-form");
   await como(page, "941", username);
   await como(page, "940", u("chefe-940"), ["admin"]);
@@ -513,6 +517,7 @@ test("formulário de banir: título na margem do texto, Banir acima de Voltar no
   const { dialog } = await abrirMenu(page, username, "Banir");
 
   // Item 1: este diálogo não tem X, então o título não guarda folga e alinha com o texto.
+  await semAnimacao(dialog);
   const titulo = dialog.getByRole("heading", { name: `Banir ${username}?` });
   const descricao = dialog.getByText("A conta continua na lista", { exact: false });
   const tituloBox = await titulo.boundingBox();
@@ -520,13 +525,13 @@ test("formulário de banir: título na margem do texto, Banir acima de Voltar no
   expect(tituloBox && descricaoBox).toBeTruthy();
   if (tituloBox && descricaoBox) expect(Math.abs(tituloBox.x - descricaoBox.x)).toBeLessThanOrEqual(1);
 
-  // Item 2: a ordem do DOM é a ordem visual. No celular, Banir fica acima de Voltar; no desktop, à esquerda.
+  // Item 2: no celular, Banir fica acima de Voltar; no desktop, à direita, como no resto do painel.
   const banir = dialog.getByRole("button", { name: /^Banir / });
   const voltar = dialog.getByRole("button", { name: "Voltar" });
   const a = await banir.boundingBox();
   const b = await voltar.boundingBox();
   expect(a && b).toBeTruthy();
-  if (a && b) expect(test.info().project.name === "mobile" ? a.y < b.y : a.x < b.x).toBe(true);
+  if (a && b) expect(test.info().project.name === "mobile" ? a.y < b.y : a.x > b.x).toBe(true);
   const motivo = dialog.getByLabel("Motivo do banimento");
   await motivo.fill("roubou");
   await motivo.focus();
