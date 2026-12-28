@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, HttpCode, NotFoundException, Param, Post, UseGuards } from "@nestjs/common";
-import { validateBanReason, type BanRoleRemovalView, type BanRoleView, type BanView } from "@albion-hub/shared";
+import { blacklistBanPublicTextSchema, validateBanReason, type BanBlacklistView, type BanRoleRemovalView, type BanRoleView, type BanView } from "@albion-hub/shared";
 import { Authorize, CurrentAuth } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
 import type { AuthContext } from "../auth/session.service.js";
@@ -31,12 +31,19 @@ export class MemberBanController {
   @HttpCode(200)
   @UseGuards(SameOriginGuard)
   @Authorize("ban", "Ban")
-  async ban(@Param("userId") rawUserId: string, @Body() body: { reason?: unknown }, @CurrentAuth() auth: AuthContext): Promise<{ ban: BanView; roleRemoval: BanRoleRemovalView }> {
+  async ban(
+    @Param("userId") rawUserId: string,
+    @Body() body: { reason?: unknown; publicText?: unknown },
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<{ ban: BanView; roleRemoval: BanRoleRemovalView; blacklist: BanBlacklistView }> {
     const userId = parseUserId(rawUserId);
     const reason = validateBanReason(body?.reason);
     if (!reason.ok) throw new BadRequestException(reason.error);
+    // Texto do mural é opcional e vem só do campo próprio (BL7): o motivo nunca vira mural sozinho.
+    const publicText = blacklistBanPublicTextSchema.safeParse(body?.publicText ?? null);
+    if (!publicText.success) throw new BadRequestException(publicText.error.issues[0]?.message ?? "Texto do mural inválido.");
 
-    const result = await this.bans.ban(userId, auth.user.id, reason.reason);
+    const result = await this.bans.ban(userId, auth.user.id, reason.reason, publicText.data);
     if (!result.ok) {
       if (result.reason === "not_found") throw new NotFoundException("Usuário não encontrado.");
       if (result.reason === "self") throw new BadRequestException("Você não pode banir a si mesmo.");
@@ -49,6 +56,7 @@ export class MemberBanController {
     return {
       ban: { bannedAt: result.bannedAt.toISOString(), banReason: reason.reason, bannedByName: authorName },
       roleRemoval: result.roleRemoval,
+      blacklist: result.blacklist,
     };
   }
 

@@ -11,7 +11,8 @@ import {
   type DbHandle,
   type UnbanUserResult,
 } from "@albion-hub/db";
-import type { BanRoleRemovalView, BanRoleView } from "@albion-hub/shared";
+import type { BanBlacklistView, BanRoleRemovalView, BanRoleView } from "@albion-hub/shared";
+import { BlacklistService } from "../blacklist/blacklist.service.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { loadTimelinePeople, publishAfterCommit } from "../timeline/timeline-people.js";
@@ -37,6 +38,7 @@ export class MemberBanService {
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
     private readonly roles: BanRoleRemovalService,
+    private readonly blacklist: BlacklistService,
     @Optional() @Inject(MEMBER_ACCESS_HOOK) private readonly access: MemberAccessHook | null = null,
   ) {}
 
@@ -46,8 +48,8 @@ export class MemberBanService {
    * `account.ban_roles_removed` sai quando a passada termina, com quem saiu e quem não saiu e por quê.
    * A resposta espera no máximo o prazo do `BanRoleRemovalService`.
    */
-  async ban(userId: string, actorId: string, reason: string): Promise<BanOutcome> {
-    const result = await banUser(this.handle.db, { userId, actorId, reason });
+  async ban(userId: string, actorId: string, reason: string, publicText: string | null = null): Promise<BanOutcome> {
+    const result = await banUser(this.handle.db, { userId, actorId, reason, publicText });
     if (!result.ok) return result;
     this.notifyAccess(userId);
 
@@ -57,10 +59,12 @@ export class MemberBanService {
       { name: "Motivo", value: reason },
       { name: "Sessões revogadas", value: String(result.sessionsRevoked) },
     ]);
+    // Blacklist (BL2): uma linha na timeline dizendo se criou ou completou, depois do commit.
+    await this.blacklist.announceBan(actorId, userId, result.blacklist);
     const run = this.roles.run({ userId, discordId: result.discordId, bannedAt: result.bannedAt }, (view) =>
       this.publish("account.ban_roles_removed", "Cargos tirados no banimento", userId, actorId, roleDetails(view)),
     );
-    return { ok: true, bannedAt: result.bannedAt, roleRemoval: await run.view };
+    return { ok: true, bannedAt: result.bannedAt, roleRemoval: await run.view, blacklist: result.blacklist };
   }
 
   /**
@@ -69,10 +73,11 @@ export class MemberBanService {
    */
   async unban(userId: string, actorId: string): Promise<UnbanOutcome> {
     const before = await getBanStatus(this.handle.db, userId);
-    const result = await unbanUser(this.handle.db, userId);
+    const result = await unbanUser(this.handle.db, userId, actorId);
     if (!result.ok) return result;
     this.notifyAccess(userId);
 
+    await this.blacklist.announceUnban(actorId, userId, result.removedBlacklistEntries);
     const removedRoles = before ? await this.removedRolesOf(userId, before.bannedAt) : [];
     await this.publish("account.unbanned", "Desbanido", userId, actorId, before ? [{ name: "Motivo do banimento", value: before.banReason }] : []);
     await this.noteAfterCommit(userId, () =>
@@ -155,7 +160,7 @@ export class MemberBanService {
 }
 
 export type BanFailure = Extract<BanUserResult, { ok: false }>["reason"];
-export type BanOutcome = { ok: false; reason: BanFailure } | { ok: true; bannedAt: Date; roleRemoval: BanRoleRemovalView };
+export type BanOutcome = { ok: false; reason: BanFailure } | { ok: true; bannedAt: Date; roleRemoval: BanRoleRemovalView; blacklist: BanBlacklistView };
 export type UnbanOutcome = Exclude<UnbanUserResult, { ok: true }> | { ok: true; discordId: string; removedRoles: BanRoleView[] };
 export type RetryRolesOutcome = { ok: false; reason: "not_found" | "not_banned" | "protected_target" } | { ok: true; roleRemoval: BanRoleRemovalView };
 
