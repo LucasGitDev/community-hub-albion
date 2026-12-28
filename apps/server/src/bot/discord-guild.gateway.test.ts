@@ -34,10 +34,10 @@ describe("DiscordJsGuildGateway (TASK-014, client falso)", () => {
 
   it("removeRole tira o cargo do membro sem expulsar ninguém da guild (TASK-050)", async () => {
     const { gateway, remove, membersFetch, guildsFetch } = setup();
-    await gateway.removeRole(MEMBER, "323456789012345678", "Banido no painel: roubou o loot");
+    await gateway.removeRole(MEMBER, "323456789012345678", "Banido no painel da guilda");
     expect(guildsFetch).toHaveBeenCalledWith(GUILD);
     expect(membersFetch).toHaveBeenCalledWith(MEMBER);
-    expect(remove).toHaveBeenCalledWith("323456789012345678", "Banido no painel: roubou o loot");
+    expect(remove).toHaveBeenCalledWith("323456789012345678", "Banido no painel da guilda");
   });
 
   it("dono da guild: erro claro sem chamar o Discord", async () => {

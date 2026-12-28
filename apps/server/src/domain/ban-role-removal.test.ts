@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { banRoleAuditReason, planBanRoleRemoval, SKIP_HIERARCHY, SKIP_INTEGRATION, SKIP_NO_PERMISSION, SKIP_OWNER, type MemberRolesSnapshot } from "./ban-role-removal.js";
+import { BAN_ROLE_AUDIT_REASON, planBanRoleRemoval, SKIP_HIERARCHY, SKIP_INTEGRATION, SKIP_NO_PERMISSION, SKIP_OWNER, type MemberRolesSnapshot } from "./ban-role-removal.js";
 import { describeRoleRemovalError, isUnknownMember } from "./discord-errors.js";
 
 const base: MemberRolesSnapshot = {
@@ -57,9 +57,8 @@ describe("planBanRoleRemoval (TASK-113)", () => {
 });
 
 describe("motivo de auditoria e erros do Discord (TASK-113)", () => {
-  it("o motivo leva o prefixo em português e cabe no limite de 512 do Discord", () => {
-    expect(banRoleAuditReason("roubou o loot")).toBe("Banido no painel: roubou o loot");
-    expect(banRoleAuditReason("x".repeat(500))).toHaveLength(512);
+  it("o motivo de auditoria é fixo e não carrega o texto da staff", () => {
+    expect(BAN_ROLE_AUDIT_REASON).toBe("Banido no painel da guilda");
   });
 
   it("erro 10007 é 'fora do servidor'; os demais viram frase curta sem variável de ambiente", () => {
