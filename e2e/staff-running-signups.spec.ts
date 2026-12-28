@@ -32,8 +32,19 @@ interface Member {
   name: string;
   /** Saldo semeado no login, em Buffunfa. Ausente = sem saldo. */
   ledger?: string;
-  slot: "Tank" | "Healer";
+  /** Nome da role no template (Tank, Healer, ou uma criada pelo teste). */
+  slot: string;
 }
+
+interface SetupOptions {
+  /** Taxa de entrada em Buffunfa. Default 30. */
+  fee?: string;
+  /** Roles do template. Default Tank (1 vaga) e Healer (2). Nomes fora do catálogo são criados. */
+  roles?: string[];
+}
+
+/** Vagas por role quando o teste não diz: Tank 1, Healer 2, o resto 1. */
+const SLOTS: Record<string, number> = { Tank: 1, Healer: 2 };
 
 interface Setup {
   eventId: string;
@@ -44,21 +55,27 @@ interface Setup {
  * Template com Tank (1 vaga) e Healer (2), evento com taxa de 30 BUF, inscrições fechadas e evento
  * iniciado. Quem entrou na espera de Tank pagou 30 e recebe de volta no início (F6-42).
  */
-async function startedEvent(page: Page, testNo: number, run: string, members: Member[]): Promise<Setup> {
+async function startedEvent(page: Page, testNo: number, run: string, members: Member[], options: SetupOptions = {}): Promise<Setup> {
   await login(page, idx(testNo, STAFF), nick("staff"), { roles: ["staff"] });
-  const { roles } = (await (await page.request.get("/api/event-roles")).json()) as { roles: { id: string; name: string }[] };
+  const wanted = options.roles ?? ["Tank", "Healer"];
+  let { roles } = (await (await page.request.get("/api/event-roles")).json()) as { roles: { id: string; name: string }[] };
+  // O catálogo nasce com seis roles; as que o teste pede e não existem são criadas por nome único.
+  for (const name of wanted) {
+    if (roles.some((r) => r.name === name)) continue;
+    const created = await page.request.post("/api/event-roles", { headers: { Origin: ORIGIN }, data: { name, description: null } });
+    expect(created.status()).toBe(201);
+  }
+  roles = ((await (await page.request.get("/api/event-roles")).json()) as { roles: { id: string; name: string }[] }).roles;
   const templateRes = await page.request.post("/api/event-templates", {
     headers: { Origin: ORIGIN },
     data: {
       name: `Disputado ${run}`,
       description: null,
       minPartySize: 2,
-      maxPartySize: 3,
+      // O máximo tem que cobrir as vagas somadas (o template recusa o contrário).
+      maxPartySize: Math.max(3, wanted.reduce((total, name) => total + (SLOTS[name] ?? 1), 0)),
       active: true,
-      roles: [
-        { roleId: roles.find((r) => r.name === "Tank")!.id, slots: 1, buffunfaMin: "0", buffunfaMax: "0" },
-        { roleId: roles.find((r) => r.name === "Healer")!.id, slots: 2, buffunfaMin: "0", buffunfaMax: "0" },
-      ],
+      roles: wanted.map((name) => ({ roleId: roles.find((r) => r.name === name)!.id, slots: SLOTS[name] ?? 1, buffunfaMin: "0", buffunfaMax: "0" })),
     },
   });
   expect(templateRes.status()).toBe(201);
@@ -73,7 +90,7 @@ async function startedEvent(page: Page, testNo: number, run: string, members: Me
   expect(created.status()).toBe(201);
   const event = (await created.json()) as { id: string; roles: { id: string; name: string }[] };
 
-  const fee = await page.request.patch(`/api/events/${event.id}/entry-fee`, { headers: { Origin: ORIGIN }, data: { entryFee: "30" } });
+  const fee = await page.request.patch(`/api/events/${event.id}/entry-fee`, { headers: { Origin: ORIGIN }, data: { entryFee: options.fee ?? "30" } });
   expect(fee.status()).toBe(200);
   await transition(page, event.id, "open");
 
@@ -234,7 +251,7 @@ test("adicionar pessoa: busca com estados, role escolhida e cobrança confirmada
 
   await search.fill(nick("riquinhoD"));
   await expect(dialog.getByRole("button", { name: new RegExp(nick("riquinhoD")) })).toBeVisible();
-  await expect(dialog.getByText("Cobra a taxa")).toBeVisible();
+  await expect(dialog.getByText("Cobra 30 BUF")).toBeVisible();
 
   // Nada encontrado é um estado próprio, não uma lista vazia.
   await search.fill(`zzzzz${tag()}`);
@@ -270,10 +287,12 @@ test("tirar do evento confirma, não devolve a taxa e não promove ninguém da e
 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText(`Tirar ${nick("tankE")} do evento?`)).toBeVisible();
-  await expect(dialog.getByText("Sai da lista. Não entra na divisão do loot nem recebe Buffunfa de presença.")).toBeVisible();
+  await expect(dialog.getByText("Não entra na divisão do loot nem recebe Buffunfa de presença.")).toBeVisible();
   await expect(dialog.getByText("A taxa paga não é devolvida.")).toBeVisible();
   await expect(dialog.getByText("Ninguém sobe da espera no lugar dela.")).toBeVisible();
-  await expect(dialog.getByText("Se voltar, a presença conta de novo a partir da volta.")).toBeVisible();
+  await expect(dialog.getByText("Se voltar, a presença recomeça na volta.")).toBeVisible();
+  // O foco abre em Voltar, nunca no botão que tira.
+  await expect(dialog.getByRole("button", { name: "Voltar" })).toBeFocused();
   await snap(page, `tirar-do-evento-${tag()}`);
   await dialog.getByRole("button", { name: `Tirar ${nick("tankE")}` }).click();
 
@@ -367,4 +386,110 @@ test("menu e diálogo funcionam por teclado e devolvem o foco a quem abriu (TASK
   await expect(dialog).toHaveCount(0);
   await expect(waitTrigger).toBeFocused();
   await expect(detail.getByRole("region", { name: "Role Tank" }).getByText(nick("esperaH"))).toBeVisible();
+});
+
+test("dar vaga que falha mantém o diálogo aberto com o erro, e tentar de novo grava (TASK-093, erro no diálogo)", async ({ page }) => {
+  test.setTimeout(150_000);
+  const run = `${tag()}7${Date.now().toString(36)}`;
+  const { eventName } = await startedEvent(page, 7, run, [
+    { n: 2, name: "tankG", ledger: "100", slot: "Tank" },
+    { n: 3, name: "esperaG", ledger: "100", slot: "Tank" },
+  ]);
+  await login(page, idx(7, OWNER), nick("owner"), { roles: ["caller"] });
+
+  // Só a primeira gravação falha: o servidor responde 500 e a tela tem que segurar o diálogo.
+  let failed = false;
+  await page.route("**/api/events/*/signups/*", async (route) => {
+    if (route.request().method() === "PATCH" && !failed) {
+      failed = true;
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Falha simulada no servidor." }) });
+    } else await route.continue();
+  });
+
+  const detail = await openEvent(page, eventName);
+  await detail.getByRole("button", { name: `Dar vaga a ${nick("esperaG")}` }).click();
+  await page.getByRole("menuitem", { name: /^Healer/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Voltar" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Cobrar 30 BUF e dar a vaga" }).click();
+
+  // O erro aparece dentro do diálogo, que continua aberto; nada de só um toast.
+  await expect(dialog.getByRole("alert")).toHaveText("Falha simulada no servidor.");
+  await expect(dialog.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+  await snap(page, `erro-no-dialogo-${tag()}`);
+
+  await dialog.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(page.getByText(`${nick("esperaG")} entrou em Healer. A presença conta a partir de agora.`)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(detail.getByRole("region", { name: "Role Healer" }).getByText(nick("esperaG"))).toBeVisible();
+});
+
+test("tirar alguém muda a contagem da role na hora e o diálogo abre em Voltar (TASK-093, contagem)", async ({ page }) => {
+  test.setTimeout(150_000);
+  const run = `${tag()}8${Date.now().toString(36)}`;
+  const { eventName } = await startedEvent(page, 8, run, [{ n: 2, name: "tankH", ledger: "100", slot: "Tank" }]);
+  await login(page, idx(8, OWNER), nick("owner"), { roles: ["caller"] });
+
+  const detail = await openEvent(page, eventName);
+  const tankSection = detail.getByRole("region", { name: "Role Tank" });
+  await expect(tankSection.getByText("1/1", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: `Ações de ${nick("tankH")}` }).click();
+  await page.getByRole("menuitem", { name: "Tirar do evento" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Voltar" })).toBeFocused();
+  await dialog.getByRole("button", { name: `Tirar ${nick("tankH")}` }).click();
+
+  // Sem esperar o ciclo de 10 segundos da tela: a contagem da role muda logo depois da gravação.
+  await expect(tankSection.getByText("0/1", { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(tankSection.getByText("Vaga livre.")).toBeVisible();
+});
+
+test("evento sem taxa: a faixa da espera não fala de taxa e dar vaga não abre cobrança (TASK-093, sem taxa)", async ({ page }) => {
+  test.setTimeout(150_000);
+  const run = `${tag()}9${Date.now().toString(36)}`;
+  const { eventName } = await startedEvent(
+    page,
+    9,
+    run,
+    [
+      { n: 2, name: "tankI", slot: "Tank" },
+      { n: 3, name: "esperaI", slot: "Tank" },
+    ],
+    { fee: "0" },
+  );
+  await login(page, idx(9, OWNER), nick("owner"), { roles: ["caller"] });
+
+  const detail = await openEvent(page, eventName);
+  const tankSection = detail.getByRole("region", { name: "Role Tank" });
+  await expect(tankSection.getByText("Ninguém sobe sozinho depois do início. Escolha quem entra.")).toBeVisible();
+  await expect(tankSection.getByText(/taxa/)).toHaveCount(0);
+
+  await detail.getByRole("button", { name: `Dar vaga a ${nick("esperaI")}` }).click();
+  await page.getByRole("menuitem", { name: /^Healer/ }).click();
+  // Sem taxa não há o que cobrar: o aceite vai direto, sem diálogo.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText(`${nick("esperaI")} entrou em Healer. A presença conta a partir de agora.`)).toBeVisible();
+});
+
+test("dez roles no celular: o menu cabe na tela, rola e lista todas as outras roles (TASK-093, muitas roles)", async ({ page }) => {
+  test.skip(!isMobile(), "conferência de altura do menu só no celular (390px)");
+  test.setTimeout(150_000);
+  const run = `${tag()}10${Date.now().toString(36)}`;
+  const extra = Array.from({ length: 4 }, (_, i) => `Papel ${i + 1} ${RUN}`);
+  const names = ["Tank", "Healer", "DPS Melee", "DPS Range", "Scout", "Support", ...extra];
+  const { eventName } = await startedEvent(page, 10, run, [{ n: 2, name: "tankJ", ledger: "100", slot: "Tank" }], { roles: names });
+  await login(page, idx(10, OWNER), nick("owner"), { roles: ["caller"] });
+
+  const detail = await openEvent(page, eventName);
+  await detail.getByRole("button", { name: `Ações de ${nick("tankJ")}` }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByText("Trocar de role")).toBeVisible();
+  const box = await menu.boundingBox();
+  const viewport = page.viewportSize()!;
+  // Altura máxima pelo espaço disponível: o menu não passa da tela, e o que não cabe rola dentro dele.
+  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+  const last = menu.getByRole("menuitem", { name: extra[extra.length - 1] });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await snap(page, `dez-roles-${tag()}`);
 });
