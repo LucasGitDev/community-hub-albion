@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { Client } from "discord.js";
+import { Client, PermissionFlagsBits } from "discord.js";
+import type { MemberRolesSnapshot } from "../domain/ban-role-removal.js";
 
 export const DISCORD_GUILD_GATEWAY = Symbol("DISCORD_GUILD_GATEWAY");
 export const DISCORD_GUILD_ID = Symbol("DISCORD_GUILD_ID");
@@ -10,16 +11,34 @@ export interface DiscordGuildGateway {
   addRole(discordId: string, roleId: string, reason: string): Promise<void>;
   /** Tira o cargo (TASK-050: cargo Membro sai no banimento). Não expulsa nem bane da guild. */
   removeRole(discordId: string, roleId: string, reason: string): Promise<void>;
+  /**
+   * Retrato dos cargos da pessoa e do bot, lido agora, sem cache (TASK-113). Quem não está na guild sobe como
+   * erro 10007, que o chamador trata como "fora do servidor".
+   */
+  readMemberRoles(discordId: string): Promise<MemberRolesSnapshot>;
 }
 
 /** Discord não deixa bot alterar apelido do dono da guild. */
 export const GUILD_OWNER_NICKNAME = "GUILD_OWNER_NICKNAME";
 
+type RoleLike = { id: string; name: string; position: number; managed: boolean };
 type MemberLike = {
   setNickname(nick: string, reason?: string): Promise<unknown>;
-  roles: { add(roleId: string, reason?: string): Promise<unknown>; remove(roleId: string, reason?: string): Promise<unknown> };
+  roles: {
+    add(roleId: string, reason?: string): Promise<unknown>;
+    remove(roleId: string, reason?: string): Promise<unknown>;
+    cache: { values(): IterableIterator<RoleLike> };
+    highest: { position: number };
+  };
+  permissions: { has(flag: bigint): boolean };
 };
-type GuildLike = { ownerId: string; members: { fetch(id: string): Promise<MemberLike> } };
+type GuildLike = {
+  ownerId: string;
+  members: {
+    fetch(id: string | { user: string; force: boolean }): Promise<MemberLike>;
+    fetchMe(): Promise<MemberLike>;
+  };
+};
 export type GuildClientLike = { guilds: { fetch(id: string): Promise<GuildLike> } };
 
 @Injectable()
@@ -48,5 +67,21 @@ export class DiscordJsGuildGateway implements DiscordGuildGateway {
     const guild = await this.client.guilds.fetch(this.guildId);
     const member = await guild.members.fetch(discordId);
     await member.roles.remove(roleId, reason);
+  }
+
+  async readMemberRoles(discordId: string): Promise<MemberRolesSnapshot> {
+    const guild = await this.client.guilds.fetch(this.guildId);
+    // `force`: a decisão de remover precisa do cargo que a pessoa tem agora, não do que o cache lembra.
+    const member = await guild.members.fetch({ user: discordId, force: true });
+    const me = await guild.members.fetchMe();
+    return {
+      isOwner: guild.ownerId === discordId,
+      botCanManageRoles: me.permissions.has(PermissionFlagsBits.ManageRoles),
+      botTopPosition: me.roles.highest.position,
+      // O @everyone tem o id da própria guild e nunca é removível: fica fora da lista.
+      roles: [...member.roles.cache.values()]
+        .filter((role) => role.id !== this.guildId)
+        .map((role) => ({ id: role.id, name: role.name, position: role.position, managed: role.managed })),
+    };
   }
 }
