@@ -84,7 +84,8 @@ async function interceptar(page: Page, cenario: Cenario): Promise<void> {
       const res = await route.fetch();
       const body = await res.json();
       if (retry) {
-        cenario.roles = retry.roles;
+        // Resposta vazia (bot desligado) não muda o que está gravado: a lista continua a mesma.
+        if (retry.roles.length > 0) cenario.roles = retry.roles;
         body.roleRemoval = { outcome: retry.outcome, message: retry.message, roles: retry.roles };
       }
       await route.fulfill({ response: res, json: body });
@@ -145,9 +146,11 @@ test("banir com cargo que não saiu mostra o motivo, o banimento vale e tentar d
   const lista = dialog.getByRole("list", { name: "Cargos do banido" });
   await expect(lista.getByText("Impulsionador", { exact: true })).toBeVisible();
   await expect(lista.getByText("Cargo de integração", { exact: false })).toBeVisible();
-  // Estado sem depender só da cor: o texto diz "Não saiu" e "Tirado".
-  await expect(lista.getByText("Não saiu:", { exact: false })).toBeVisible();
+  // Estado sem depender só da cor: ícone com texto acessível. O motivo aparece sem prefixo repetido.
   await expect(lista.getByText("Tirado", { exact: true })).toHaveCount(2);
+  // Item 10: o anúncio de alerta traz só título e resumo, nunca a lista. Lista sem rolagem não recebe foco.
+  await expect(dialog.getByRole("alert")).not.toContainText("Impulsionador");
+  await expect(lista).not.toHaveAttribute("tabindex", "0");
   // O foco vai para o resultado, e o anúncio é de alerta (algo não saiu).
   await expect(dialog.locator(":focus")).toHaveAttribute("role", "alert");
   await snap(page, "cargo-parcial-resultado");
@@ -280,6 +283,8 @@ test("lista com 15 cargos e um nome longo cabe no celular, com rolagem dentro do
 
   const lista = dialog.getByRole("list", { name: "Cargos do banido" });
   await expect(lista.getByRole("listitem")).toHaveCount(15);
+  // Item 10: lista que rola recebe foco de teclado.
+  await expect(lista).toHaveAttribute("tabindex", "0");
   // A rolagem é da lista, dentro do diálogo: a lista é mais alta do que a área que ocupa.
   expect(await lista.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   // Nada escapa do diálogo nem gera rolagem lateral da página.
@@ -302,8 +307,181 @@ test("a API recusa tentar de novo: a frase da API aparece no diálogo, e nada mu
   });
   await dialog.getByRole("button", { name: "Tentar de novo" }).click();
   await expect(dialog.getByRole("alert").filter({ hasText: "Só um admin mexe nos cargos" })).toBeVisible();
+  // Item 9: o erro recebe o foco, para quem usa teclado ouvir o motivo.
+  await expect(dialog.getByRole("alert").filter({ hasText: "Só um admin mexe nos cargos" })).toBeFocused();
   // O banimento segue valendo e o resultado continua na tela.
   await expect(dialog.getByRole("list", { name: "Cargos do banido" })).toBeVisible();
   await dialog.getByRole("button", { name: "Fechar" }).click();
   await expect(dialog).toBeHidden();
+});
+
+/** Banido de verdade, pela API, antes de abrir a tela: o estado que a lista mostra para quem já estava banido. */
+async function banidoPelaApi(page: Page, username: string, base: string): Promise<void> {
+  await como(page, `${base}1`, username);
+  await como(page, `${base}0`, u(`chefe-${base}`), ["admin"]);
+  const id = await idDo(page, username);
+  const res = await page.request.post(`/api/admin/members/${id}/ban`, { data: { reason: "saiu do evento sem avisar" }, headers: { Origin: ORIGIN } });
+  expect(res.status()).toBe(200);
+}
+
+test("remoção interrompida na lista: sem afirmar que continua, Atualizar sem mudança oferece tentar de novo, e o foco abre em Voltar (AC#1, item 8)", async ({ page }) => {
+  const username = u("cargo-interrompido");
+  const cenario: Cenario = { username, roles: [tirado("Diretoria"), pendente("Guilda")] };
+  await banidoPelaApi(page, username, "78");
+  await interceptar(page, cenario);
+
+  const { dialog } = await abrirMenu(page, username, "Desbanir");
+  // Foco inicial no caminho seguro: "Voltar", nunca em "Tirar cargos" ou na lista.
+  await expect(dialog.getByRole("button", { name: "Voltar" })).toBeFocused();
+  // Aberto pela lista, sem resposta nova: não dá para dizer que a passada segue.
+  await expect(dialog.getByRole("alert")).toContainText("há cargos sem resultado");
+  await expect(dialog.getByText("continua", { exact: false })).toHaveCount(0);
+  await expect(dialog.getByText("segundo plano", { exact: false })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Atualizar" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+
+  // Atualizar sem nenhuma mudança: o texto admite que não sabe, e segue oferecendo tentar de novo.
+  await dialog.getByRole("button", { name: "Atualizar" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("não mudou");
+  await expect(dialog.getByText("segundo plano", { exact: false })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+
+  // Tentar de novo usa a resposta: tudo sai, e o resultado diz isso.
+  cenario.retry = { outcome: "completed", message: "Remoção de cargos concluída.", roles: [tirado("Diretoria"), tirado("Guilda")] };
+  await dialog.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Todos os cargos de");
+  await expect(dialog.getByRole("button", { name: "Tentar de novo" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Voltar" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("nova tentativa usa os cargos da resposta: com bot desligado a lista fica, e se a releitura cai o resultado continua valendo (item 2)", async ({ page }) => {
+  const username = u("cargo-resposta");
+  const cenario: Cenario = { username, roles: [tirado("Diretoria"), recusado("Impulsionador", "Cargo de integração")] };
+  await banidoPelaApi(page, username, "80");
+  await interceptar(page, cenario);
+  const { dialog } = await abrirMenu(page, username, "Desbanir");
+
+  // Bot desligado: a resposta vem vazia. A lista que já existia continua na tela, e não aparece falha.
+  cenario.retry = { outcome: "bot_off", message: "Bot desligado: os cargos não foram verificados no Discord.", roles: [] };
+  await dialog.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(dialog.getByRole("list", { name: "Cargos do banido" }).getByText("Impulsionador", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Não foi possível tentar de novo")).toHaveCount(0);
+
+  // A releitura da lista cai depois de uma tentativa que funcionou: o resultado é o da resposta, sem aviso de falha.
+  await page.route(
+    (url) => url.pathname === "/api/admin/members",
+    (route: Route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Falha ao ler a lista." }) }),
+  );
+  cenario.retry = { outcome: "completed", message: "Remoção de cargos concluída.", roles: [tirado("Diretoria"), tirado("Impulsionador")] };
+  await dialog.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Todos os cargos de");
+  await expect(dialog.getByText("Não foi possível tentar de novo")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Voltar" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("Atualizar que não acha a pessoa diz que não deu para atualizar, e o aviso recebe o foco (item 3, 9)", async ({ page }) => {
+  const username = u("cargo-sumiu");
+  const cenario: Cenario = { username, roles: [pendente("Guilda")] };
+  await banidoPelaApi(page, username, "82");
+  await interceptar(page, cenario);
+  const { dialog } = await abrirMenu(page, username, "Desbanir");
+
+  // A lista de banidos deixa de trazer a pessoa no momento da atualização.
+  await page.route(
+    (url) => url.pathname === "/api/admin/members",
+    async (route: Route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      await route.fulfill({ response: res, json: { ...body, members: [] } });
+    },
+  );
+  await dialog.getByRole("button", { name: "Atualizar" }).click();
+  const aviso = dialog.getByRole("alert").filter({ hasText: "Não deu para atualizar" });
+  await expect(aviso).toBeVisible();
+  await expect(aviso).toBeFocused();
+});
+
+test("fora do servidor: tom neutro, sem falar de bot, e tentar de novo continua disponível (item 6)", async ({ page }) => {
+  const username = u("cargo-fora");
+  await como(page, "84", username);
+  await como(page, "85", u("chefe-85"), ["admin"]);
+  await interceptar(page, {
+    username,
+    roles: [],
+    ban: { outcome: "not_in_guild", message: "Fora do servidor: não há cargos para tirar no Discord. Tente de novo se a pessoa voltar.", roles: [] },
+  });
+  const { dialog } = await abrirMenu(page, username, "Banir");
+  await banir(page, dialog, "saiu do servidor antes do split");
+  const resultado = dialog.getByRole("status");
+  await expect(resultado).toContainText("Fora do servidor, sem cargos para tirar");
+  await expect(dialog.getByText("Bot desligado", { exact: false })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+  await snap(page, "fora-do-servidor");
+  await dialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("enquanto grava, Esc, clique fora e Fechar não fazem nada; o foco do formulário vai ao motivo (item 7, 8)", async ({ page }) => {
+  const username = u("cargo-ocupado");
+  await como(page, "86", username);
+  await como(page, "87", u("chefe-87"), ["admin"]);
+  // A resposta fica presa até o teste liberar: dá tempo de provar que o diálogo não fecha durante a espera.
+  let liberar: () => void = () => undefined;
+  const preso = new Promise<void>((resolve) => (liberar = resolve));
+  await page.route(
+    (url) => /\/api\/admin\/members\/[^/]+\/ban$/.test(url.pathname),
+    async (route: Route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await preso;
+      await route.continue();
+    },
+  );
+  const { dialog } = await abrirMenu(page, username, "Banir");
+  // Item 8: o motivo recebe o foco ao abrir o formulário.
+  await expect(dialog.getByLabel("Motivo do banimento")).toBeFocused();
+  await banir(page, dialog, "roubou o loot do split de 12/09");
+  await expect(dialog.getByRole("button", { name: "Banindo…" })).toBeDisabled();
+
+  await page.keyboard.press("Escape");
+  await page.mouse.click(4, 4);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Banindo…" })).toBeDisabled();
+
+  liberar();
+  await expect(dialog.getByRole("alert")).toContainText("os cargos não foram tirados");
+  await dialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("erro ao banir aparece no formulário com o foco, e o formulário continua preenchido (item 9)", async ({ page }) => {
+  const username = u("cargo-erro-banir");
+  await como(page, "88", username);
+  await como(page, "89", u("chefe-89"), ["admin"]);
+  await page.route(
+    (url) => /\/api\/admin\/members\/[^/]+\/ban$/.test(url.pathname),
+    (route: Route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Falha ao gravar o banimento." }) }) : route.continue()),
+  );
+  const { dialog } = await abrirMenu(page, username, "Banir");
+  await banir(page, dialog, "roubou o loot do split de 12/09");
+  const erro = dialog.getByRole("alert").filter({ hasText: "Falha ao gravar o banimento." });
+  await expect(erro).toBeFocused();
+  await expect(dialog.getByLabel("Motivo do banimento")).toHaveValue("roubou o loot do split de 12/09");
+  await dialog.getByRole("button", { name: "Voltar" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("erro ao desbanir aparece na gestão do banido e recebe o foco (item 9)", async ({ page }) => {
+  const username = u("cargo-erro-desbanir");
+  await banidoPelaApi(page, username, "90");
+  await page.route(
+    (url) => /\/api\/admin\/members\/[^/]+\/ban$/.test(url.pathname),
+    (route: Route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Falha ao desbanir agora." }) }) : route.continue()),
+  );
+  const { dialog } = await abrirMenu(page, username, "Desbanir");
+  await dialog.getByRole("button", { name: /^Desbanir / }).click();
+  const erro = dialog.getByRole("alert").filter({ hasText: "Falha ao desbanir agora." });
+  await expect(erro).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Voltar" })).toBeVisible();
 });
