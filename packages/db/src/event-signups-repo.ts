@@ -5,7 +5,7 @@ import { refundEntryFee } from "./entry-fee-repo.js";
 import { spendCurrencyTx } from "./ledger-repo.js";
 import { getEvent } from "./events-repo.js";
 import { memberNick } from "./member-nick.js";
-import { eventRoleSlots, eventSignups, events, ledgerEntries, users } from "./schema.js";
+import { eventRoleSlots, eventSignups, events, ledgerEntries, users, voiceSessions } from "./schema.js";
 
 /**
  * Inscrição por role com lista de espera (TASK-022, Q27).
@@ -180,6 +180,18 @@ async function cancel(tx: Tx, id: string, decidedBy: string | null, at: Date): P
 /** Estorno gravado para esta cobrança? O índice de `reversal_of` garante que há no máximo um. */
 async function isEntryReversed(tx: Tx, entryId: string): Promise<boolean> {
   const [row] = await tx.select({ id: ledgerEntries.id }).from(ledgerEntries).where(eq(ledgerEntries.reversalOf, entryId)).limit(1);
+  return row !== undefined;
+}
+
+/** A pessoa tem sessão de voz aberta agora no canal dado? `null` (evento sem canal) nunca tem ninguém. */
+async function isInCall(tx: Tx, userId: string, channelId: string | null): Promise<boolean> {
+  if (!channelId) return false;
+  const [row] = await tx
+    .select({ id: voiceSessions.id })
+    .from(voiceSessions)
+    .innerJoin(users, eq(users.discordId, voiceSessions.discordUserId))
+    .where(and(eq(users.id, userId), eq(voiceSessions.channelId, channelId), isNull(voiceSessions.endedAt)))
+    .limit(1);
   return row !== undefined;
 }
 
@@ -567,7 +579,7 @@ export async function listEventFreeRoleSlots(db: Database, eventId: string): Pro
 
 export type AddLateEventSignupResult =
   | ({ ok: true; charged: bigint | null; presenceFrom: Date } & EventSignupChange)
-  | { ok: false; reason: "not_found" | "unknown_role" | "already_signed_up" | "role_full" | "unknown_user" }
+  | { ok: false; reason: "not_found" | "unknown_role" | "already_signed_up" | "role_full" | "unknown_user" | "not_in_call" }
   | { ok: false; reason: "not_running"; status: EventStatus }
   | { ok: false; reason: "insufficient_funds"; fee: bigint; balance: bigint };
 
@@ -589,7 +601,18 @@ export type AddLateEventSignupResult =
  */
 export async function addLateEventSignup(
   db: Database,
-  input: { eventId: string; userId: string; slotId: string; actorUserId: string; at?: Date },
+  input: {
+    eventId: string;
+    userId: string;
+    slotId: string;
+    actorUserId: string;
+    at?: Date;
+    /**
+     * Canal de voz que a pessoa precisa estar agora (TASK-093). `undefined` = sem restrição (staff e admin);
+     * `null` = o evento não tem canal, então ninguém está na call e a recusa é `not_in_call`.
+     */
+    requiredCallChannelId?: string | null;
+  },
 ): Promise<AddLateEventSignupResult> {
   const at = input.at ?? new Date();
   return db.transaction(async (tx) => {
@@ -601,6 +624,10 @@ export async function addLateEventSignup(
     if (await findActiveSignup(tx, input.eventId, input.userId)) return { ok: false as const, reason: "already_signed_up" as const };
     const [member] = await tx.select({ id: users.id }).from(users).where(eq(users.id, input.userId));
     if (!member) return { ok: false as const, reason: "unknown_user" as const };
+    // Conferido antes de qualquer cobrança: quem não está na call não paga nem entra (TASK-093).
+    if (input.requiredCallChannelId !== undefined && !(await isInCall(tx, input.userId, input.requiredCallChannelId))) {
+      return { ok: false as const, reason: "not_in_call" as const };
+    }
     if ((await confirmedCount(tx, slot.id)) >= slot.slots) return { ok: false as const, reason: "role_full" as const };
 
     const fee = await acceptFee(tx, {
@@ -696,9 +723,24 @@ export async function changeEventRoleSlots(db: Database, input: { eventId: strin
  * pessoa neste evento já foi estornada (ou não existe). Lido em lote, com duas consultas a mais no máximo,
  * nunca uma por pessoa.
  */
-export async function listAddCandidates(db: Database, input: { eventId: string; search: string }): Promise<EventSignupCandidateDto[]> {
+export async function listAddCandidates(
+  db: Database,
+  input: { eventId: string; search: string; callChannelId?: string | null },
+): Promise<EventSignupCandidateDto[]> {
   const [event] = await db.select({ entryFee: events.entryFee }).from(events).where(eq(events.id, input.eventId));
   if (!event) return [];
+  // Caller (sem restrição de staff): só quem tem sessão de voz aberta no canal do evento. Sem canal, ninguém.
+  if (input.callChannelId === null) return [];
+  const inCall =
+    input.callChannelId === undefined
+      ? undefined
+      : inArray(
+          users.discordId,
+          db
+            .select({ discordUserId: voiceSessions.discordUserId })
+            .from(voiceSessions)
+            .where(and(eq(voiceSessions.channelId, input.callChannelId), isNull(voiceSessions.endedAt))),
+        );
   const pattern = `%${escapeLike(input.search.toLowerCase())}%`;
   const activeHere = db
     .select({ userId: eventSignups.userId })
@@ -712,6 +754,7 @@ export async function listAddCandidates(db: Database, input: { eventId: string; 
         isNull(users.bannedAt),
         sql`(lower(${users.gameNick}) like ${pattern} escape '\\' or lower(${users.discordUsername}) like ${pattern} escape '\\')`,
         notInArray(users.id, activeHere),
+        inCall,
       ),
     )
     .orderBy(asc(memberNick(users)), asc(users.id))
