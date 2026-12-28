@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { PageHeader, Panel, Pill, Amount } from "@/components/display";
+import { AppVersionLabel } from "@/components/AppVersionLabel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,6 +46,8 @@ export function Profile() {
           <Roles roles={user.roles} />
         </div>
       </div>
+      {/* TASK-100: versão no ar, fim da página no celular (no desktop fica no rodapé da barra lateral). */}
+      <AppVersionLabel className="mt-8 text-center md:hidden" />
     </>
   );
 }
