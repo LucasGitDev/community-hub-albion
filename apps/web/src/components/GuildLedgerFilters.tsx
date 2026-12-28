@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import { LEDGER_ENTRY_KIND_LABELS, LEDGER_ENTRY_KINDS, type EventDto, type LedgerCurrencyFilter, type LedgerEntryKind } from "@albion-hub/shared";
 import { fetchEventBoard } from "@/api/events";
@@ -7,46 +7,55 @@ import { EventCode } from "@/components/events";
 import { MemberPicker } from "@/components/StaffWithdrawDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { contarFiltros, periodoAtalho, type AtalhoPeriodo, type FiltrosExtrato } from "@/lib/guild-ledger-filters";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { countActiveFilters, periodShortcut, type LedgerFilters, type PeriodShortcut } from "@/lib/guild-ledger-filters";
 import { cn } from "@/lib/utils";
 
-export interface PessoaEscolhida {
+export interface ChosenPerson {
   id: string;
   name: string;
 }
 
-export interface EventoEscolhido {
+export interface ChosenEvent {
   id: string;
   name: string;
   code: string;
 }
 
 interface Props {
-  filtros: FiltrosExtrato;
-  onChange: (patch: Partial<FiltrosExtrato>) => void;
+  filters: LedgerFilters;
+  onChange: (patch: Partial<LedgerFilters>) => void;
   onClear: () => void;
-  pessoa: PessoaEscolhida | null;
-  evento: EventoEscolhido | null;
-  onPickPessoa: (pessoa: PessoaEscolhida | null) => void;
-  onPickEvento: (evento: EventoEscolhido | null) => void;
-  /** Mostra o painel no celular. No desktop ele aparece sempre. */
+  person: ChosenPerson | null;
+  event: ChosenEvent | null;
+  onPickPerson: (person: ChosenPerson | null) => void;
+  onPickEvent: (event: ChosenEvent | null) => void;
+  /** Celular: painel recolhido atrás de "Filtros". No desktop a barra aparece sempre. */
   expanded: boolean;
   onToggle: () => void;
 }
 
-const ATALHOS: { id: AtalhoPeriodo; label: string }[] = [
+const SHORTCUTS: { id: PeriodShortcut; label: string }[] = [
   { id: "hoje", label: "Hoje" },
   { id: "7dias", label: "7 dias" },
   { id: "30dias", label: "30 dias" },
 ];
 
 /**
- * Filtros do Extrato da guilda (TASK-099). No celular ficam recolhidos atrás de um botão que diz quantos
- * estão ativos; no desktop, sempre à vista. Todo controle com alvo de 44px no celular.
+ * Filtros do Extrato da guilda (TASK-099). No desktop, uma barra só: Pessoa, Tipo, Moeda, Período e Evento,
+ * com os menus em popover (Escape fecha e devolve o foco ao gatilho). No celular, um botão "Filtros" abre o
+ * mesmo conteúdo em lista. Todo controle tem alvo de 44px no celular.
  */
-export function GuildLedgerFilters({ filtros, onChange, onClear, pessoa, evento, onPickPessoa, onPickEvento, expanded, onToggle }: Props) {
-  const ativos = contarFiltros(filtros);
+export function GuildLedgerFilters({ filters, onChange, onClear, person, event, onPickPerson, onPickEvent, expanded, onToggle }: Props) {
+  const activeCount = countActiveFilters(filters);
   const panelId = useId();
+  const clearButton = (
+    <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:h-9 md:min-h-9" onClick={onClear}>
+      <X />
+      Limpar filtros
+    </Button>
+  );
+
   return (
     <section aria-label="Filtros do extrato" className="rounded-xl border bg-card">
       <div className="flex items-center justify-between gap-3 px-4 py-3 md:hidden">
@@ -59,100 +68,226 @@ export function GuildLedgerFilters({ filtros, onChange, onClear, pessoa, evento,
         >
           <SlidersHorizontal className="size-4" aria-hidden />
           Filtros
-          {ativos > 0 && <span className="num rounded-full bg-foreground px-2 py-0.5 text-xs text-background">{ativos}</span>}
+          {activeCount > 0 && <span className="num rounded-full bg-foreground px-2 py-0.5 text-xs text-background">{activeCount}</span>}
           <ChevronDown className={cn("size-4 transition-transform duration-200", expanded && "rotate-180")} aria-hidden />
         </button>
-        {ativos > 0 && <LimparButton onClear={onClear} />}
+        {activeCount > 0 && clearButton}
       </div>
 
-      <div id={panelId} className={cn("grid gap-5 p-4 md:grid-cols-2 xl:grid-cols-3", !expanded && "hidden md:grid")}>
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Pessoa</p>
-          <PessoaFiltro pessoa={pessoa} onPick={onPickPessoa} />
-        </div>
-
-        <fieldset className="space-y-2">
-          <legend className="text-xs font-medium text-muted-foreground">Tipo</legend>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-            {LEDGER_ENTRY_KINDS.map((kind) => {
-              const marcado = filtros.tipos.includes(kind);
-              return (
-                <label key={kind} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-7">
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-foreground"
-                    checked={marcado}
-                    onChange={() => onChange({ tipos: marcado ? filtros.tipos.filter((t) => t !== kind) : [...filtros.tipos, kind as LedgerEntryKind] })}
-                  />
-                  {LEDGER_ENTRY_KIND_LABELS[kind]}
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
-
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Moeda</p>
-          <CurrencyFilterTabs value={filtros.moeda as LedgerCurrencyFilter} onChange={(moeda) => onChange({ moeda })} />
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Período (horário de Brasília)</p>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Atalhos de período">
-            {ATALHOS.map((atalho) => (
-              <Button key={atalho.id} type="button" variant="outline" size="sm" className="press min-h-11 md:min-h-8" onClick={() => onChange(periodoAtalho(atalho.id, new Date()))}>
-                {atalho.label}
-              </Button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1 text-xs text-muted-foreground">
-              De
-              <Input type="date" className="min-h-11 md:min-h-9" value={filtros.de ?? ""} onChange={(e) => onChange({ de: e.target.value || null })} />
-            </label>
-            <label className="space-y-1 text-xs text-muted-foreground">
-              Até
-              <Input type="date" className="min-h-11 md:min-h-9" value={filtros.ate ?? ""} onChange={(e) => onChange({ ate: e.target.value || null })} />
-            </label>
-          </div>
-        </div>
-
-        <div className="space-y-2 md:col-span-2 xl:col-span-3">
-          <p className="text-xs font-medium text-muted-foreground">Evento</p>
-          <EventoFiltro evento={evento} onPick={onPickEvento} />
-        </div>
-      </div>
-
-      {ativos > 0 && (
-        <div className="hidden justify-end border-t px-4 py-3 md:flex">
-          <LimparButton onClear={onClear} />
+      {expanded && (
+        <div id={panelId} className="space-y-5 border-t p-4 md:hidden">
+          <FilterField label="Pessoa">
+            <PersonSearch person={person} onPick={onPickPerson} />
+          </FilterField>
+          <FilterField label="Tipo">
+            <KindChips kinds={filters.kinds} onChange={(kinds) => onChange({ kinds })} />
+          </FilterField>
+          <FilterField label="Moeda">
+            <CurrencyFilterTabs value={filters.currency as LedgerCurrencyFilter} onChange={(currency) => onChange({ currency })} />
+          </FilterField>
+          <FilterField label="Período (horário de Brasília)">
+            <PeriodFields filters={filters} onChange={onChange} />
+          </FilterField>
+          <FilterField label="Evento">
+            <EventSearch event={event} onPick={onPickEvent} />
+          </FilterField>
         </div>
       )}
+
+      <div className="hidden flex-wrap items-center gap-2 p-2 md:flex">
+        <PersonMenu person={person} onPick={onPickPerson} />
+        <KindMenu kinds={filters.kinds} onChange={(kinds) => onChange({ kinds })} />
+        <CurrencyFilterTabs value={filters.currency as LedgerCurrencyFilter} onChange={(currency) => onChange({ currency })} />
+        <PeriodMenu filters={filters} onChange={onChange} />
+        <EventMenu event={event} onPick={onPickEvent} />
+        {activeCount > 0 && <div className="ml-auto">{clearButton}</div>}
+      </div>
     </section>
   );
 }
 
-function LimparButton({ onClear }: { onClear: () => void }) {
+function FilterField({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:min-h-8" onClick={onClear}>
-      <X />
-      Limpar filtros
-    </Button>
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      {children}
+    </div>
   );
 }
 
-/** Pessoa escolhida mostra o nome e deixa trocar ou tirar; sem escolha, abre a mesma busca da staff nos saques. */
-function PessoaFiltro({ pessoa, onPick }: { pessoa: PessoaEscolhida | null; onPick: (pessoa: PessoaEscolhida | null) => void }) {
-  const [buscando, setBuscando] = useState(false);
-  if (pessoa && !buscando) {
+/** Gatilho de menu: altura de controle de desktop e rótulo truncado quando o nome escolhido é longo. */
+const TRIGGER_CLASS = "press h-9 max-w-64 min-w-0";
+
+function PersonMenu({ person, onPick }: { person: ChosenPerson | null; onPick: (person: ChosenPerson | null) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={TRIGGER_CLASS} aria-label={person ? `Pessoa: ${person.name}` : undefined}>
+          <span className="truncate">{person ? `Pessoa: ${person.name}` : "Pessoa"}</span>
+          <ChevronDown aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80">
+        <PersonSearch person={person} onPick={onPick} onDone={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function KindMenu({ kinds, onChange }: { kinds: LedgerEntryKind[]; onChange: (kinds: LedgerEntryKind[]) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={TRIGGER_CLASS}>
+          <span className="truncate">{kinds.length > 0 ? `Tipo: ${kinds.length}` : "Tipo"}</span>
+          <ChevronDown aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[26rem]">
+        <KindChecklist kinds={kinds} onChange={onChange} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function PeriodMenu({ filters, onChange }: { filters: LedgerFilters; onChange: (patch: Partial<LedgerFilters>) => void }) {
+  const [open, setOpen] = useState(false);
+  const label = periodLabel(filters.from, filters.to);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={TRIGGER_CLASS} aria-label={`Período${label ? `: ${label}` : ""}`}>
+          <span className="truncate">{label ?? "Período"}</span>
+          <ChevronDown aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80">
+        <PeriodFields filters={filters} onChange={onChange} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function EventMenu({ event, onPick }: { event: ChosenEvent | null; onPick: (event: ChosenEvent | null) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={TRIGGER_CLASS}>
+          <span className="truncate">{event ? `Evento: ${event.name}` : "Evento"}</span>
+          <ChevronDown aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-96">
+        <EventSearch event={event} onPick={onPick} onDone={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** "21/12 a 28/12", "desde 21/12", "até 28/12"; sem período, nada. Datas cruas da URL aparecem como estão. */
+function periodLabel(from: string | null, to: string | null): string | null {
+  const short = (day: string) => {
+    const [, month, dayOfMonth] = day.split("-");
+    return month && dayOfMonth ? `${dayOfMonth}/${month}` : day;
+  };
+  if (from && to) return from === to ? short(from) : `${short(from)} a ${short(to)}`;
+  if (from) return `desde ${short(from)}`;
+  if (to) return `até ${short(to)}`;
+  return null;
+}
+
+/** Tipos em lista marcável (desktop). Checkbox nativo: rótulo e estado para leitor de tela. */
+function KindChecklist({ kinds, onChange }: { kinds: LedgerEntryKind[]; onChange: (kinds: LedgerEntryKind[]) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-xs font-medium text-muted-foreground">Tipo de lançamento</legend>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+        {LEDGER_ENTRY_KINDS.map((kind) => {
+          const checked = kinds.includes(kind);
+          return (
+            <label key={kind} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-accent">
+              <input type="checkbox" className="size-4 accent-foreground" checked={checked} onChange={() => onChange(toggleKind(kinds, kind))} />
+              {LEDGER_ENTRY_KIND_LABELS[kind]}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Tipos em chips que quebram linha (celular). Cada chip é um botão de alvo 44px com estado `aria-pressed`. */
+function KindChips({ kinds, onChange }: { kinds: LedgerEntryKind[]; onChange: (kinds: LedgerEntryKind[]) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de lançamento">
+      {LEDGER_ENTRY_KINDS.map((kind) => {
+        const pressed = kinds.includes(kind);
+        return (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={pressed}
+            onClick={() => onChange(toggleKind(kinds, kind))}
+            className="press min-h-11 rounded-full border px-3.5 text-sm text-muted-foreground aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+          >
+            {LEDGER_ENTRY_KIND_LABELS[kind]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function toggleKind(kinds: LedgerEntryKind[], kind: LedgerEntryKind): LedgerEntryKind[] {
+  return kinds.includes(kind) ? kinds.filter((k) => k !== kind) : [...kinds, kind];
+}
+
+/** Atalhos e datas De/Até. Compartilhado pelo popover (desktop) e pela lista do celular. */
+function PeriodFields({ filters, onChange }: { filters: LedgerFilters; onChange: (patch: Partial<LedgerFilters>) => void }) {
+  const hasPeriod = !!(filters.from || filters.to);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Atalhos de período">
+        {SHORTCUTS.map((shortcut) => (
+          <Button key={shortcut.id} type="button" variant="outline" size="sm" className="press min-h-11 md:h-8 md:min-h-8" onClick={() => onChange(periodShortcut(shortcut.id, new Date()))}>
+            {shortcut.label}
+          </Button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="space-y-1 text-xs text-muted-foreground">
+          De
+          <Input type="date" className="min-h-11 md:min-h-9" value={filters.from ?? ""} onChange={(e) => onChange({ from: e.target.value || null })} />
+        </label>
+        <label className="space-y-1 text-xs text-muted-foreground">
+          Até
+          <Input type="date" className="min-h-11 md:min-h-9" value={filters.to ?? ""} onChange={(e) => onChange({ to: e.target.value || null })} />
+        </label>
+      </div>
+      {hasPeriod && (
+        <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:h-8 md:min-h-8" onClick={() => onChange({ from: null, to: null })}>
+          Limpar período
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Pessoa escolhida mostra o nome e deixa trocar ou tirar; sem escolha, a busca da staff. Sem foco automático. */
+function PersonSearch({ person, onPick, onDone }: { person: ChosenPerson | null; onPick: (person: ChosenPerson | null) => void; onDone?: () => void }) {
+  const [changing, setChanging] = useState(false);
+  if (person && !changing) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-        <span className="min-w-0 break-words font-medium">{pessoa.name}</span>
+        <span className="min-w-0 break-words font-medium">{person.name}</span>
         <span className="flex shrink-0 gap-1">
-          <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:min-h-8" onClick={() => setBuscando(true)}>
+          <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:h-8 md:min-h-8" onClick={() => setChanging(true)}>
             Trocar
           </Button>
-          <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:min-h-8" aria-label={`Tirar ${pessoa.name} do filtro`} onClick={() => onPick(null)}>
+          <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:h-8 md:min-h-8" aria-label={`Tirar ${person.name} do filtro`} onClick={() => onPick(null)}>
             <X />
           </Button>
         </span>
@@ -162,14 +297,16 @@ function PessoaFiltro({ pessoa, onPick }: { pessoa: PessoaEscolhida | null; onPi
   return (
     <div className="space-y-2">
       <MemberPicker
+        autoFocus={false}
         onPick={(member) => {
           onPick(member);
-          setBuscando(false);
+          setChanging(false);
+          onDone?.();
         }}
       />
-      {pessoa && (
-        <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:min-h-8" onClick={() => setBuscando(false)}>
-          Manter {pessoa.name}
+      {person && (
+        <Button type="button" variant="ghost" size="sm" className="press min-h-11 md:h-8 md:min-h-8" onClick={() => setChanging(false)}>
+          Manter {person.name}
         </Button>
       )}
     </div>
@@ -177,31 +314,31 @@ function PessoaFiltro({ pessoa, onPick }: { pessoa: PessoaEscolhida | null; onPi
 }
 
 /** Evento por nome ou código. A lista vem da mesma Central de eventos; o filtro guarda só o id. */
-function EventoFiltro({ evento, onPick }: { evento: EventoEscolhido | null; onPick: (evento: EventoEscolhido | null) => void }) {
-  const [busca, setBusca] = useState("");
-  const [eventos, setEventos] = useState<EventDto[] | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const termo = busca.trim().toLowerCase();
+function EventSearch({ event, onPick, onDone }: { event: ChosenEvent | null; onPick: (event: ChosenEvent | null) => void; onDone?: () => void }) {
+  const [search, setSearch] = useState("");
+  const [events, setEvents] = useState<EventDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const term = search.trim().toLowerCase();
 
   useEffect(() => {
-    if (termo.length < 2 || eventos) return;
-    let vivo = true;
+    if (term.length < 2 || events) return;
+    let alive = true;
     fetchEventBoard()
-      .then((board) => vivo && setEventos(board.events))
-      .catch(() => vivo && setErro("Não foi possível carregar os eventos para buscar."));
+      .then((board) => alive && setEvents(board.events))
+      .catch(() => alive && setError("Não foi possível carregar os eventos para buscar."));
     return () => {
-      vivo = false;
+      alive = false;
     };
-  }, [termo, eventos]);
+  }, [term, events]);
 
-  if (evento) {
+  if (event) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
         <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="break-words font-medium">{evento.name}</span>
-          <EventCode code={evento.code} className="text-xs text-muted-foreground" />
+          <span className="break-words font-medium">{event.name}</span>
+          <EventCode code={event.code} className="text-xs text-muted-foreground" />
         </span>
-        <Button type="button" variant="ghost" size="sm" className="press min-h-11 shrink-0 md:min-h-8" aria-label={`Tirar ${evento.name} do filtro`} onClick={() => onPick(null)}>
+        <Button type="button" variant="ghost" size="sm" className="press min-h-11 shrink-0 md:h-8 md:min-h-8" aria-label={`Tirar ${event.name} do filtro`} onClick={() => onPick(null)}>
           <X />
           Tirar
         </Button>
@@ -209,37 +346,34 @@ function EventoFiltro({ evento, onPick }: { evento: EventoEscolhido | null; onPi
     );
   }
 
-  const achados = termo.length >= 2 && eventos ? eventos.filter((e) => e.name.toLowerCase().includes(termo) || e.code.toLowerCase().includes(termo)).slice(0, 6) : [];
+  const found = term.length >= 2 && events ? events.filter((e) => e.name.toLowerCase().includes(term) || e.code.toLowerCase().includes(term)).slice(0, 6) : [];
   return (
     <div className="space-y-2">
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar evento por nome ou código"
-          aria-label="Buscar evento"
-          className="min-h-11 pl-9 md:min-h-9"
-        />
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar evento por nome ou código" aria-label="Buscar evento" className="min-h-11 pl-9 md:min-h-9" />
       </div>
-      {termo.length < 2 ? (
+      {term.length < 2 ? (
         <p className="text-xs text-muted-foreground">Digite pelo menos duas letras do nome ou do código.</p>
-      ) : erro ? (
+      ) : error ? (
         <p role="alert" className="text-xs text-destructive">
-          {erro}
+          {error}
         </p>
-      ) : !eventos ? (
+      ) : !events ? (
         <p className="text-xs text-muted-foreground">Procurando…</p>
-      ) : achados.length === 0 ? (
+      ) : found.length === 0 ? (
         <p className="text-xs text-muted-foreground">Nenhum evento com esse nome ou código.</p>
       ) : (
         <ul className="divide-y rounded-lg border">
-          {achados.map((e) => (
+          {found.map((e) => (
             <li key={e.id}>
               <button
                 type="button"
                 className="press flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-accent"
-                onClick={() => onPick({ id: e.id, name: e.name, code: e.code })}
+                onClick={() => {
+                  onPick({ id: e.id, name: e.name, code: e.code });
+                  onDone?.();
+                }}
               >
                 <span className="min-w-0 break-words font-medium">{e.name}</span>
                 <EventCode code={e.code} className="shrink-0 text-xs text-muted-foreground" />

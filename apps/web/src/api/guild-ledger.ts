@@ -48,11 +48,11 @@ export async function downloadGuildLedgerCsv(query: URLSearchParams): Promise<vo
     throw new Error(typeof body?.message === "string" ? body.message : `Não foi possível baixar o CSV (HTTP ${res.status}).`);
   }
   const blob = await res.blob();
-  const nome = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "extrato-da-guilda.csv";
+  const fileName = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "extrato-da-guilda.csv";
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = nome;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   link.remove();
