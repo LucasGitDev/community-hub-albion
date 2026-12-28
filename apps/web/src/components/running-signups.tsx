@@ -294,7 +294,7 @@ export function RunningConfirmDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent onCloseAutoFocus={(e) => { e.preventDefault(); focusFirst(returnFocus); }}>
         <DialogHeader>
-          <DialogTitle>{accept ? `Dar a vaga a ${nick}?` : `Tirar ${nick} do evento?`}</DialogTitle>
+          <DialogTitle className="pr-8">{accept ? `Dar a vaga a ${nick}?` : `Tirar ${nick} do evento?`}</DialogTitle>
           <DialogDescription asChild>
             <div className="space-y-1">
               {lines.map((line) => (
@@ -478,7 +478,7 @@ export function AddSignupDialog({
                   <Button
                     key={role.slotId}
                     variant="outline"
-                    className="h-11 justify-between aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-background aria-disabled:active:transform-none"
+                    className="h-11 justify-between aria-disabled:cursor-not-allowed aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:hover:bg-muted aria-disabled:active:transform-none"
                     aria-disabled={role.full || busy || sending !== null ? true : undefined}
                     onClick={() => chooseRole(role)}
                   >
@@ -496,7 +496,7 @@ export function AddSignupDialog({
                     Tentar de novo
                   </Button>
                 )}
-                <Button variant="ghost" className={DIALOG_BUTTON} disabled={sending !== null} onClick={backToSearch}>
+                <Button variant="ghost" className={cn(DIALOG_BUTTON, "px-0")} disabled={sending !== null} onClick={backToSearch}>
                   {error ? "Voltar" : "Escolher outra pessoa"}
                 </Button>
               </div>
