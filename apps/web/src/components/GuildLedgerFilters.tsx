@@ -69,13 +69,15 @@ export function GuildLedgerFilters({ filters, onChange, onClear, person, event, 
           <SlidersHorizontal className="size-4" aria-hidden />
           Filtros
           {activeCount > 0 && <span className="num rounded-full bg-foreground px-2 py-0.5 text-xs text-background">{activeCount}</span>}
-          <ChevronDown className={cn("size-4 transition-transform duration-200", expanded && "rotate-180")} aria-hidden />
+          <ChevronDown className={cn("size-4 transition-transform duration-200 motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
         </button>
         {activeCount > 0 && clearButton}
       </div>
 
-      {expanded && (
-        <div id={panelId} className="space-y-5 border-t p-4 md:hidden">
+      {/* Sempre no DOM: o botão aponta para ele (aria-controls) mesmo com o painel recolhido. */}
+      <div id={panelId} className={cn("space-y-5 border-t p-4 md:hidden", !expanded && "hidden")}>
+        {expanded && (
+          <>
           <FilterField label="Pessoa">
             <PersonSearch person={person} onPick={onPickPerson} />
           </FilterField>
@@ -91,8 +93,9 @@ export function GuildLedgerFilters({ filters, onChange, onClear, person, event, 
           <FilterField label="Evento">
             <EventSearch event={event} onPick={onPickEvent} />
           </FilterField>
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       <div className="hidden flex-wrap items-center gap-2 p-2 md:flex">
         <PersonMenu person={person} onPick={onPickPerson} />
@@ -141,7 +144,7 @@ function KindMenu({ kinds, onChange }: { kinds: LedgerEntryKind[]; onChange: (ki
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" size="sm" className={TRIGGER_CLASS}>
-          <span className="truncate">{kinds.length > 0 ? `Tipo: ${kinds.length}` : "Tipo"}</span>
+          <span className="truncate">{kindsLabel(kinds)}</span>
           <ChevronDown aria-hidden />
         </Button>
       </PopoverTrigger>
@@ -241,6 +244,13 @@ function KindChips({ kinds, onChange }: { kinds: LedgerEntryKind[]; onChange: (k
   );
 }
 
+/** "Tipo" sem escolha; "Tipo: Estorno" com um; "Tipo: Estorno +1" com mais. */
+function kindsLabel(kinds: LedgerEntryKind[]): string {
+  if (kinds.length === 0) return "Tipo";
+  const extra = kinds.length > 1 ? ` +${kinds.length - 1}` : "";
+  return `Tipo: ${LEDGER_ENTRY_KIND_LABELS[kinds[0]!]}${extra}`;
+}
+
 function toggleKind(kinds: LedgerEntryKind[], kind: LedgerEntryKind): LedgerEntryKind[] {
   return kinds.includes(kind) ? kinds.filter((k) => k !== kind) : [...kinds, kind];
 }
@@ -276,7 +286,10 @@ function PeriodFields({ filters, onChange }: { filters: LedgerFilters; onChange:
   );
 }
 
-/** Pessoa escolhida mostra o nome e deixa trocar ou tirar; sem escolha, a busca da staff. Sem foco automático. */
+/**
+ * Pessoa escolhida mostra o nome e deixa trocar ou tirar; sem escolha, a busca da staff. A busca não ganha foco
+ * quando a página abre (autoFocus=false no MemberPicker). Abrir o menu põe o foco no campo, e isso é o esperado.
+ */
 function PersonSearch({ person, onPick, onDone }: { person: ChosenPerson | null; onPick: (person: ChosenPerson | null) => void; onDone?: () => void }) {
   const [changing, setChanging] = useState(false);
   if (person && !changing) {
