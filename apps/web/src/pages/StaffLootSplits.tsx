@@ -130,6 +130,8 @@ export function StaffLootSplits() {
   }
 
   const levaOpen = !!levaSplitId && !!levaEventId;
+  // Borda de aviso só quando a fila tem itens: sem itens, carregando ou com erro, o bloco fica neutro.
+  const hasPending = !!pending.current && !pending.current.error && pending.current.items.length > 0;
   useEffect(() => {
     if (levaOpen || !returnFocusRef.current) return;
     returnFocusRef.current.focus();
@@ -140,7 +142,7 @@ export function StaffLootSplits() {
   const allowEvent = seesAll ? undefined : (e: EventDto) => e.ownerUserId === user.id;
   const target: LootSplitTarget | null = levaSplitId && levaEventId ? { eventId: levaEventId, splitId: levaSplitId, ...nameOf(levaEventId) } : null;
 
-  const subtitle = seesAll ? "O que falta dividir e tudo o que já foi pago." : "O que falta dividir e o que já foi pago nos seus eventos.";
+  const subtitle = seesAll ? "O que falta dividir e as levas já confirmadas." : "O que falta dividir e as levas já confirmadas nos seus eventos.";
 
   return (
     <>
@@ -171,7 +173,7 @@ export function StaffLootSplits() {
           <Panel
             title="Falta dividir"
             titleId="loot-pending-title"
-            className="overflow-hidden border-warning"
+            className={cn("overflow-hidden", hasPending && "border-warning")}
             action={pending.current?.items.length ? <Pill tone="warning">{pending.current.items.length === 1 ? "1 pendente" : `${pending.current.items.length} pendentes`}</Pill> : undefined}
           >
             {!pending.current ? (
