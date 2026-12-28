@@ -60,12 +60,25 @@ export const chargeButtonLabel = (fee: bigint): string => `Cobrar ${feeAmount(fe
  * confirmada: quem está na espera já teve a taxa devolvida no início (F6-42).
  */
 export function removeLines(input: { confirmed: boolean; fee: bigint }): string[] {
-  const lines = ["Sai da lista. Não entra na divisão do loot nem recebe Buffunfa de presença."];
+  const lines = ["Não entra na divisão do loot nem recebe Buffunfa de presença."];
   if (input.confirmed && input.fee > 0n) lines.push("A taxa paga não é devolvida.");
   lines.push("Ninguém sobe da espera no lugar dela.");
-  lines.push("Se voltar, a presença conta de novo a partir da volta.");
+  lines.push("Se voltar, a presença recomeça na volta.");
   return lines;
 }
+
+/**
+ * Faixa da espera com o evento em andamento. Com taxa, avisa que ela voltou no início e que dar vaga
+ * cobra de novo. Sem taxa, não se fala de taxa nenhuma: só que ninguém sobe sozinho.
+ */
+export const waitlistBand = (hasFee: boolean): string =>
+  hasFee ? "A taxa foi devolvida no início. Dar vaga cobra de novo." : "Ninguém sobe sozinho depois do início. Escolha quem entra.";
+
+/** Rótulo da cobrança na busca de quem adicionar: o valor que sai, ou a frase de que não sai nada. */
+export const addFeeLabel = (chargesOnAdd: boolean, fee: bigint): string => (chargesOnAdd ? `Cobra ${feeAmount(fee)}` : "Sem taxa");
+
+/** "Trocar de role" só existe se há outra role para a pessoa ir; sem ela, o título seria um cabeçalho sem item. */
+export const hasChangeTargets = (targets: readonly RunningTarget[]): boolean => targets.length > 0;
 
 /**
  * Termo da busca de quem adicionar: aparado, 2 a 64 caracteres (o mesmo limite do servidor). `null`
