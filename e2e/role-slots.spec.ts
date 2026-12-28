@@ -108,6 +108,7 @@ test("caller aumenta vagas promovendo da espera, vê a recusa ao reduzir, e com 
   await page.getByRole("region", { name: "Eventos", exact: true }).getByRole("button", { name: new RegExp(eventName) }).click();
   const roster = detail.getByRole("region", { name: "Role Tank" });
   await expect(roster.getByText("Lista de espera desta role")).toBeVisible();
+  await shot(page, "aberto-com-espera", roster);
 
   // AC#1/AC#3: aumentar em 2 diz o efeito antes de salvar.
   const vagas = roster.getByLabel("Vagas de Tank");
