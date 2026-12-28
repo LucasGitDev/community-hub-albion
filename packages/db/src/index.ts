@@ -123,6 +123,7 @@ export {
   type CreateEventResult,
   type EventTransitionResult,
   type TransferEventOwnerResult,
+  setEventVoiceChannelForDev,
 } from "./events-repo.js";
 export { refundEntryFee, refundEventEntryFees, type EntryFeeRefund } from "./entry-fee-repo.js";
 export {
