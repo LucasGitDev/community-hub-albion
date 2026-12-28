@@ -91,7 +91,6 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
   const canSave = !busy && !stale && hasScheduleChange(body) && !orderError && !invalid;
   const warnClosingPassed = closingPassedWhileOpen(event.status, draft, now, event);
 
-
   async function save() {
     if (!canSave) return;
     setBusy(true);
@@ -110,7 +109,7 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
         showCloseButton={!busy}
         onEscapeKeyDown={guardDismiss(busy)}
         onPointerDownOutside={guardDismiss(busy)}
@@ -240,7 +239,7 @@ export function ReopenEventDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
         showCloseButton={!busy}
         onEscapeKeyDown={guardDismiss(busy)}
         onPointerDownOutside={guardDismiss(busy)}
