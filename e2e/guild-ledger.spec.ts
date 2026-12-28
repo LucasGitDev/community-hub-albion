@@ -249,6 +249,7 @@ test("staff vê o extrato da guilda: leva e estorno, filtros na URL, recarregar,
 
   // 11. Lista cheia, com o painel de filtros aberto: a foto que a revisão visual usa.
   await shot(page, `guild-lista-cheia-${tag()}`, 1440);
+  await shot(page, `guild-lista-cheia-${tag()}`, 390);
   await abrirFiltros(page);
   await shot(page, `guild-filtros-abertos-${tag()}`, 390);
   if (test.info().project.name === "mobile") {
