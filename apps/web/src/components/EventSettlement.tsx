@@ -14,7 +14,7 @@ import {
   type LootSplitDto,
   type SplitPresenceDto,
 } from "@albion-hub/shared";
-import { AlertTriangle, Archive, Calculator, Check, ChevronRight, Coins, Crown, Lock, Pencil, RotateCcw, Save, Timer, Users } from "lucide-react";
+import { AlertTriangle, Archive, Calculator, Check, ChevronRight, Coins, Crown, LoaderCircle, Lock, Pencil, RotateCcw, Save, Timer, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import * as eventsApi from "@/api/events";
@@ -34,6 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
+import { peopleText } from "@/lib/split-payments";
 import {
   confirmBlockedReason,
   eventFee,
@@ -704,6 +705,7 @@ function DraftEditor({
           ownerNick={event.ownerNick}
           busy={busy}
           canPayInGame={canMarkPaidInGame(ability, event.ownerUserId)}
+          ownerLineId={split.lines.find((l) => l.userId === event.ownerUserId)?.id ?? null}
           onClose={() => setConfirming(false)}
           onConfirm={(ids) => void confirm(ids)}
         />
@@ -958,6 +960,7 @@ function ConfirmSplitDialog({
   totals,
   fee,
   ownerNick,
+  ownerLineId,
   busy,
   canPayInGame,
   onClose,
@@ -967,6 +970,8 @@ function ConfirmSplitDialog({
   totals: ReturnType<typeof settlementTotals>;
   fee: EventFee;
   ownerNick: string | null;
+  /** Linha do próprio caller, quando ele participou: é a mesma pessoa que leva a taxa e a sobra. */
+  ownerLineId: string | null;
   busy: boolean;
   /** Sem a permissão (PF10) não há marcação nenhuma: tudo, inclusive taxa e sobra, vai para a carteira. */
   canPayInGame: boolean;
@@ -984,10 +989,14 @@ function ConfirmSplitDialog({
       else next.add(lineId);
       return next;
     });
+  const markedRows = payable.filter((r) => marked.has(r.lineId!));
   // Sem a permissão a taxa e a sobra não entram pagas: vão para a carteira com o resto.
   const ownerInGame = canPayInGame ? totals.ownerSilver : 0n;
-  const inGame = payable.filter((r) => marked.has(r.lineId!)).reduce((sum, r) => sum + r.amount, 0n) + ownerInGame;
+  const inGame = markedRows.reduce((sum, r) => sum + r.amount, 0n) + ownerInGame;
   const toWallet = totals.paid + totals.ownerSilver - inGame;
+  // A taxa e a sobra entram pagas sempre (SP3): o caller conta como pessoa mesmo com tudo desmarcado.
+  const inGamePeople = markedRows.length + (ownerInGame > 0n && !markedRows.some((r) => r.lineId === ownerLineId) ? 1 : 0);
+  const noneMarked = markedRows.length === 0;
   const Row = canPayInGame ? "label" : "div";
 
   return (
@@ -1020,13 +1029,25 @@ function ConfirmSplitDialog({
           </dd>
         </dl>
 
-        <fieldset className="space-y-2">
+        <fieldset className="min-w-0 space-y-2">
           {canPayInGame ? (
             <>
-              <legend className="text-sm font-medium">Quem já recebeu no jogo?</legend>
-              <p className="text-xs text-muted-foreground">
-                Marcado: a prata entra e sai do extrato como já sacada, sem passar pela fila. Desmarque quem não recebeu — fica na carteira para pedir saque. Isso só pode ser
-                marcado agora.
+              <legend className="float-left text-sm font-medium">Quem já recebeu no jogo?</legend>
+              {payable.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="float-right"
+                  disabled={busy}
+                  onClick={() => setMarked(new Set(noneMarked ? payable.map((r) => r.lineId!) : []))}
+                >
+                  {noneMarked ? "Marcar todas" : "Desmarcar todas"}
+                </Button>
+              )}
+              <p className="clear-both text-xs text-muted-foreground">
+                Marcado: a prata entra e sai do extrato como já sacada, sem passar pela fila. Desmarque quem não recebeu — fica na carteira para pedir saque. Só dá para marcar
+                agora; se marcar errado, a staff desfaz.
               </p>
             </>
           ) : (
@@ -1057,7 +1078,7 @@ function ConfirmSplitDialog({
                         aria-label={`${row.nick} já recebeu no jogo`}
                       />
                     )}
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="min-w-0 flex-1 break-words">
                       {row.nick} <span className="num text-muted-foreground">{formatShare(row.shareBp)} da divisão</span>
                       <span className="block text-xs text-muted-foreground">
                         {!canMark ? "sem conta no painel: não recebe pelo painel" : checked ? "pago no jogo" : "vai para a carteira"}
@@ -1071,7 +1092,7 @@ function ConfirmSplitDialog({
             {totals.ownerSilver > 0n && (
               <li className="flex items-center gap-3 bg-muted/40 px-3 py-2.5">
                 <Crown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 flex-1 break-words">
                   {ownerNick ?? "Caller do evento"}
                   <span className="block text-xs text-muted-foreground">taxa e sobra: {canPayInGame ? "paga no jogo, automaticamente" : "vai para a carteira"}</span>
                 </span>
@@ -1080,25 +1101,36 @@ function ConfirmSplitDialog({
             )}
             {paid.length === 0 && <li className="px-3 py-2 text-muted-foreground">Ninguém recebe prata nesta leva.</li>}
           </ul>
-          <p className="num flex flex-wrap justify-between gap-x-4 text-xs text-muted-foreground">
-            {canPayInGame && (
-              <span>
-                Pago no jogo: <Amount currency="silver" value={inGame} className="font-medium text-foreground" />
-              </span>
-            )}
-            <span className={cn(!canPayInGame && "ml-auto")}>
+          {canPayInGame ? (
+            <div aria-live="polite" className={cn("rounded-lg border px-3 py-2 text-sm", inGame > 0n ? "border-warning/40 bg-warning/10" : "bg-muted/40")}>
+              {inGame > 0n ? (
+                <p className="font-medium">
+                  <span className="num">{peopleText(inGamePeople)}</span> e <Amount currency="silver" value={inGame} className="font-semibold" /> de prata vão ser registradas como
+                  já pagas.
+                </p>
+              ) : (
+                <p className="font-medium">Ninguém vai ser registrado como pago.</p>
+              )}
+              <p className="num text-xs text-muted-foreground">
+                Para a carteira: <Amount currency="silver" value={toWallet} className="font-medium text-foreground" />
+                {totals.ownerSilver > 0n && " · a taxa e a sobra do caller entram sempre como pagas"}
+              </p>
+            </div>
+          ) : (
+            <p className="num text-right text-xs text-muted-foreground">
               Para a carteira: <Amount currency="silver" value={toWallet} className="font-medium text-foreground" />
-            </span>
-          </p>
+            </p>
+          )}
         </fieldset>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          {/* O foco nasce em "Voltar": Enter logo ao abrir não pode lançar prata, porque lançamento não volta. */}
+          <Button autoFocus variant="ghost" disabled={busy} onClick={onClose}>
             Voltar
           </Button>
-          <Button autoFocus disabled={busy} onClick={() => onConfirm(payable.filter((r) => marked.has(r.lineId!)).map((r) => r.lineId!))}>
-            <Coins />
-            Confirmar e creditar
+          <Button disabled={busy} aria-busy={busy} onClick={() => onConfirm(payable.filter((r) => marked.has(r.lineId!)).map((r) => r.lineId!))}>
+            {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <Coins />}
+            {busy ? "Confirmando…" : "Confirmar e creditar"}
           </Button>
         </DialogFooter>
       </DialogContent>
