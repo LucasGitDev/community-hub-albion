@@ -275,6 +275,44 @@ describe.skipIf(!baseUrl)("vagas da role com o evento já criado (TASK-091, Post
       if (waiting > 0) expect(confirmed).toBe(slots);
     }
 
+    /**
+     * Determinístico: a inscrição fica **em voo** (trava o evento, insere o confirmado e espera antes de
+     * commitar), enquanto a redução chega pela outra conexão. Com a trava da redução, ela tem de esperar
+     * o commit e então enxergar 2 confirmados. Sem a trava, lê 1, reduz para 1 e o commit da inscrição
+     * deixa 2 confirmados numa vaga só. Os sorteios acima quase nunca caem nessa janela.
+     */
+    it("redução espera a inscrição em voo: nunca deixa 2 confirmados numa vaga só (determinístico)", async () => {
+      const { id, slot } = await eventIn("open");
+      const tank = slot("Tank");
+      await changeEventRoleSlots(handle.db, { eventId: id, slotId: tank.id, slots: 2 });
+      expect((await joinEventRole(handle.db, { eventId: id, userId: await user(), slotId: tank.id })).ok).toBe(true);
+      const late = await user();
+
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const inFlight = handle.db.transaction(async (tx) => {
+        await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, id)).for("update");
+        await tx.insert(schema.eventSignups).values({ eventId: id, userId: late, slotId: tank.id, roleName: "Tank", status: "confirmed", position: 0, createdAt: new Date(), updatedAt: new Date() });
+        await gate;
+      });
+      await new Promise((r) => setTimeout(r, 200));
+
+      let reduceReturned = false;
+      const reducing = changeEventRoleSlots(second.db, { eventId: id, slotId: tank.id, slots: 1 }).then((r) => {
+        reduceReturned = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      // Com a trava, a redução ainda está parada esperando a inscrição. Sem ela, já teria voltado.
+      expect(reduceReturned).toBe(false);
+
+      release();
+      await inFlight;
+      expect(await reducing).toMatchObject({ ok: false, reason: "below_confirmed", confirmed: 2, slots: 1 });
+      expect(await slotsOf(tank.id)).toBe(2);
+      await assertRoleSane(id, tank.id);
+    });
+
     it("reduzir junto com inscrição: sempre sai com confirmados <= vagas", async () => {
       for (let i = 0; i < RUNS; i++) {
         const { id, slot } = await eventIn("open");
