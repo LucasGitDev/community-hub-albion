@@ -1,0 +1,37 @@
+---
+id: TASK-115
+title: Presença de quem ficou na espera conta 0% no acerto
+status: To Do
+assignee: []
+created_date: '2026-12-28 19:34'
+labels: []
+dependencies:
+  - TASK-093
+ordinal: 18000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Hoje quem estava na lista de espera quando o evento começou e ficou na call conta presença inteira no acerto, mesmo com a taxa devolvida e sem vaga. Quem é aceito no meio (TASK-093) conta só a partir do aceite, então os dois casos ficam incoerentes. Proposta: tratar como quem apareceu sem inscrição, que entra com 0% e o caller sobe na mão. Comportamento atual já está em produção e a mudança depende de confirmação do usuário (pergunta feita em 2026-12-28); não executar antes dela.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Quem está na espera e nunca foi aceito aparece no acerto com 0%, e o caller pode aumentar
+- [ ] #2 Confirmado e aceito no meio não mudam
+- [ ] #3 Split já criado não muda de valor
+<!-- AC:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 pnpm quality sem falha bloqueante; resumo do gate colado nas notas
+- [ ] #2 Cada AC verificado com evidência objetiva (teste, e2e, screenshot ou saída de comando), nunca só leitura de código
+- [ ] #3 Skills aplicáveis do doc-003 invocadas e listadas nas notas
+- [ ] #4 UI alterada: fluxo coberto por e2e e screenshots desktop 1280 e mobile 400 revisados pelo agent
+- [ ] #5 Comportamento confere com decisões do doc-005 (Qs citadas) e nada fora do escopo da task
+- [ ] #6 Toca auth, ledger, prata ou saque: security-review sem achado crítico
+- [ ] #7 Operação nova que muda estado publica na timeline depois do commit (ator, alvo, valor, ID), com teste que comprova; falha ao publicar nunca derruba a operação
+- [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
+- [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
+<!-- DOD:END -->

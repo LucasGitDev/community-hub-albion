@@ -4,7 +4,7 @@ title: Gerir inscritos com o evento em andamento
 status: In Progress
 assignee: []
 created_date: '2026-12-28 13:25'
-updated_date: '2026-12-28 16:06'
+updated_date: '2026-12-28 19:34'
 labels: []
 milestone: m-12
 dependencies:
@@ -64,4 +64,6 @@ Parte 1, servidor: mover, aceitar da espera, adicionar e tirar com o evento em a
 Ponto de partida depois da TASK-091: a vaga aberta em andamento fica livre e aparece na pergunta da call, mas quem já estava na espera quando o evento começou continua como waitlist, com a taxa devolvida, e não tem caminho para entrar. É o AC2 desta task.
 
 Decisão de execução em 2026-12-28, a partir da revisão de segurança: a medição de presença contava quem estava na espera como inscrito, com presença desde o início. Com o aceite em andamento isso ficou incoerente com PE8 e ME5: quem é aceito no meio conta do aceite e quem nunca foi aceito contaria tudo, mesmo com a taxa devolvida. Passa a contar como quem apareceu sem inscrição: aparece no acerto com 0% e o caller pode subir na mão (PE1). Aceite da espera também recusa banido.
+
+2026-12-28: a presença de quem ficou na espera SAIU desta task e virou task própria, à espera do usuário; a nota anterior sobre isso não vale aqui e o comportamento de produção não muda. Adicionar pelo painel: enquanto o usuário não decide, vale a versão restritiva, em que só staff e admin adicionam quem não está na call; caller adiciona só quem está na call. Reversível.
 <!-- SECTION:NOTES:END -->
