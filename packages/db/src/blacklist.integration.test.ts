@@ -458,4 +458,43 @@ describe.skipIf(!baseUrl)("blacklist de pessoas (TASK-114.01, Postgres real)", (
       expect(ids3.every((id) => seen.includes(id))).toBe(true);
     });
   });
+
+  describe("hierarquia da blacklist (revisão de segurança)", () => {
+    /** Staff banido por um admin, com a entrada manual completada pelo banimento, e depois desbanido. */
+    async function staffEntryAfterUnban() {
+      const admin = await person({ roles: ["admin"] });
+      const albionId = `albion-staff-${++seq}`;
+      const staff = await person({ roles: ["staff"], gameNick: "Staff Protegido", albionPlayerId: albionId });
+      const manual = await createManualEntry(handle.db, { actorId: admin.id, displayName: "Manual do staff", publicText: null, internalNote: "nota original", identifiers: ids(["player_id", albionId]) });
+      if (!manual.ok) throw new Error("setup");
+      const ban = await banUser(handle.db, { userId: staff.id, actorId: admin.id, reason: "staff fora" });
+      if (!ban.ok) throw new Error("ban");
+      await unbanUser(handle.db, staff.id, admin.id);
+      return { admin, staff, entryId: manual.entry.id };
+    }
+
+    it("tirar entrada manual completada pelo banimento de staff, depois do desbanimento, é recusado a quem não é admin", async () => {
+      const { entryId } = await staffEntryAfterUnban();
+      const otherStaff = await person({ roles: ["staff"] });
+      expect(await removeEntry(handle.db, { entryId, actorId: otherStaff.id })).toMatchObject({ ok: false, reason: "protected_target" });
+    });
+
+    it("editar a nota de entrada vinculada a staff é recusado a quem não é admin", async () => {
+      const { entryId } = await staffEntryAfterUnban();
+      const otherStaff = await person({ roles: ["staff"] });
+      expect(await editEntry(handle.db, { entryId, actorId: otherStaff.id, internalNote: "apagada pelo staff" })).toMatchObject({ ok: false, reason: "protected_target" });
+    });
+
+    it("tirar identificador de entrada vinculada a staff é recusado a quem não é admin", async () => {
+      const { entryId } = await staffEntryAfterUnban();
+      const otherStaff = await person({ roles: ["staff"] });
+      const [idRow] = await handle.db.select({ id: blacklistIdentifiers.id }).from(blacklistIdentifiers).where(eq(blacklistIdentifiers.entryId, entryId));
+      expect(await editEntry(handle.db, { entryId, actorId: otherStaff.id, removeIdentifierIds: [idRow!.id] })).toMatchObject({ ok: false, reason: "protected_target" });
+    });
+
+    it("admin edita a nota e tira identificador da entrada de staff", async () => {
+      const { admin, entryId } = await staffEntryAfterUnban();
+      expect(await editEntry(handle.db, { entryId, actorId: admin.id, internalNote: "nota do admin" })).toMatchObject({ ok: true });
+    });
+  });
 });
