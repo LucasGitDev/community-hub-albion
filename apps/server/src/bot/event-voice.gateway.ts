@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { ChannelType, Client } from "discord.js";
+import { ChannelType, Client, PermissionFlagsBits } from "discord.js";
 import type { EmbedView } from "../domain/embed-view.js";
 import { toMessagePayload } from "./embed-message.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
@@ -7,6 +7,28 @@ import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
 /** Quantos inscritos o Discord recusou na sobrescrita; o `@everyone` falhar lança, esse não. */
 export interface ConnectLockResult {
   failed: number;
+}
+
+/**
+ * Sobrescrita de uma pessoa no canal, reduzida ao que a regra de entrada precisa (TASK-111). `connectAllowed`
+ * e `connectDenied` são o bit `Connect`; `hasOtherBits` diz se a sobrescrita tem mais alguma permissão, o que
+ * impede apagá-la (quem fez à mão essas permissões não pode perdê-las).
+ */
+export interface MemberConnectOverwrite {
+  connectAllowed: boolean;
+  connectDenied: boolean;
+  hasOtherBits: boolean;
+}
+
+/**
+ * Estado de `Connect` lido do Discord agora (TASK-111, item 2). O bot não guarda nada: quem manda é a sobrescrita
+ * do `@everyone` no canal, então vale depois de reiniciar e se alguém abrir ou fechar a call na mão.
+ */
+export interface CallConnectSnapshot {
+  /** `@everyone` com `Connect` negado: a call está fechada. */
+  everyoneLocked: boolean;
+  /** Só as sobrescritas de pessoas (a do `@everyone` fica em `everyoneLocked`). */
+  members: ReadonlyMap<string, MemberConnectOverwrite>;
 }
 
 export const EVENT_VOICE_GATEWAY = Symbol("EVENT_VOICE_GATEWAY");
@@ -62,12 +84,30 @@ export interface EventVoiceGateway {
    * receber —, e só quem está na lista é notificado.
    */
   mentionInChannel(channelId: string, discordIds: readonly string[], content: string): Promise<void>;
+  /**
+   * Lê do Discord o estado de `Connect` do canal de voz do evento (TASK-111, item 2). `null` quando o canal
+   * não existe mais (apagado na mão): quem chama trata como silêncio, não como erro.
+   */
+  readCallConnect(channelId: string): Promise<CallConnectSnapshot | null>;
+  /** Libera `Connect` para uma pessoa. Só esse bit muda: o resto da sobrescrita fica como está (PE10). */
+  grantConnect(channelId: string, discordId: string, reason: string): Promise<void>;
+  /**
+   * Tira a liberação de `Connect` de uma pessoa (PE10: quem já está dentro fica). Sem outras permissões na
+   * sobrescrita, apaga a sobrescrita; com outras, só zera o bit de `Connect` e preserva o resto.
+   */
+  revokeConnect(channelId: string, discordId: string, reason: string, keepOtherBits: boolean): Promise<void>;
   /** Id do canal fixo "Aguardando Evento": destino do finish e única origem do start (Q29). */
   readonly waitingChannelId: string;
 }
 
+/** Subconjunto de PermissionsBitField usado para ler uma sobrescrita (bitfield é bigint no discord.js 14). */
+type PermissionBitsLike = { has(flag: bigint): boolean; bitfield: bigint };
+type OverwriteLike = { allow: PermissionBitsLike; deny: PermissionBitsLike };
 type PermissionOverwritesLike = {
-  edit(id: string, options: { Connect: boolean }, extra?: { reason?: string }): Promise<unknown>;
+  /** Sobrescritas já carregadas com o canal; `@everyone` tem o id da guild. */
+  cache: { get(id: string): OverwriteLike | undefined; entries(): IterableIterator<[string, OverwriteLike]> };
+  /** `null` zera o bit e preserva as outras permissões da sobrescrita (merge do discord.js). */
+  edit(id: string, options: { Connect: boolean | null }, extra?: { reason?: string }): Promise<unknown>;
   delete(id: string, reason?: string): Promise<unknown>;
 };
 type VoiceChannelLike = {
@@ -86,6 +126,11 @@ type GuildLike = {
   members: { fetch(id: string): Promise<MemberLike> };
 };
 export type VoiceClientLike = { guilds: { fetch(id: string): Promise<GuildLike> } };
+
+/** Bit `Connect` como bigint, o mesmo tipo que o bitfield do discord.js usa. */
+const CONNECT = PermissionFlagsBits.Connect;
+/** Código do Discord para canal inexistente (10003): lido como `null`, não como erro. */
+const UNKNOWN_CHANNEL = 10003;
 
 @Injectable()
 export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
@@ -151,6 +196,35 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
     await channel.send({ content, allowedMentions: { users: [...discordIds] } });
   }
 
+  async readCallConnect(channelId: string): Promise<CallConnectSnapshot | null> {
+    const guild = await this.client.guilds.fetch(this.guildId);
+    const channel = await this.fetchChannelOrNull(guild, channelId);
+    if (!channel || channel.type !== ChannelType.GuildVoice) return null;
+    const overwrites = this.overwritesOf(channel);
+    const members = new Map<string, MemberConnectOverwrite>();
+    for (const [id, overwrite] of overwrites.cache.entries()) {
+      if (id === this.guildId) continue;
+      members.set(id, {
+        connectAllowed: overwrite.allow.has(CONNECT),
+        connectDenied: overwrite.deny.has(CONNECT),
+        hasOtherBits: (overwrite.allow.bitfield & ~CONNECT) !== 0n || (overwrite.deny.bitfield & ~CONNECT) !== 0n,
+      });
+    }
+    return { everyoneLocked: overwrites.cache.get(this.guildId)?.deny.has(CONNECT) ?? false, members };
+  }
+
+  async grantConnect(channelId: string, discordId: string, reason: string): Promise<void> {
+    const channel = await this.voiceChannel(channelId);
+    await this.overwritesOf(channel).edit(discordId, { Connect: true }, { reason });
+  }
+
+  async revokeConnect(channelId: string, discordId: string, reason: string, keepOtherBits: boolean): Promise<void> {
+    const overwrites = this.overwritesOf(await this.voiceChannel(channelId));
+    // Com outras permissões, `null` tira só o bit de Connect; sem elas, a sobrescrita inteira é da liberação do bot.
+    if (keepOtherBits) await overwrites.edit(discordId, { Connect: null }, { reason });
+    else await overwrites.delete(discordId, reason);
+  }
+
   /**
    * Fechar nega `Connect` para `@everyone` (cujo id de cargo é o id da guild) e libera cada inscrito;
    * abrir apaga as duas coisas. Mudar sobrescrita não mexe em quem já está conectado (PE10).
@@ -174,6 +248,22 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
       }
     }
     return { failed };
+  }
+
+  private overwritesOf(channel: VoiceChannelLike): PermissionOverwritesLike {
+    const overwrites = channel.permissionOverwrites;
+    if (!overwrites) throw Object.assign(new Error("Canal do evento sem sobrescritas de permissão"), { code: EVENT_VOICE_CHANNEL_INVALID });
+    return overwrites;
+  }
+
+  /** Canal apagado devolve `null` (o discord.js lança 10003 em alguns caminhos e `null` em outros). */
+  private async fetchChannelOrNull(guild: GuildLike, channelId: string): Promise<VoiceChannelLike | null> {
+    try {
+      return await guild.channels.fetch(channelId);
+    } catch (error) {
+      if ((error as { code?: unknown }).code === UNKNOWN_CHANNEL) return null;
+      throw error;
+    }
   }
 
   private async voiceChannel(channelId: string): Promise<VoiceChannelLike> {

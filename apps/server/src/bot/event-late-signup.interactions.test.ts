@@ -36,6 +36,9 @@ function fakeVoice() {
 
   const gateway: EventVoiceGateway = {
     waitingChannelId: WAITING,
+    readCallConnect: async () => null,
+    grantConnect: async () => {},
+    revokeConnect: async () => {},
     async createChannel() {
       const id = `9990000000000000${String(++seq).padStart(2, "0")}`;
       connected.set(id, new Set());

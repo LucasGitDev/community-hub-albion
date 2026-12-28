@@ -63,6 +63,9 @@ function fakeVoice() {
 
   const gateway: EventVoiceGateway = {
     waitingChannelId: WAITING,
+    readCallConnect: async () => null,
+    grantConnect: async () => {},
+    revokeConnect: async () => {},
     async createChannel(name) {
       if (fail.create) throw Object.assign(new Error("sem permissão"), { code: 50013 });
       const id = `9990000000000000${String(++seq).padStart(2, "0")}`;
