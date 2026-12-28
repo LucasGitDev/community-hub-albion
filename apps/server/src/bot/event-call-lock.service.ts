@@ -1,14 +1,16 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { getEvent, listEventSignupMembers, listTimelineUsers, type DbHandle, type TimelineUser } from "@albion-hub/db";
+import { getEvent, listEventSignupMembers, listTimelineUsers, listUserEventSignups, type DbHandle, type TimelineUser } from "@albion-hub/db";
 import type { EventDto } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError } from "../domain/discord-errors.js";
+import { DEFAULT_DISCORD_CALL_TIMEOUT_MS, withDeadline } from "../members/ban-role-removal.service.js";
+import type { MemberAccessHook } from "../members/member-access.hook.js";
 import { callAllowedDiscordIds, callLockTargets } from "../domain/event-call-menu.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { EventSignupsService } from "../events/event-signups.service.js";
 import { EventsService } from "../events/events.service.js";
 import { publishAfterCommit } from "../timeline/timeline-people.js";
-import { KeyedSerialQueue, withDeadline } from "./keyed-serial-queue.js";
+import { KeyedSerialQueue } from "./keyed-serial-queue.js";
 import { EVENT_VOICE_GATEWAY, type CallConnectSnapshot, type EventVoiceGateway, type MemberConnectOverwrite } from "./event-voice.gateway.js";
 
 /** Prazos do Discord: cada chamada de leitura ou de uma pessoa, e a operação de fechar ou abrir inteira. */
@@ -18,7 +20,7 @@ export interface EventCallTiming {
 }
 export const EVENT_CALL_TIMING = Symbol("EVENT_CALL_TIMING");
 /** 20 s por chamada (o discord.js já corta em 15 s). Fechar ou abrir manda uma escrita por inscrito: 120 s. */
-export const DEFAULT_EVENT_CALL_TIMING: EventCallTiming = { callTimeoutMs: 20_000, lockTimeoutMs: 120_000 };
+export const DEFAULT_EVENT_CALL_TIMING: EventCallTiming = { callTimeoutMs: DEFAULT_DISCORD_CALL_TIMEOUT_MS, lockTimeoutMs: 120_000 };
 
 /**
  * Permissão de entrada da call que acompanha a lista de inscritos (TASK-111, PE10 e ME1).
@@ -33,10 +35,12 @@ export const DEFAULT_EVENT_CALL_TIMING: EventCallTiming = { callTimeoutMs: 20_00
  *   linha na timeline, sem repetição (item 6).
  */
 @Injectable()
-export class EventCallLockService implements OnModuleInit, OnModuleDestroy {
+export class EventCallLockService implements OnModuleInit, OnModuleDestroy, MemberAccessHook {
   private readonly logger = new Logger("EventCallLock");
   private readonly queue = new KeyedSerialQueue();
   private readonly unsubscribe: (() => void)[] = [];
+  /** Gancho do banimento ainda rodando (é disparado sem `await`, então a fila sozinha não o enxerga). */
+  private accessInFlight = 0;
 
   constructor(
     private readonly events: EventsService,
@@ -73,9 +77,32 @@ export class EventCallLockService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Banir ou desbanir (TASK-111, gancho do MemberBanService). Em cada evento em andamento com canal em que a pessoa
+   * tem inscrição ativa, reaplica a regra só para ela: banido perde a liberação, desbanido com inscrição volta.
+   * Só lê o banco antes de enfileirar; quem chama não espera o Discord.
+   */
+  async accessChanged(userId: string): Promise<void> {
+    this.accessInFlight++;
+    try {
+      const withChannel = (await this.events.list({ status: ["running"] })).filter((e) => e.voiceChannelId);
+      if (withChannel.length === 0) return;
+      const active = await listUserEventSignups(this.handle.db, userId, withChannel.map((e) => e.id));
+      const involved = new Set(active.map((s) => s.eventId));
+      for (const event of withChannel) if (involved.has(event.id)) await this.afterListChange(event.id, [userId]);
+    } finally {
+      this.accessInFlight--;
+    }
+  }
+
   /** Quantas chaves (canais) têm trabalho pendente. Para teste. */
   get pendingChannels(): number {
     return this.queue.pendingKeys;
+  }
+
+  /** Trabalho ainda não terminado: canais na fila e gancho de banimento que ainda lê o banco. Para teste. */
+  get pendingWork(): number {
+    return this.queue.pendingKeys + this.accessInFlight;
   }
 
   /** Listener: decide se há o que reaplicar, enfileira e volta. Nunca espera o Discord. */

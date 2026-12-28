@@ -13,6 +13,7 @@ import { EventSignupInteractions } from "./event-signup.interactions.js";
 import { DISCORD_EVENT_CATEGORY_ID, DISCORD_WAITING_VOICE_CHANNEL_ID, DiscordJsEventVoiceGateway, EVENT_VOICE_GATEWAY } from "./event-voice.gateway.js";
 import { EventVoiceService } from "./event-voice.service.js";
 import { EventCallInteractions } from "./event-call.interactions.js";
+import { MEMBER_ACCESS_HOOK } from "../members/member-access.hook.js";
 import { DEFAULT_EVENT_CALL_TIMING, EVENT_CALL_TIMING, EventCallLockService } from "./event-call-lock.service.js";
 import { EventSummonService, SUMMON_CLOCK } from "./event-summon.service.js";
 import { EVENT_SUMMONER } from "../events/event-summoner.token.js";
@@ -110,6 +111,8 @@ export class BotModule {
         // TASK-111: a call fechada acompanha a lista de inscritos (PE10, ME1). Fila por canal e prazo por chamada.
         { provide: EVENT_CALL_TIMING, useValue: DEFAULT_EVENT_CALL_TIMING },
         EventCallLockService,
+        // TASK-111: banir ou desbanir passa pelo gancho e reaplica a liberação de quem está numa call fechada.
+        { provide: MEMBER_ACCESS_HOOK, useExisting: EventCallLockService },
         EventCallInteractions,
         // TASK-087: chamar no privado quem confirmou e não entrou na call (PE12 a PE16).
         { provide: SUMMON_CLOCK, useValue: () => new Date() },
@@ -129,7 +132,7 @@ export class BotModule {
       // EVENT_SUMMONER sai daqui para o endpoint do painel (TASK-087) chamar o mesmo serviço do menu da call.
       // DISCORD_GUILD_GATEWAY sai daqui para o banimento (TASK-113) tirar cargos. Antes ele não era exportado:
       // o AuthModule recebia null em silêncio e o cargo Membro nunca saía em produção.
-      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, BuffunfaEmojiService, EVENT_SUMMONER],
+      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, BuffunfaEmojiService, EVENT_SUMMONER, MEMBER_ACCESS_HOOK],
     };
   }
 }

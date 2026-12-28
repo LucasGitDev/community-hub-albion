@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DISCORD_CALL_TIMEOUT, KeyedSerialQueue, withDeadline } from "./keyed-serial-queue.js";
+import { DISCORD_CALL_TIMEOUT } from "../domain/discord-errors.js";
+import { withDeadline } from "../members/ban-role-removal.service.js";
+import { KeyedSerialQueue } from "./keyed-serial-queue.js";
 
 /** Promessa que só resolve quando o teste mandar: prova que um job espera o anterior. */
 function gate() {

@@ -1,19 +1,3 @@
-/** Código do erro quando uma chamada ao Discord passa do prazo dado por quem chama (TASK-111). */
-export const DISCORD_CALL_TIMEOUT = "DISCORD_CALL_TIMEOUT";
-
-/**
- * Corre a chamada contra um prazo. Quem perde a corrida recebe `DISCORD_CALL_TIMEOUT`; a promessa original
- * segue viva e, se resolver depois, o valor é descartado. O `catch` vazio impede rejeição sem dono.
- */
-export function withDeadline<T>(call: Promise<T>, ms: number): Promise<T> {
-  call.catch(() => {});
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(Object.assign(new Error(`Discord não respondeu em ${ms} ms`), { code: DISCORD_CALL_TIMEOUT })), ms);
-  });
-  return Promise.race([call, deadline]).finally(() => clearTimeout(timer));
-}
-
 /**
  * Fila serial **por chave** dentro do processo (TASK-111, item 5). Jobs da mesma chave rodam um de cada vez,
  * na ordem de chegada; chaves diferentes não esperam umas pelas outras. Um job que falha não trava o próximo,
