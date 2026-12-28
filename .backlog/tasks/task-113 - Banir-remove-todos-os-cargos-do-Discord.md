@@ -4,7 +4,7 @@ title: Banir remove todos os cargos do Discord
 status: In Progress
 assignee: []
 created_date: '2026-12-28 16:31'
-updated_date: '2026-12-28 16:40'
+updated_date: '2026-12-28 18:25'
 labels: []
 milestone: m-12
 dependencies:
@@ -55,3 +55,9 @@ Decisões BL1 e BL3 no doc-005. Hoje banir tira só o cargo Membro, e uma falha 
 <!-- SECTION:PLAN:BEGIN -->
 Banco: guardar os cargos removidos por banimento. Servidor: porta do Discord remove todos os cargos possíveis e devolve o que não saiu, com motivo; nova tentativa pelo painel; bot não devolve o cargo Membro a banido. Painel: diálogo de banir e de desbanir. Decisões BL1 e BL3.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Achado confirmado na main em 2026-12-28: o BotModule não exporta DISCORD_GUILD_GATEWAY, e o MemberBanService (AuthModule) recebe null por causa do @Optional. Hoje banir não tira nenhum cargo no Discord, nem o Membro. Corrigido no branch desta task.
+<!-- SECTION:NOTES:END -->
