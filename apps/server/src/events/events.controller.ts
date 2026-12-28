@@ -22,6 +22,7 @@ import {
   entryFeeEditable,
   entryFeeFrozenError,
   eventCancelSchema,
+  eventRoleSlotsSchema,
   eventCreateSchema,
   eventEntryFeeSchema,
   eventUpdateSchema,
@@ -29,6 +30,8 @@ import {
   firstIssue,
   isEventTransition,
   parseEventListQuery,
+  roleSlotsFrozenError,
+  roleSlotsReductionError,
   transitionError,
   EVENT_TRANSITIONS,
   EVENT_TRANSITION_ACTIONS,
@@ -51,6 +54,7 @@ import { EventsService } from "./events.service.js";
 type Auth = AuthorizedRequest["auth"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROLE_NOT_FOUND = "Role não encontrada neste evento.";
 
 function parseId(id: string): string {
   if (!UUID.test(id)) throw new BadRequestException("Id do evento inválido.");
@@ -175,6 +179,31 @@ export class EventsController {
     const updated = await this.events.setEntryFee(event.id, entryFee, auth.user.id);
     if (!updated) throw new NotFoundException("Evento não encontrado.");
     return updated;
+  }
+
+  /**
+   * Vagas de uma role do evento já criado (TASK-091, ME1 a ME5). `update` em `Event`: owner ou staff, o
+   * mesmo corte da taxa. Muda em rascunho, aberto, fechado e em andamento; finalizado, cancelado e
+   * arquivado recusam. Reduzir abaixo dos confirmados recusa com a frase que diz quantos precisam sair.
+   * Role de outro evento é 404: o id da role não vaza para o evento errado.
+   */
+  @Patch(":id/roles/:slotId/slots")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize("update", "Event")
+  async setRoleSlots(@Param("id") id: string, @Param("slotId") slotId: string, @Body() body: unknown, @CurrentAuth() auth: Auth): Promise<EventDto> {
+    const input = parseBody(eventRoleSlotsSchema, body);
+    const event = await this.load(id);
+    this.assertCan(auth, "update", event);
+    assertEventEditable(event);
+    if (!UUID.test(slotId)) throw new NotFoundException(ROLE_NOT_FOUND);
+    const result = await this.events.setRoleSlots(event.id, slotId, input.slots, auth.user.id);
+    if (result.ok) return result.event;
+    if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
+    if (result.reason === "unknown_role") throw new NotFoundException(ROLE_NOT_FOUND);
+    if (result.reason === "not_editable") throw new ConflictException(roleSlotsFrozenError(result.status));
+    if (result.reason !== "below_confirmed") throw new NotFoundException("Evento não encontrado.");
+    throw new ConflictException(roleSlotsReductionError(result));
   }
 
   /**

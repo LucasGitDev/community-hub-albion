@@ -3,6 +3,7 @@ import {
   applyEventTransition,
   changeEventDetails,
   changeEventEntryFee,
+  changeEventRoleSlots,
   closeDueEvents,
   createEvent,
   getEvent,
@@ -11,6 +12,7 @@ import {
   listTimelineUsers,
   listEvents,
   transferEventOwner,
+  type ChangeEventRoleSlotsResult,
   type CreateEventResult,
   type DbHandle,
   type EntryFeeRefund,
@@ -20,7 +22,7 @@ import {
   type EventTransitionResult,
   type TransferEventOwnerResult,
 } from "@albion-hub/db";
-import { EVENT_TRANSITIONS, formatAmount, type EventCreateInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
+import { EVENT_TRANSITIONS, formatAmount, type EventCreateInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventSignupDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineActor, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { ListenerSet } from "../members/listener-set.js";
@@ -77,6 +79,22 @@ export interface EventEditedEvent {
 
 export type EventEditedListener = (event: EventEditedEvent) => void | Promise<void>;
 
+/**
+ * Evento emitido depois do commit quando o número de vagas de uma role muda de verdade (TASK-091). Quem
+ * escuta refaz o embed uma vez; `promoted` vai junto para quem quiser avisar quem subiu da espera.
+ */
+export interface EventRoleSlotsChangedEvent {
+  event: EventDto;
+  slotId: string;
+  roleName: string;
+  before: number;
+  after: number;
+  promoted: EventSignupDto[];
+  actorUserId: string;
+}
+
+export type EventRoleSlotsChangedListener = (event: EventRoleSlotsChangedEvent) => void | Promise<void>;
+
 /** Ação e rótulo da timeline de cada campo editado (ME8: um registro por campo, com antes e depois). */
 const EDIT_FIELDS: Record<keyof EventEditableFields, { action: TimelineAction; label: string }> = {
   name: { action: "event.name_changed", label: "Nome" },
@@ -95,6 +113,7 @@ export class EventsService {
   private readonly logger = new Logger(EventsService.name);
   private readonly listeners = new ListenerSet<EventTransitionEvent>(this.logger, "Listener de transição de evento");
   private readonly editListeners = new ListenerSet<EventEditedEvent>(this.logger, "Listener de edição de evento");
+  private readonly roleSlotsListeners = new ListenerSet<EventRoleSlotsChangedEvent>(this.logger, "Listener de vagas de evento");
 
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
@@ -109,6 +128,11 @@ export class EventsService {
   /** Listener de correção de nome, descrição ou taxa (ME8). Retorna função pra remover. */
   onEventEdited(listener: EventEditedListener): () => void {
     return this.editListeners.add(listener);
+  }
+
+  /** Listener de mudança de vagas de role (TASK-091). Retorna função pra remover. */
+  onRoleSlotsChanged(listener: EventRoleSlotsChangedListener): () => void {
+    return this.roleSlotsListeners.add(listener);
   }
 
   /**
@@ -163,6 +187,39 @@ export class EventsService {
    */
   async setEntryFee(id: string, entryFee: bigint, actorUserId: string): Promise<EventDto | null> {
     return this.afterEdit(id, actorUserId, await changeEventEntryFee(this.handle.db, id, entryFee));
+  }
+
+  /**
+   * Muda o número de vagas de uma role do evento já criado (TASK-091, ME1 a ME5). Serviço único (doc-002):
+   * o painel e um comando futuro passam por aqui. Quem decide estado, role e recusa é a transação do repo.
+   *
+   * Só publica quando o número mudou de verdade. Depois do commit sai **um** registro na timeline (ator,
+   * evento, role, antes e depois, quem subiu da espera) e **um** aviso para refazer o embed. Quem subiu
+   * não ganha registro próprio (T8). Falha de timeline ou de listener é logada e não desfaz a mudança.
+   */
+  async setRoleSlots(eventId: string, slotId: string, slots: number, actorUserId: string): Promise<ChangeEventRoleSlotsResult> {
+    const result = await changeEventRoleSlots(this.handle.db, { eventId, slotId, slots });
+    if (!result.ok || !result.changed) return result;
+    await publishAfterCommit(this.timeline, this.logger, async () => {
+      const people = await loadTimelinePeople(this.handle.db, [actorUserId, ...result.promoted.map((p) => p.userId)]);
+      const promotedNames = result.promoted.map((p) => people.name(p.userId));
+      return {
+        action: "event.role_slots_changed",
+        summary: `Vagas alteradas: ${result.event.name} · ${result.roleName}`,
+        actor: people.actor(actorUserId),
+        target: { name: result.event.name, id: result.event.id },
+        recordId: result.event.id,
+        details: [
+          { name: "Role", value: result.roleName },
+          { name: "Antes", value: String(result.before) },
+          { name: "Depois", value: String(result.after) },
+          { name: "Promovidos da espera", value: promotedNames.length === 0 ? "ninguém" : String(promotedNames.length) },
+        ],
+        ...(promotedNames.length > 0 ? { list: { title: "Promovidos da espera", items: promotedNames } } : {}),
+      };
+    });
+    await this.roleSlotsListeners.emit({ event: result.event, slotId, roleName: result.roleName, before: result.before, after: result.after, promoted: result.promoted, actorUserId }, `evento ${eventId}`);
+    return result;
   }
 
   /**

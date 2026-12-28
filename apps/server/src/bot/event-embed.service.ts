@@ -71,6 +71,8 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
       this.events.onEventTransition((e) => this.sync(e.event.id)),
       // Nome, descrição ou taxa mudaram no painel (ME8): a original e as cópias mostram o valor novo.
       this.events.onEventEdited((e) => this.sync(e.event.id)),
+      // Vagas de uma role mudaram (TASK-091): uma atualização só, já com as vagas e quem subiu da espera.
+      this.events.onRoleSlotsChanged((e) => this.sync(e.event.id)),
       this.signups.onSignupChanged((e) => this.sync(e.eventId)),
     );
   }
