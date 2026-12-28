@@ -1,5 +1,6 @@
 import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import type { Database } from "./client.js";
+import { lockActorUser, applyBanToBlacklist, removeBanEntries, type BanBlacklistOutcome, type EntryRow } from "./blacklist-repo.js";
 import { sessions, userRoles, users } from "./schema.js";
 
 /**
@@ -21,10 +22,12 @@ export interface BanUserInput {
   userId: string;
   actorId: string;
   reason: string;
+  /** Texto do mural da blacklist (opcional, BL7). O motivo nunca vira mural sozinho. */
+  publicText?: string | null;
 }
 
 export type BanUserResult =
-  | { ok: true; discordId: string; sessionsRevoked: number; bannedAt: Date }
+  | { ok: true; discordId: string; sessionsRevoked: number; bannedAt: Date; blacklist: BanBlacklistOutcome }
   | { ok: false; reason: "not_found" | "already_banned" | "self" | "last_admin" | "protected_target" };
 
 /**
@@ -33,12 +36,21 @@ export type BanUserResult =
  * `revokeRoleGuarded`: dois banimentos concorrentes não podem deixar a comunidade sem admin.
  */
 export async function banUser(db: Database, input: BanUserInput): Promise<BanUserResult> {
-  const { userId, actorId, reason } = input;
+  const { userId, actorId, reason, publicText = null } = input;
   // Auto-banimento é sempre engano ou pegadinha: quem quer sair não precisa se banir.
   if (userId === actorId) return { ok: false, reason: "self" };
   return db.transaction(async (tx) => {
+    // Ordem de travas (ver blacklist-repo.ts): o ator antes do alvo, e os dois antes de qualquer chave da blacklist.
+    await lockActorUser(tx, actorId);
     const [target] = await tx
-      .select({ id: users.id, discordId: users.discordId, bannedAt: users.bannedAt })
+      .select({
+        id: users.id,
+        discordId: users.discordId,
+        discordUsername: users.discordUsername,
+        gameNick: users.gameNick,
+        albionPlayerId: users.albionPlayerId,
+        bannedAt: users.bannedAt,
+      })
       .from(users)
       .where(eq(users.id, userId))
       .for("update");
@@ -80,25 +92,38 @@ export async function banUser(db: Database, input: BanUserInput): Promise<BanUse
     const bannedAt = new Date();
     await tx.update(users).set({ bannedAt, bannedBy: actorId, banReason: reason, updatedAt: bannedAt }).where(eq(users.id, userId));
     const revoked = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
-    return { ok: true, discordId: target.discordId, sessionsRevoked: revoked.length, bannedAt };
+    // Blacklist na mesma transação (BL2): se o banimento vale, a entrada existe; se não vale, nenhuma das duas.
+    const blacklist = await applyBanToBlacklist(tx, {
+      userId,
+      actorId,
+      bannedAt,
+      reason,
+      publicText,
+      identity: { gameNick: target.gameNick, discordId: target.discordId, discordUsername: target.discordUsername, albionPlayerId: target.albionPlayerId },
+    });
+    return { ok: true, discordId: target.discordId, sessionsRevoked: revoked.length, bannedAt, blacklist };
   });
 }
 
-export type UnbanUserResult = { ok: true; discordId: string } | { ok: false; reason: "not_found" | "not_banned" };
+export type UnbanUserResult =
+  | { ok: true; discordId: string; removedBlacklistEntries: EntryRow[] }
+  | { ok: false; reason: "not_found" | "not_banned" };
 
 /**
  * Único caminho de volta. Não recria sessão: o desbanido entra de novo pelo login normal, e assim
  * "voltar a ter acesso" é sempre um login registrado, nunca uma sessão ressuscitada.
+ * Na mesma transação tira a entrada da blacklist que este banimento criou (BL3); a manual continua.
  */
-export async function unbanUser(db: Database, userId: string): Promise<UnbanUserResult> {
-  const [row] = await db
-    .update(users)
-    .set({ bannedAt: null, bannedBy: null, banReason: null, updatedAt: new Date() })
-    .where(and(eq(users.id, userId), isNotNull(users.bannedAt)))
-    .returning({ discordId: users.discordId });
-  if (row) return { ok: true, discordId: row.discordId };
-  const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId));
-  return { ok: false, reason: exists ? "not_banned" : "not_found" };
+export async function unbanUser(db: Database, userId: string, actorId: string | null = null): Promise<UnbanUserResult> {
+  return db.transaction(async (tx) => {
+    await lockActorUser(tx, actorId);
+    const [target] = await tx.select({ id: users.id, discordId: users.discordId, bannedAt: users.bannedAt }).from(users).where(eq(users.id, userId)).for("update");
+    if (!target) return { ok: false, reason: "not_found" };
+    if (!target.bannedAt) return { ok: false, reason: "not_banned" };
+    await tx.update(users).set({ bannedAt: null, bannedBy: null, banReason: null, updatedAt: new Date() }).where(and(eq(users.id, userId), isNotNull(users.bannedAt)));
+    const removedBlacklistEntries = await removeBanEntries(tx, { userId, actorId, bannedAt: target.bannedAt });
+    return { ok: true, discordId: target.discordId, removedBlacklistEntries };
+  });
 }
 
 /** Estado de banimento por id interno. `null` = conta ativa (ou inexistente). */

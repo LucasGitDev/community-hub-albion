@@ -52,6 +52,28 @@ export {
   type UnbanUserResult,
 } from "./bans-repo.js";
 export {
+  applyBanToBlacklist,
+  createManualEntry,
+  editEntry,
+  findBlacklistMatches,
+  getBlacklistEntry,
+  listBlacklistEntries,
+  normalizeInDatabase,
+  removeEntry,
+  type BanBlacklistOutcome,
+  type BanIdentity,
+  type BlacklistHit,
+  type BlacklistPersonInput,
+  type CreateManualEntryResult,
+  type EditEntryResult,
+  type EntryRow,
+  type IdentifierConflict,
+  type IdentifierKey,
+  type IdentifierRow,
+  type ListBlacklistQuery,
+  type RemoveEntryResult,
+} from "./blacklist-repo.js";
+export {
   BAN_ROLE_PENDING_REASON,
   listBanRolesOfEpisode,
   listCurrentBanRoles,
