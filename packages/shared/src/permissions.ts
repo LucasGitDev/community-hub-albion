@@ -137,6 +137,12 @@ export const canMarkPaidInGame = (ability: AppAbility, ownerUserId: string): boo
  */
 export const canManageAnyEvent = (ability: AppAbility): boolean => ability.can("manage", "Event");
 
+/**
+ * Enxerga as levas de **todos** os eventos (TASK-103): staff e admin, que distribuem sem condição de dono.
+ * Caller só tem `distribute` no próprio evento, então pergunta com `ownerId` vazio e não casa.
+ */
+export const canSettleAnyEvent = (ability: AppAbility): boolean => ability.can("distribute", asSubject("Event", { ownerId: "" }));
+
 /** Enxerga saque dos outros. A regra do membro é presa ao próprio `userId`, que nunca é vazio. */
 export const canReadAnyWithdrawal = (ability: AppAbility): boolean => ability.can("read", asSubject("Withdrawal", { userId: "" }));
 
