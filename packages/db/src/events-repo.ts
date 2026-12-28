@@ -15,7 +15,7 @@ import {
 import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
-import { refundEventEntryFees, type EntryFeeRefund } from "./entry-fee-repo.js";
+import { refundAllEventEntryFees, refundEventEntryFees, type EntryFeeRefund } from "./entry-fee-repo.js";
 import { memberNick } from "./member-nick.js";
 import { eventOwnerHistory, eventRoleSlots, eventSignups, eventTemplateRoles, eventTemplates, eventRoles as eventRolesCatalog, events, users } from "./schema.js";
 
@@ -285,10 +285,10 @@ export async function applyEventTransition(db: Database, id: string, to: EventSt
     // Estornos desta transição: saem na resposta para quem publica o lote depois do commit, sem reler o ledger.
     let refunds: EntryFeeRefund[] = [];
     if (to === "cancelled") {
-      // Devolve a taxa de entrada a **todos** os inscritos (F6-14) antes de derrubar a lista: depois do
-      // update as inscrições viram `cancelled` e não dá mais para saber quem estava dentro. Estorno
-      // apontando para a cobrança original, na mesma transação do cancelamento.
-      refunds = (await refundEventEntryFees(tx, id, ["confirmed", "waitlist"], ENTRY_FEE_REFUND_REASONS.cancelled)).refunds;
+      // Devolve a taxa de entrada a **todos** (F6-14), inclusive a de quem foi tirado no meio: o cancelamento
+      // olha as cobranças do evento, não só as linhas ativas, e cada lançamento volta uma vez só. Feito antes
+      // do update, na mesma transação. Estorno apontando para a cobrança original.
+      refunds = (await refundAllEventEntryFees(tx, id, ENTRY_FEE_REFUND_REASONS.cancelled)).refunds;
       await tx
         .update(eventSignups)
         .set({ status: "cancelled", position: 0, updatedAt: at })

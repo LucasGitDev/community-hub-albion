@@ -416,7 +416,7 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento (TASK-093, Post
   });
 
   describe("estorno no cancelamento (F6-14) depois de tudo isso", () => {
-    it("cada taxa volta no máximo uma vez; quem foi tirado e não voltou fica com a taxa (regra atual)", async () => {
+    it("cada taxa volta no máximo uma vez, inclusive a de quem foi tirado (F6-14)", async () => {
       const { id, tank, healer } = await openEvent(10n, "Cancelamento depois de tudo");
       const a = await user(100n); // Healer, confirmado no início; sai e volta com a mesma taxa
       const x = await user(100n); // Healer, confirmado no início; tirado e nunca volta
@@ -448,17 +448,77 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento (TASK-093, Post
 
       const cancelled = await applyEventTransition(handle.db, id, "cancelled", { reason: "teste" });
       if (!cancelled.ok) throw new Error("não cancelou");
-      expect(cancelled.refunds.map((x2) => x2.userId).sort()).toEqual([a.id, r.id, w.id].sort());
-      for (const member of [a, r, w]) expect(await balance(member.id)).toBe(100n);
-      // Quem foi tirado e não voltou: o cancelamento não olha para cancelado, então a taxa fica.
-      expect(await balance(x.id)).toBe(90n);
-      expect(await balance(t.id)).toBe(90n);
+      // F6-14: evento cancelado devolve a todos, inclusive quem foi tirado no meio (cada um uma vez).
+      expect(cancelled.refunds.map((x2) => x2.userId).sort()).toEqual([a.id, r.id, t.id, w.id, x.id].sort());
+      for (const member of [a, r, t, w, x]) expect(await balance(member.id)).toBe(100n);
       // Nenhuma taxa foi estornada duas vezes: cada cobrança tem no máximo um estorno.
       for (const member of [a, x, t, w, r]) {
         for (const entry of await feeEntriesOf(member.id)) {
           if (entry.kind === "entry_fee") expect(await reversalCountOf(entry.id)).toBeLessThanOrEqual(1);
         }
       }
+    });
+  });
+
+  describe("cancelamento devolve a quem saiu no meio, uma vez (F6-14)", () => {
+    it("quem foi tirado com o evento em andamento recebe a taxa de volta quando o evento é cancelado", async () => {
+      const { id, healer } = await openEvent(10n, "Tirado e cancelado");
+      const m = await user(100n);
+      await joinEventRole(handle.db, { eventId: id, userId: m.id, slotId: healer });
+      await start(id, new Date("2026-05-20T20:00:00.000Z"));
+      await removeEventSignup(handle.db, { eventId: id, userId: m.id, actorUserId: owner, at: new Date("2026-05-20T20:10:00.000Z") });
+      expect(await balance(m.id)).toBe(90n);
+      const cancelled = await applyEventTransition(handle.db, id, "cancelled", { reason: "teste" });
+      if (!cancelled.ok) throw new Error("não cancelou");
+      expect(await balance(m.id)).toBe(100n);
+      expect(cancelled.refunds).toEqual([{ userId: m.id, amount: 10n }]);
+    });
+
+    it("tirado, readicionado e cancelado: a taxa volta uma vez só, mesmo com duas linhas apontando para ela", async () => {
+      const { id, healer } = await openEvent(10n, "Tirado, readicionado e cancelado");
+      const m = await user(100n);
+      await joinEventRole(handle.db, { eventId: id, userId: m.id, slotId: healer });
+      await start(id, new Date("2026-05-21T20:00:00.000Z"));
+      await removeEventSignup(handle.db, { eventId: id, userId: m.id, actorUserId: owner, at: new Date("2026-05-21T20:10:00.000Z") });
+      const back = await addLateEventSignup(handle.db, { eventId: id, userId: m.id, slotId: healer, actorUserId: owner, at: new Date("2026-05-21T20:20:00.000Z") });
+      if (!back.ok) throw new Error(back.reason);
+      expect(back.charged).toBeNull();
+      const cancelled = await applyEventTransition(handle.db, id, "cancelled", { reason: "teste" });
+      if (!cancelled.ok) throw new Error("não cancelou");
+      expect(await balance(m.id)).toBe(100n);
+      expect(cancelled.refunds).toEqual([{ userId: m.id, amount: 10n }]);
+      const fees = (await feeEntriesOf(m.id)).filter((e) => e.kind === "entry_fee");
+      expect(fees).toHaveLength(1);
+      expect(await reversalCountOf(fees[0]!.id)).toBe(1);
+    });
+
+    it("quem saiu antes do início (taxa já estornada) não recebe de novo no cancelamento", async () => {
+      const { id, healer } = await openEvent(10n, "Saiu antes e cancelado");
+      const m = await user(100n);
+      await joinEventRole(handle.db, { eventId: id, userId: m.id, slotId: healer });
+      await leaveEvent(handle.db, { eventId: id, userId: m.id });
+      expect(await balance(m.id)).toBe(100n);
+      const cancelled = await applyEventTransition(handle.db, id, "cancelled", { reason: "teste" });
+      if (!cancelled.ok) throw new Error("não cancelou");
+      expect(cancelled.refunds).toEqual([]);
+      expect(await balance(m.id)).toBe(100n);
+      const [fee] = (await feeEntriesOf(m.id)).filter((e) => e.kind === "entry_fee");
+      expect(await reversalCountOf(fee!.id)).toBe(1);
+    });
+
+    it("trocou de role duas vezes: as três linhas copiam a mesma taxa e ela volta uma vez", async () => {
+      const { id, tank, healer } = await openEvent(10n, "Trocou duas vezes");
+      const m = await user(100n);
+      await joinEventRole(handle.db, { eventId: id, userId: m.id, slotId: healer });
+      await moveEventSignup(handle.db, { eventId: id, userId: m.id, target: { kind: "role", slotId: tank }, actorUserId: owner });
+      await moveEventSignup(handle.db, { eventId: id, userId: m.id, target: { kind: "role", slotId: healer }, actorUserId: owner });
+      expect(await balance(m.id)).toBe(90n);
+      const cancelled = await applyEventTransition(handle.db, id, "cancelled", { reason: "teste" });
+      if (!cancelled.ok) throw new Error("não cancelou");
+      expect(cancelled.refunds).toEqual([{ userId: m.id, amount: 10n }]);
+      expect(await balance(m.id)).toBe(100n);
+      const [fee] = (await feeEntriesOf(m.id)).filter((e) => e.kind === "entry_fee");
+      expect(await reversalCountOf(fee!.id)).toBe(1);
     });
   });
 

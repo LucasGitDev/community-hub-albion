@@ -2,7 +2,7 @@ import { NO_ENTRY_FEE, type EventSignupStatus } from "@albion-hub/shared";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { EventTx } from "./events-repo.js";
 import { reverseLedgerEntry } from "./ledger-repo.js";
-import { eventSignups } from "./schema.js";
+import { eventSignups, ledgerEntries } from "./schema.js";
 
 /**
  * Devolução da taxa de entrada (TASK-058, F6-13/F6-14).
@@ -34,8 +34,9 @@ export interface EntryFeeRefund {
 }
 
 /**
- * Estorna a taxa de todo mundo nos estados pedidos de um evento — o cancelamento devolve a todos (F6-14),
- * e o start devolve a quem ficou na espera (ver `applyEventTransition`). Devolve o total devolvido, a
+ * Estorna a taxa de quem está nos estados pedidos de um evento. Hoje só o início usa (devolve a quem ficou na
+ * espera, F6-42, ver `applyEventTransition`). O cancelamento usa `refundAllEventEntryFees`, que cobre também
+ * quem foi tirado (F6-14). Devolve o total devolvido, a
  * quantas pessoas e cada estorno gravado, para quem chamou publicar o lote sem uma segunda leitura.
  */
 export async function refundEventEntryFees(
@@ -56,5 +57,41 @@ export async function refundEventEntryFees(
     total += refunded;
     refunds.push({ userId: row.userId, amount: refunded });
   }
+  return { total, people: refunds.length, refunds };
+}
+
+/**
+ * Estorna a taxa de **todas** as inscrições do evento que ainda têm cobrança aberta, inclusive as canceladas
+ * (TASK-093, F6-14): quem foi tirado com o evento em andamento também recebe de volta quando o evento é
+ * cancelado. Usado só pelo cancelamento; o início devolve só à espera (`refundEventEntryFees`).
+ *
+ * Uma cobrança pode estar em várias linhas (troca de role e readição copiam o `fee_entry_id`), então a
+ * deduplicação é feita **antes** do estorno: uma linha por lançamento, e um estorno por lançamento que
+ * ainda não tem `reversal_of`. Não depende do erro do índice único para ser correto (ele continua como
+ * rede de segurança). A lista devolvida tem **uma entrada por pessoa**, com o total dela.
+ */
+export async function refundAllEventEntryFees(tx: EventTx, eventId: string, reason: string): Promise<{ total: bigint; people: number; refunds: EntryFeeRefund[] }> {
+  const rows = await tx
+    .select({ userId: eventSignups.userId, feeEntryId: eventSignups.feeEntryId })
+    .from(eventSignups)
+    .where(and(eq(eventSignups.eventId, eventId), isNotNull(eventSignups.feeEntryId)));
+  const ownerOf = new Map<string, string>();
+  for (const row of rows) if (row.feeEntryId && !ownerOf.has(row.feeEntryId)) ownerOf.set(row.feeEntryId, row.userId);
+  const entryIds = [...ownerOf.keys()];
+  if (entryIds.length === 0) return { total: NO_ENTRY_FEE, people: 0, refunds: [] };
+
+  const reversed = await tx.select({ reversalOf: ledgerEntries.reversalOf }).from(ledgerEntries).where(inArray(ledgerEntries.reversalOf, entryIds));
+  const alreadyReversed = new Set(reversed.map((r) => r.reversalOf));
+
+  const byUser = new Map<string, bigint>();
+  let total = NO_ENTRY_FEE;
+  for (const [entryId, userId] of ownerOf) {
+    if (alreadyReversed.has(entryId)) continue;
+    const refunded = await refundEntryFee(tx, entryId, reason);
+    if (refunded === null) continue;
+    total += refunded;
+    byUser.set(userId, (byUser.get(userId) ?? NO_ENTRY_FEE) + refunded);
+  }
+  const refunds = [...byUser].map(([userId, amount]) => ({ userId, amount }));
   return { total, people: refunds.length, refunds };
 }
