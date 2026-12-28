@@ -3,7 +3,7 @@ id: doc-005
 title: Decisões v1
 type: specification
 created_date: '2026-09-15 03:22'
-updated_date: '2026-09-21 15:06'
+updated_date: '2026-12-28 13:25'
 ---
 Resultado do grill (R1–R3, 2026-09-15). Referência pra specs e tasks.
 
@@ -327,3 +327,18 @@ fazer conta na mão. O que ele sabe é **quanto cada um participou**.
 | PE16 | Isso **substitui** o "chamar os ausentes" da PE9, que era menção no chat: a ação passa a ser privado com resumo no chat da call. |
 
 | PE17 | Aceitar alguém no meio **cobra a taxa de entrada** dele normalmente (decisão do usuário, 2026-09-21). É a única cobrança do sistema iniciada por outra pessoa, e Buffunfa não tem saque — o conserto de um engano é `/api/maintenance/buffunfa`. Quem aceita precisa saber que o evento tem taxa; a recusa por saldo insuficiente **não mostra o saldo do alvo** a quem clicou (achado do security review da TASK-086). |
+
+## Maleabilidade do evento (2026-12-28)
+
+Pedido do usuário: servidores parecidos fazem tudo na mão, por mensagem e tópico, justamente para poder mudar vagas, roles e o resto a qualquer hora. ME1 e ME2 são dele; ME3 a ME8 são o detalhamento proposto pelo agent ao criar as tasks, e podem ser revistas antes da implementação.
+
+| # | Decisão |
+|---|---|
+| ME1 | **O evento é editável na mão, inclusive rodando.** Regra nova só trava o que mexe em lançamento já feito, apaga histórico ou tira alguém da vaga sem ninguém ter pedido. No resto, o caller do evento e a staff decidem. |
+| ME2 | **Prêmio em Buffunfa o mais explícito possível**: por role, no embed do Discord e no painel, desde antes de a pessoa se inscrever, junto da condição para receber (90% de presença). |
+| ME3 | Vagas por role sobem e descem em rascunho, aberto, fechado e em andamento. Reduzir abaixo do número de confirmados é **recusado**, dizendo quantos precisam sair antes: o sistema não escolhe quem perde a vaga. |
+| ME4 | Abrir vaga **antes do início** promove a espera daquela role, em ordem e sem nova cobrança (a taxa foi paga ao entrar na espera). |
+| ME5 | Abrir vaga **com o evento em andamento não promove sozinho**: o início já devolveu a taxa de quem estava na espera (F6-42). O caller escolhe quem entra; a taxa é cobrada como na PE17 e a presença conta do aceite, como na PE8. |
+| ME6 | Roles podem ser adicionadas, renomeadas e removidas só naquele evento, sem tocar no template. Remover exige que não haja inscrição ativa na role e **não apaga** o histórico de inscrições canceladas. |
+| ME7 | Horário de início e de fechamento são editáveis até o evento começar, e inscrição fechada pode ser **reaberta** antes do início. |
+| ME8 | Toda mudança manual atualiza o embed e publica na timeline o valor anterior e o novo. |
