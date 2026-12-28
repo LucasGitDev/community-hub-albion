@@ -7,6 +7,7 @@ import { DbModule } from "./db/db.module.js";
 import { EconomyModule } from "./economy/economy.module.js";
 import { EventsModule } from "./events/events.module.js";
 import { HealthController } from "./health/health.controller.js";
+import { VersionController } from "./health/version.controller.js";
 import { MaintenanceModule } from "./maintenance/maintenance.module.js";
 import { MembersModule } from "./members/members.module.js";
 import type { MemberImporter } from "./members/member-importer.token.js";
@@ -40,7 +41,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), EconomyModule.register(env), AuthModule.register(env, options.memberImporter), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env), CleanupModule.register()] : []), ...maintenance(env)],
-      controllers: [HealthController],
+      controllers: [HealthController, VersionController],
     };
   }
 }
