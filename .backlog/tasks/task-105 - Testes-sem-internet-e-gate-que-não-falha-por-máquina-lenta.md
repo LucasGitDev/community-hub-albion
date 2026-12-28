@@ -4,7 +4,7 @@ title: Testes sem internet e gate que não falha por máquina lenta
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:50'
-updated_date: '2026-12-28 15:05'
+updated_date: '2026-12-28 15:40'
 labels: []
 milestone: m-12
 dependencies: []
@@ -30,6 +30,8 @@ Trazido da albion-tesouraria (scripts/vitest-block-network.mjs, scripts/quality-
 - [ ] #2 O gate não deixa o Mac dormir enquanto roda e funciona igual no Linux
 - [ ] #3 O teste da imagem espera até 90 segundos antes de reprovar
 - [ ] #4 Um teste garante que serviço opcional fornecido pelo bot está exportado para quem o usa
+- [ ] #5 O e2e roda num banco próprio, criado e apagado a cada rodada, mesmo com vários gates ao mesmo tempo ou uma rodada interrompida
+- [ ] #6 O resumo do gate nunca usa resultado de e2e de uma rodada anterior: se o relatório desta rodada não foi gravado, diz isso
 <!-- AC:END -->
 
 ## Definition of Done
@@ -49,4 +51,6 @@ Trazido da albion-tesouraria (scripts/vitest-block-network.mjs, scripts/quality-
 
 <!-- SECTION:NOTES:BEGIN -->
 Visto na TASK-102: uma rodada do gate reprovou por um 404 pontual em version.controller.test.ts, sem relação com a mudança, e não se repetiu. Investigar se é corrida na subida do app de teste.
+
+Origem dos dois critérios novos, no gate da TASK-091 em 2026-12-28: o e2e usa direto o banco de TEST_DATABASE_URL, que acumulou 2312 membros e um nick pendente de uma rodada interrompida; dois testes sem relação com a mudança falharam. No mesmo gate o relator JSON do Playwright quebrou com 'RangeError: Invalid string length', e o resumo mostrou '6 ok, 0 falha', lido do arquivo de uma rodada anterior. A causa provável do RangeError é o tamanho dos screenshots anexados; não foi confirmada.
 <!-- SECTION:NOTES:END -->
