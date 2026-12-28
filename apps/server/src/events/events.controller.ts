@@ -150,7 +150,7 @@ export class EventsController {
     const event = await this.load(id);
     this.assertCan(auth, "update", event);
     assertEventEditable(event);
-    const updated = await this.events.update(event.id, parseBody(eventUpdateSchema, body));
+    const updated = await this.events.update(event.id, parseBody(eventUpdateSchema, body), auth.user.id);
     if (!updated) throw new NotFoundException("Evento não encontrado.");
     return updated;
   }
@@ -172,7 +172,7 @@ export class EventsController {
     this.assertCan(auth, "update", event);
     assertEventEditable(event);
     if (!entryFeeEditable(event.status)) throw new ConflictException(entryFeeFrozenError(event.status));
-    const updated = await this.events.setEntryFee(event.id, entryFee);
+    const updated = await this.events.setEntryFee(event.id, entryFee, auth.user.id);
     if (!updated) throw new NotFoundException("Evento não encontrado.");
     return updated;
   }

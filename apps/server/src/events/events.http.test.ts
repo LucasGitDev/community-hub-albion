@@ -430,6 +430,32 @@ describe.skipIf(!baseUrl)("eventos e máquina de estados HTTP (TASK-021, Q9/Q21/
     });
   });
 
+  describe("correção pelo painel na timeline (TASK-095, ME8)", () => {
+    it("PATCH de nome e PATCH de taxa publicam com o ator de quem salvou; salvar igual não publica", async () => {
+      const event = await createdBy(caller, { name: "Corrigir nome" });
+      timeline.clear();
+      expect((await send("patch", `/api/events/${event.id}`, caller, { name: "Nome corrigido", description: null })).status).toBe(200);
+      expect(timeline.only("event.name_changed")).toMatchObject({
+        actor: { kind: "user", userId: callerId },
+        recordId: event.id,
+        details: [
+          { name: "Antes", value: "Corrigir nome" },
+          { name: "Depois", value: "Nome corrigido" },
+        ],
+      });
+      expect((await send("patch", `/api/events/${event.id}/entry-fee`, caller, { entryFee: "15" })).status).toBe(200);
+      expect(timeline.only("event.entry_fee_changed")).toMatchObject({
+        actor: { kind: "user", userId: callerId },
+        recordId: event.id,
+        details: [{ name: "Antes" }, { name: "Depois", value: "15 BUF" }],
+      });
+      timeline.clear();
+      expect((await send("patch", `/api/events/${event.id}`, caller, { name: "Nome corrigido", description: null })).status).toBe(200);
+      expect((await send("patch", `/api/events/${event.id}/entry-fee`, caller, { entryFee: "15" })).status).toBe(200);
+      expect(timeline.entries).toEqual([]);
+    });
+  });
+
   describe("arquivamento (TASK-044, Q26 revisada)", () => {
     /** Leva um evento novo até `finished` pelo caminho da máquina. */
     const finished = async (name = "Para arquivar") => {
