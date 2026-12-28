@@ -201,7 +201,8 @@ function StaffRow({ w, onDone, onConflict }: RowProps) {
           )}
           <MemberContext w={w} />
           <WithdrawalTimeline w={w} />
-          {w.decisionNote && (
+          {/* No desfeito a nota automática diria "pago no jogo" numa linha que não está paga: fica só o motivo. */}
+          {w.status !== "reversed" && w.decisionNote && (
             <p className={cn("border-l-2 pl-3 text-sm", w.status === "rejected" ? "border-destructive/60" : "border-border")}>
               {w.status === "rejected" && <span className="font-medium">Motivo: </span>}
               {w.decisionNote}
@@ -315,12 +316,17 @@ function MemberContext({ w }: { w: QueueItem }) {
 
 /** Quando foi pedido, quem decidiu e quem entregou: a história do pedido numa linha. */
 function WithdrawalTimeline({ w }: { w: QueueItem }) {
+  if (w.status === "reversed")
+    return (
+      <p className="text-sm text-muted-foreground">
+        Marcado como pago no jogo em {formatDateTime(w.settledAt!)}. Desfeito em {formatDateTime(w.reversedAt!)}.
+      </p>
+    );
   return (
     <p className="text-sm text-muted-foreground">
       Pedido em {formatDateTime(w.createdAt)}
       {w.decidedAt && `. ${w.status === "rejected" ? "Recusado" : "Aprovado"} em ${formatDateTime(w.decidedAt)}`}
-      {w.settledAt && `. ${w.status === "reversed" ? "Marcado como pago no jogo" : "Entregue"} em ${formatDateTime(w.settledAt)}`}
-      {w.reversedAt && `. Desfeito em ${formatDateTime(w.reversedAt)}`}
+      {w.settledAt && `. Entregue em ${formatDateTime(w.settledAt)}`}
     </p>
   );
 }
