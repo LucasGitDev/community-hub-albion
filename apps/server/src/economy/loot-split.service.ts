@@ -7,6 +7,7 @@ import {
   hasDraftLootSplit,
   listEventLootSplits,
   listEventPresence,
+  previewLootSplitReversal,
   reverseLootSplit,
   reversePaidInGame,
   setEventFee,
@@ -15,7 +16,9 @@ import {
   type ConfirmLootSplitResult,
   type CreateLootSplitResult,
   type DbHandle,
+  type LootSplitReversalPreview,
   type PaidInGameWithdrawal,
+  type PreviewLootSplitReversalResult,
   type ReverseLootSplitResult,
   type ReversePaidInGameResult,
   type SetEventPresenceResult,
@@ -27,6 +30,7 @@ import {
   formatAmount,
   formatShare,
   splitConfirmRefusalMessage,
+  type LootSplitReversalPreviewDto,
   type EventDto,
   type EventFee,
   type EventPresenceUpdateInput,
@@ -66,6 +70,24 @@ export type CreateDraftResult = CreateLootSplitResult;
 export function splitStatusError(status: EventDto["status"]): string {
   if (status === "cancelled") return "O evento foi cancelado: não dá para criar loot split nele.";
   return `O evento está ${eventStatusLabel(status)}. O loot split só é criado depois que o evento é finalizado.`;
+}
+
+/** Prévia do estorno já em DTO (valores como string), ou a recusa que a rota traduz para 409. */
+export type ReversalPreviewOutcome = { ok: true; preview: LootSplitReversalPreviewDto } | Exclude<PreviewLootSplitReversalResult, { ok: true }>;
+
+function toReversalPreviewDto(preview: LootSplitReversalPreview): LootSplitReversalPreviewDto {
+  return {
+    people: preview.people.map((p) => ({
+      userId: p.userId,
+      nick: p.nick,
+      creditSilver: p.creditSilver.toString(),
+      paidInGameSilver: p.paidInGameSilver.toString(),
+      balanceSilver: p.balanceSilver.toString(),
+      balanceAfterSilver: p.balanceAfterSilver.toString(),
+    })),
+    totalCreditSilver: preview.totalCreditSilver.toString(),
+    totalPaidInGameSilver: preview.totalPaidInGameSilver.toString(),
+  };
 }
 
 /** Arquivar com rascunho aberto trancaria prata que ninguém mais poderia distribuir (TASK-044, AC#4). */
@@ -258,11 +280,22 @@ export class LootSplitService implements OnModuleInit {
     });
   }
 
+  /**
+   * Prévia do estorno (TASK-098): o que sai e o que volta, por pessoa, sem gravar nada. Arquivado recusa com a
+   * mesma frase do estorno, para a tela não abrir uma prévia que o servidor não vai aceitar.
+   */
+  async reversalPreview(event: EventDto, splitId: string): Promise<ReversalPreviewOutcome> {
+    assertEventEditable(event);
+    const result = await previewLootSplitReversal(this.handle.db, splitId);
+    if (!result.ok) return result;
+    return { ok: true, preview: toReversalPreviewDto(result.preview) };
+  }
+
   /** Única correção de um split confirmado (Q24): estorna todos os lançamentos dele, nunca edita. */
   async reverse(event: EventDto, splitId: string, reason: string, actorUserId: string | null): Promise<ReverseLootSplitResult> {
     assertEventEditable(event);
     const result = await reverseLootSplit(this.handle.db, splitId, { reason, actorUserId });
-    if (result.ok) await this.publishReversed(event, splitId, reason, result.reversed, actorUserId);
+    if (result.ok) await this.publishReversed(event, splitId, reason, result, actorUserId);
     return result;
   }
 
@@ -297,9 +330,32 @@ export class LootSplitService implements OnModuleInit {
     });
   }
 
-  private publishReversed(event: EventDto, splitId: string, reason: string, reversed: number, actorUserId: string | null): Promise<void> {
+  /**
+   * Timeline (TASK-098, AC#6): **um** registro por leva estornada, com quem estornou, o motivo, o total da
+   * leva e uma linha por pessoa. Quem teve o "pago no jogo" desfeito aparece na própria linha, com o que
+   * voltou à carteira, para a auditoria não parecer um estorno que saiu do nada.
+   */
+  private publishReversed(
+    event: EventDto,
+    splitId: string,
+    reason: string,
+    result: Extract<ReverseLootSplitResult, { ok: true }>,
+    actorUserId: string | null,
+  ): Promise<void> {
     return publishAfterCommit(this.timeline, TIMELINE_LOGGER, async () => {
-      const [people, split] = await Promise.all([loadTimelinePeople(this.handle.db, [actorUserId]), getLootSplit(this.handle.db, splitId)]);
+      const ids = [actorUserId, ...result.credits.map((c) => c.userId), ...result.paidInGame.map((p) => p.userId)];
+      const [people, split] = await Promise.all([loadTimelinePeople(this.handle.db, ids), getLootSplit(this.handle.db, splitId)]);
+      const takenByUser = new Map<string, bigint>();
+      for (const credit of result.credits) takenByUser.set(credit.userId, (takenByUser.get(credit.userId) ?? 0n) + credit.amount);
+      const returnedByUser = new Map<string, bigint>();
+      for (const paid of result.paidInGame) returnedByUser.set(paid.userId, (returnedByUser.get(paid.userId) ?? 0n) + paid.amount);
+      const userIds = [...new Set([...takenByUser.keys(), ...returnedByUser.keys()])];
+      const items = userIds.map((userId) => {
+        const taken = takenByUser.get(userId) ?? 0n;
+        const returned = returnedByUser.get(userId);
+        const base = `${people.name(userId)}: sai ${formatAmount(taken, "silver")}`;
+        return returned ? `${base}; pago no jogo desfeito, volta ${formatAmount(returned, "silver")}` : base;
+      });
       return {
         action: "economy.loot_split_reversed" as const,
         summary: `Loot split estornado: ${event.name}`,
@@ -309,8 +365,9 @@ export class LootSplitService implements OnModuleInit {
         recordId: splitId,
         details: [
           { name: "Motivo", value: reason },
-          { name: "Lançamentos estornados", value: String(reversed) },
+          { name: "Lançamentos estornados", value: String(result.reversed + result.paidInGame.length) },
         ],
+        ...(items.length > 0 ? { list: { title: "Pessoas", items } } : {}),
       };
     });
   }
@@ -324,7 +381,7 @@ export class LootSplitService implements OnModuleInit {
 
 /** Toda recusa possível de editar, confirmar ou estornar um split. */
 export type SplitWriteRefusal = Exclude<
-  UpdateLootSplitResult | ConfirmLootSplitResult | ReverseLootSplitResult | ReversePaidInGameResult | SetEventPresenceResult,
+  UpdateLootSplitResult | ConfirmLootSplitResult | ReverseLootSplitResult | ReversePaidInGameResult | SetEventPresenceResult | PreviewLootSplitReversalResult,
   { ok: true }
 >;
 
@@ -346,6 +403,8 @@ export function splitWriteError(result: SplitWriteRefusal): string {
       return "Este loot split ainda é rascunho: não há lançamento para estornar.";
     case "already_reversed":
       return "Os lançamentos deste loot split já foram estornados.";
+    case "actor_required":
+      return "Esta leva tem pago no jogo para desfazer, e o estorno precisa de quem o fez. Estorne pelo painel.";
     case "refused":
       return splitConfirmRefusalMessage(result.refusal);
     case "not_found":

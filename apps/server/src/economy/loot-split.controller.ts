@@ -13,6 +13,7 @@ import {
   type Action,
   type EventDto,
   type LootSplitDto,
+  type LootSplitReversalPreviewDto,
   type SplitPresenceDto,
 } from "@albion-hub/shared";
 import type { Response } from "express";
@@ -246,6 +247,26 @@ export class LootSplitController {
     const result = await this.splits.reverse(event, split.id, reason, auth.user.id);
     if (!result.ok) this.refuse(result);
     return { reversed: result.reversed, split: (await this.splits.get(split.id))! };
+  }
+
+  /**
+   * Prévia do estorno (TASK-098): por pessoa, o que sai da carteira, o que volta do pago no jogo e o saldo
+   * antes e depois. Mesma permissão do estorno (`manage` em `LootSplit`), então quem não pode estornar
+   * também não lê a prévia. Não grava nada.
+   */
+  @Get("splits/:splitId/reversal-preview")
+  @Authorize("manage", "LootSplit")
+  async reversalPreview(
+    @Param("eventId") eventId: string,
+    @Param("splitId") splitId: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<LootSplitReversalPreviewDto> {
+    const event = await this.load(eventId);
+    const split = await this.loadSplit(event, splitId);
+    const result = await this.splits.reversalPreview(event, split.id);
+    if (!result.ok) this.refuse(result);
+    res.setHeader("Cache-Control", "no-store");
+    return result.preview;
   }
 
   /**

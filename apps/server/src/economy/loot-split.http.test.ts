@@ -3,14 +3,17 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import {
   createDb,
+  approveWithdrawal,
   createSession,
   getLedgerBalance,
   grantRole,
   listLedgerEntriesByReference,
   listWithdrawals,
+  requestWithdrawal,
   runMigrations,
   schema,
   setEventVoiceChannelId,
+  settleWithdrawal,
   upsertUserByDiscordId,
   type DbHandle,
 } from "@albion-hub/db";
@@ -682,6 +685,119 @@ describe.skipIf(!baseUrl)("loot split HTTP (TASK-027)", () => {
         const res = await reverse(staff, event.id, split.id);
         expect(res.status).toBe(409);
         expect(res.body.message).toBe("Este loot split ainda é rascunho: não há lançamento para estornar.");
+      });
+    });
+
+    /** Estorno pelo painel (TASK-098): prévia, 403/409, e a timeline com o pago no jogo desfeito. */
+    describe("estorno da leva com pago no jogo (TASK-098)", () => {
+      const preview = (cookie: string | null, eventId: string, splitId: string) => {
+        const req = http().get(`/api/events/${eventId}/splits/${splitId}/reversal-preview`);
+        if (cookie) req.set("Cookie", cookie);
+        return req;
+      };
+      const confirmPaid = (eventId: string, splitId: string, paidInGameLineIds: string[]) =>
+        send("post", `/api/events/${eventId}/splits/${splitId}/confirm`, caller, { paidInGameLineIds });
+
+      it("prévia e estorno são só da staff: caller e membro levam 403, sem sessão é 401, e nada muda", async () => {
+        const { event, split } = await drafted();
+        expect((await confirm(caller, event.id, split.id)).status).toBe(200);
+        const antes = await getLedgerBalance(handle.db, membroId, "silver");
+        expect((await preview(null, event.id, split.id)).status).toBe(401);
+        expect((await preview(caller, event.id, split.id)).status).toBe(403);
+        expect((await preview(member, event.id, split.id)).status).toBe(403);
+        expect((await reverse(caller, event.id, split.id)).status).toBe(403);
+        expect((await reverse(member, event.id, split.id)).status).toBe(403);
+        expect(await getLedgerBalance(handle.db, membroId, "silver")).toBe(antes);
+        expect((await reverse(staff, event.id, split.id)).status).toBe(200);
+      });
+
+      it("prévia por pessoa bate com o saldo que o estorno deixa, e é leitura: não grava nada (AC#4, AC#5)", async () => {
+        const { event, split } = await drafted("1000000", { type: "percent", value: "1000" });
+        const res = await confirmPaid(event.id, split.id, [split.lines[0]!.id]);
+        expect(res.status).toBe(200);
+        const antes = await Promise.all([membroId, callerId].map((id) => getLedgerBalance(handle.db, id, "silver")));
+        const lidas = await preview(staff, event.id, split.id);
+        expect(lidas.status).toBe(200);
+        expect(lidas.headers["cache-control"]).toBe("no-store");
+        expect(await Promise.all([membroId, callerId].map((id) => getLedgerBalance(handle.db, id, "silver")))).toEqual(antes);
+
+        const pessoas = lidas.body.people as { userId: string; creditSilver: string; paidInGameSilver: string; balanceSilver: string; balanceAfterSilver: string }[];
+        expect(pessoas.map((p) => p.userId).sort()).toEqual([membroId, callerId].sort());
+        // Pago no jogo nos dois: o saldo de hoje já inclui o crédito e o débito, então não muda com o estorno.
+        expect(pessoas.find((p) => p.userId === membroId)).toMatchObject({ creditSilver: "900000", paidInGameSilver: "900000", balanceAfterSilver: pessoas.find((p) => p.userId === membroId)!.balanceSilver });
+        expect(pessoas.find((p) => p.userId === callerId)).toMatchObject({ creditSilver: "100000", paidInGameSilver: "100000", balanceAfterSilver: pessoas.find((p) => p.userId === callerId)!.balanceSilver });
+        expect(lidas.body).toMatchObject({ totalCreditSilver: "1000000", totalPaidInGameSilver: "1000000" });
+
+        const estorno = await reverse(staff, event.id, split.id);
+        expect(estorno.status).toBe(200);
+        for (const p of pessoas) expect(await getLedgerBalance(handle.db, p.userId, "silver")).toBe(BigInt(p.balanceAfterSilver));
+      });
+
+      it("prévia mostra quem ficará devendo e quanto: prata na carteira já sacada pela fila (AC#4)", async () => {
+        const { event, split } = await drafted("1000000");
+        const saldoAntes = await getLedgerBalance(handle.db, membroId, "silver");
+        expect((await confirm(caller, event.id, split.id)).status).toBe(200);
+        const staffId = (await upsertUserByDiscordId(handle.db, { discordId: "740000000000000001", discordUsername: "u001" })).id;
+        const pedido = await requestWithdrawal(handle.db, { userId: membroId, amount: 1_000_000n });
+        if (!pedido.ok) throw new Error(JSON.stringify(pedido));
+        expect(await approveWithdrawal(handle.db, pedido.withdrawal.id, { actorUserId: staffId })).toMatchObject({ ok: true });
+        expect(await settleWithdrawal(handle.db, pedido.withdrawal.id, { actorUserId: staffId, note: "pago em prata" })).toMatchObject({ ok: true });
+        expect(await getLedgerBalance(handle.db, membroId, "silver")).toBe(saldoAntes);
+        const lidas = await preview(staff, event.id, split.id);
+        expect(lidas.status).toBe(200);
+        const membro = (lidas.body.people as { userId: string; creditSilver: string; paidInGameSilver: string; balanceSilver: string; balanceAfterSilver: string }[]).find((p) => p.userId === membroId)!;
+        expect(membro).toMatchObject({ creditSilver: "1000000", paidInGameSilver: "0", balanceSilver: String(saldoAntes) });
+        expect(membro.balanceAfterSilver).toBe(String(saldoAntes - 1_000_000n));
+        expect((await reverse(staff, event.id, split.id)).status).toBe(200);
+        expect(await getLedgerBalance(handle.db, membroId, "silver")).toBe(saldoAntes - 1_000_000n);
+        // O saque da fila continua liquidado: quem sacou fica devendo só o que sacou.
+        expect((await listWithdrawals(handle.db, { userId: membroId, status: ["settled"] })).map((w) => w.id)).toContain(pedido.withdrawal.id);
+      });
+
+      it("repetir o estorno ou a prévia devolve 409 com a frase de já estornado, e a leva mostra quem, quando e por quê (AC#6)", async () => {
+        const { event, split } = await drafted("1000000");
+        expect((await confirm(caller, event.id, split.id)).status).toBe(200);
+        const primeiro = await reverse(staff, event.id, split.id, { reason: "loot contado errado" });
+        expect(primeiro.status).toBe(200);
+        expect(primeiro.body.split.reversal).toMatchObject({ reason: "loot contado errado", byNick: expect.any(String), at: expect.any(String) });
+        const denovo = await reverse(staff, event.id, split.id);
+        expect([denovo.status, denovo.body.message]).toEqual([409, "Os lançamentos deste loot split já foram estornados."]);
+        const previa = await preview(staff, event.id, split.id);
+        expect([previa.status, previa.body.message]).toEqual([409, "Os lançamentos deste loot split já foram estornados."]);
+      });
+
+      it("evento arquivado recusa estorno e prévia com a frase do arquivamento (Q26)", async () => {
+        const { event, split } = await drafted("1000000");
+        expect((await confirm(caller, event.id, split.id)).status).toBe(200);
+        expect((await go(caller, event.id, "archive")).status).toBe(200);
+        const estorno = await reverse(staff, event.id, split.id);
+        expect([estorno.status, estorno.body.message]).toEqual([409, "Evento arquivado não pode mais ser editado."]);
+        const previa = await preview(staff, event.id, split.id);
+        expect([previa.status, previa.body.message]).toEqual([409, "Evento arquivado não pode mais ser editado."]);
+      });
+
+      it("a timeline tem um registro por leva, com quem estornou, o motivo, o total e uma linha por pessoa, marcando quem teve o pago no jogo desfeito", async () => {
+        const { event, split } = await drafted("1000000", { type: "percent", value: "1000" });
+        expect((await confirmPaid(event.id, split.id, [split.lines[0]!.id])).status).toBe(200);
+        timeline.clear();
+        expect((await reverse(staff, event.id, split.id, { reason: "loot contado errado" })).status).toBe(200);
+        const entry = timeline.only("economy.loot_split_reversed");
+        expect(entry).toMatchObject({
+          actor: { kind: "user" },
+          target: { id: event.id },
+          amounts: [{ value: 1_000_000n, currency: "silver", label: "Total da leva" }],
+          recordId: split.id,
+          details: [
+            { name: "Motivo", value: "loot contado errado" },
+            { name: "Lançamentos estornados", value: "4" },
+          ],
+        });
+        expect(entry.list?.title).toBe("Pessoas");
+        expect(entry.list?.items).toHaveLength(2);
+        // As duas pessoas pagaram no jogo: cada linha diz o que saiu e o que voltou, na própria pessoa.
+        expect(entry.list!.items.filter((i) => i.includes("pago no jogo desfeito"))).toHaveLength(2);
+        expect(entry.list!.items).toEqual(expect.arrayContaining([expect.stringMatching(/sai 900\.000; pago no jogo desfeito, volta 900\.000/)]));
+        expect(timeline.entries.filter((e) => e.action === "economy.loot_split_reversed")).toHaveLength(1);
       });
     });
 
