@@ -127,11 +127,19 @@ export function EventSettlement({ event, onChanged, onDraftChange }: { event: Ev
   return (
     <div className="divide-y">
       {/* TASK-099: o extrato geral mostra o que este evento gerou. Só para quem lê qualquer carteira. */}
-      {canReadAnyWallet(ability) && (
-        <div className="flex justify-end px-4 py-2">
-          <Link to={`/staff/extrato?eventId=${event.id}`} className={cn("press inline-flex min-h-11 items-center text-sm font-medium md:min-h-8", INLINE_LINK)}>
-            Ver lançamentos deste evento
-          </Link>
+      {/* TASK-103: as levas deste evento na página de levas. Quem lê as levas (staff, admin e caller do evento). */}
+      {(canReadAnyWallet(ability) || ability.can("read", "LootSplit")) && (
+        <div className="flex flex-wrap justify-end gap-x-5 px-4 py-2">
+          {canReadAnyWallet(ability) && (
+            <Link to={`/staff/extrato?eventId=${event.id}`} className={cn("press inline-flex min-h-11 items-center text-sm font-medium md:min-h-8", INLINE_LINK)}>
+              Ver lançamentos deste evento
+            </Link>
+          )}
+          {ability.can("read", "LootSplit") && (
+            <Link to={`/staff/splits?eventId=${event.id}`} className={cn("press inline-flex min-h-11 items-center text-sm font-medium md:min-h-8", INLINE_LINK)}>
+              Ver levas deste evento
+            </Link>
+          )}
         </div>
       )}
       <EventDetailsStep event={event} open={open} onChanged={onChanged} />
