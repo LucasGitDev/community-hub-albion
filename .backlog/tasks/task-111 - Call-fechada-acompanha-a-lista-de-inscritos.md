@@ -1,9 +1,10 @@
 ---
 id: TASK-111
 title: Call fechada acompanha a lista de inscritos
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 15:56'
+updated_date: '2026-12-28 23:05'
 labels: []
 milestone: m-12
 dependencies:
@@ -45,3 +46,9 @@ Decisões PE10 e ME1 no doc-005. Fechar a call libera a entrada só de quem esta
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Com a call fechada, mudança de lista (ganhar vaga, ser tirado, desistir, trocar de role) atualiza só a permissão daquela pessoa no canal de voz, depois do commit. O estado fechado é lido do Discord ou do que já é persistido, para valer depois de reiniciar. Falha do Discord vira aviso, sem desfazer a lista. PE10 e ME1.
+<!-- SECTION:PLAN:END -->
