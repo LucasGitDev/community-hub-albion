@@ -1,5 +1,6 @@
 import {
   canMarkPaidInGame,
+  canReadAnyWallet,
   EVENT_TEMPLATE_NAME_MAX,
   feeBreakdown,
   feeFromDto,
@@ -7,8 +8,11 @@ import {
   formatPresence,
   formatShare,
   formatAmount,
+  isPaidInGame,
   parsePercentBp,
   parseAmount,
+  peopleText,
+  recipientsOf,
   type EventDto,
   type EventFee,
   type LootSplitDto,
@@ -21,14 +25,12 @@ import * as eventsApi from "@/api/events";
 import { errorText } from "@/api/http";
 import * as splitsApi from "@/api/splits";
 import { useCurrentUser } from "@/auth/AuthProvider";
-import { canReadAnyWallet } from "@albion-hub/shared";
 import { Link } from "react-router";
 import { EventBuffunfaStep } from "@/components/EventBuffunfa";
 import { Amount } from "@/components/display";
 import { INLINE_LINK } from "@/components/ledger";
 import { Step } from "@/components/settlement-step";
 import { ReverseSplitDialog, SplitPayments } from "@/components/SplitPayments";
-import { isPaidInGame, recipientsOf } from "@albion-hub/shared";
 import { Pill } from "@/components/display";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -38,7 +40,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
-import { peopleText } from "@albion-hub/shared";
 import {
   confirmBlockedReason,
   eventFee,
