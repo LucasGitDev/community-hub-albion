@@ -1,4 +1,4 @@
-import { ACTIVE_EVENT_SIGNUP_STATUSES, ADD_CANDIDATES_LIMIT, ENTRY_FEE_REFUND_REASONS, escapeLike, type EventSignupCandidateDto, NO_ENTRY_FEE, roleSlotsEditable, type EventDto, type EventMemberDto, type EventOccupancyDto, type EventSignupDto, type EventSignupStatus, type EventStatus } from "@albion-hub/shared";
+import { ACTIVE_EVENT_SIGNUP_STATUSES, ADD_CANDIDATES_LIMIT, ENTRY_FEE_REFUND_REASONS, escapeLike, type EventSignupCandidateDto, NO_ENTRY_FEE, roleSlotsEditable, signupsCloseAfterStart, type EventDto, type EventMemberDto, type EventOccupancyDto, type EventSignupDto, type EventSignupStatus, type EventStatus } from "@albion-hub/shared";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, notInArray, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { refundEntryFee } from "./entry-fee-repo.js";
@@ -658,6 +658,75 @@ export async function addLateEventSignup(
     });
     return { ok: true as const, signup: await reload(tx, signup.id), promoted: null, charged, presenceFrom: at };
   });
+}
+
+/* ------------------------------------------- reabrir inscrições fechadas (TASK-094) */
+
+/** Horários que a reabertura deixa gravados (antes e depois saem daqui, ME8). */
+export interface EventScheduleTimes {
+  startsAt: Date | null;
+  signupsCloseAt: Date | null;
+}
+
+export interface ReopenEventInput extends Partial<EventScheduleTimes> {
+  /** Relógio injetável (testes com horário controlado). Padrão: agora. */
+  at?: Date;
+}
+
+export type ReopenEventResult =
+  | { ok: true; event: EventDto; before: EventScheduleTimes; after: EventScheduleTimes; promoted: EventSignupDto[] }
+  | { ok: false; reason: "not_found" }
+  /** Só `closed` reabre: `status` diz em que estado o evento está, para a frase. */
+  | { ok: false; reason: "not_closed"; status: EventStatus }
+  /** Início já passou: reabrir não cabe mais antes do início (ME7). */
+  | { ok: false; reason: "started" }
+  /** Fechamento já passou e nenhum horário novo veio nesta chamada: fecharia de novo no próximo tick. */
+  | { ok: false; reason: "closing_passed" }
+  | { ok: false; reason: "order" };
+
+/**
+ * Reabre inscrições fechadas antes do início (TASK-094, ME7). Tudo numa transação com o evento travado:
+ *
+ * - confere o estado (só `closed`), e os horários **que ficarão gravados** nesta mesma chamada: um
+ *   fechamento já passado não reabre, a menos que venha um horário novo ou nenhum (AC#4). Como a checagem
+ *   é com a trava, um tick do agendador que espera a mesma linha reavalia o `WHERE` com o horário novo;
+ * - mantém confirmados, espera e taxas pagas: nada é cobrado nem devolvido;
+ * - promove a espera **como a abertura de vaga com inscrições abertas já faz** (ME4): em ordem, sem nova
+ *   cobrança, até encher cada role, e renumera o que sobrou.
+ */
+export async function reopenEvent(db: Database, eventId: string, input: ReopenEventInput = {}): Promise<ReopenEventResult> {
+  const at = input.at ?? new Date();
+  const outcome = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ status: events.status, startsAt: events.startsAt, signupsCloseAt: events.signupsCloseAt })
+      .from(events)
+      .where(eq(events.id, eventId))
+      .for("update");
+    if (!current) return { ok: false as const, reason: "not_found" as const };
+    if (current.status !== "closed") return { ok: false as const, reason: "not_closed" as const, status: current.status };
+    const before: EventScheduleTimes = { startsAt: current.startsAt, signupsCloseAt: current.signupsCloseAt };
+    const after: EventScheduleTimes = {
+      startsAt: input.startsAt !== undefined ? input.startsAt : current.startsAt,
+      signupsCloseAt: input.signupsCloseAt !== undefined ? input.signupsCloseAt : current.signupsCloseAt,
+    };
+    if (signupsCloseAfterStart(after.startsAt, after.signupsCloseAt)) return { ok: false as const, reason: "order" as const };
+    if (after.startsAt && after.startsAt <= at) return { ok: false as const, reason: "started" as const };
+    if (after.signupsCloseAt && after.signupsCloseAt <= at) return { ok: false as const, reason: "closing_passed" as const };
+
+    // `closed_at` volta a nulo: quem fecha de novo ou começa depois grava o carimbo de novo, sem herdar o antigo.
+    await tx.update(events).set({ status: "open", closedAt: null, startsAt: after.startsAt, signupsCloseAt: after.signupsCloseAt, updatedAt: at }).where(eq(events.id, eventId));
+
+    const promoted: EventSignupDto[] = [];
+    const slots = await tx.select({ id: eventRoleSlots.id }).from(eventRoleSlots).where(eq(eventRoleSlots.eventId, eventId)).orderBy(asc(eventRoleSlots.sortOrder));
+    for (const slot of slots) {
+      // Mesma regra de `changeEventRoleSlots` ao abrir vaga com inscrições abertas: para sozinho quando a role enche.
+      for (let next = await promoteFirstWaiting(tx, slot.id, at); next; next = await promoteFirstWaiting(tx, slot.id, at)) promoted.push(next);
+      await resequenceWaitlist(tx, slot.id, at);
+    }
+    return { ok: true as const, before, after, promoted };
+  });
+  if (!outcome.ok) return outcome;
+  return { ok: true, event: (await getEvent(db, eventId))!, before: outcome.before, after: outcome.after, promoted: outcome.promoted };
 }
 
 /* ------------------------------------------- vagas da role depois de criado o evento (TASK-091) */

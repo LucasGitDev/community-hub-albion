@@ -10,6 +10,8 @@ import {
   type EventOwnerChangeDto,
   type EventRoleSlotDto,
   type EventFee,
+  scheduleEditable,
+  signupsCloseAfterStart,
   type EventStatus,
 } from "@albion-hub/shared";
 import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
@@ -307,6 +309,10 @@ export async function applyEventTransition(db: Database, id: string, to: EventSt
 /**
  * Fecha a inscrição dos eventos `open` cujo `signups_close_at` já passou (AC#5). Idempotente: o próprio
  * filtro por estado faz a segunda passada não achar nada. Devolve os eventos fechados para quem quiser notificar.
+ *
+ * O `UPDATE` é uma instrução só, e o Postgres reavalia o `WHERE` sobre a versão mais nova da linha quando
+ * ela estava travada por outra transação. Assim um tick que leu o horário antigo não fecha com base nele
+ * se a edição (ou a reabertura) gravou um horário novo ou mudou o estado enquanto o tick esperava (TASK-094).
  */
 export async function closeDueEvents(db: Database, now: Date): Promise<EventDto[]> {
   const closed = await db
@@ -388,6 +394,9 @@ export interface EventEditableFields {
   name: string;
   description: string | null;
   entryFee: bigint;
+  /** Horário de início e de fechamento (TASK-094, ME7): mudam por `changeEventSchedule`, não pelo nome. */
+  startsAt: Date | null;
+  signupsCloseAt: Date | null;
 }
 
 /** Resultado de uma correção: os campos antes e depois, lidos na mesma trava da gravação, e o evento já relido. */
@@ -397,7 +406,13 @@ export interface EventEditResult {
   event: EventDto;
 }
 
-const EDITABLE_COLUMNS = { name: events.name, description: events.description, entryFee: events.entryFee } as const;
+const EDITABLE_COLUMNS = {
+  name: events.name,
+  description: events.description,
+  entryFee: events.entryFee,
+  startsAt: events.startsAt,
+  signupsCloseAt: events.signupsCloseAt,
+} as const;
 
 /**
  * Trava a linha, lê os campos editáveis, grava e devolve antes e depois **na mesma transação** (ME8):
@@ -439,6 +454,53 @@ export async function updateEventDetails(db: Database, eventId: string, fields: 
 /** Nome e descrição com antes e depois (ME8). `updateEventDetails` é este sem o resultado. */
 export function changeEventDetails(db: Database, eventId: string, fields: { name: string; description: string | null }): Promise<EventEditResult | null> {
   return editEventFields(db, eventId, { name: fields.name, description: fields.description });
+}
+
+/** Entrada de horário de uma edição: ausente = não mexe, `null` = limpa, data = troca (ME7). */
+export interface EventScheduleChangeInput {
+  startsAt?: Date | null;
+  signupsCloseAt?: Date | null;
+}
+
+export type ChangeEventScheduleResult =
+  | { ok: true; edit: EventEditResult }
+  | { ok: false; reason: "not_found" }
+  /** Evento já começou (ou foi cancelado/arquivado): o horário não muda mais. */
+  | { ok: false; reason: "not_editable"; status: EventStatus }
+  /** Fechamento depois do início, conferido com os dois valores que ficarão gravados. */
+  | { ok: false; reason: "order" };
+
+/**
+ * Muda início e/ou fechamento das inscrições (TASK-094, ME7), com antes e depois na mesma transação (ME8).
+ *
+ * Trava a linha, confere o estado (`scheduleEditable`) e a ordem **com o horário que ficará gravado**: se
+ * só um campo vem, o outro é o que está no banco agora, lido sob a trava. Por isso duas edições juntas não
+ * deixam o fechamento depois do início. O estado não muda aqui; antecipar o fechamento para um horário já
+ * passado não fecha na hora: o agendador fecha no próximo tick, do mesmo jeito que fecharia na criação.
+ */
+export async function changeEventSchedule(db: Database, eventId: string, input: EventScheduleChangeInput): Promise<ChangeEventScheduleResult> {
+  const outcome = await db.transaction(async (tx) => {
+    const [current] = await tx.select({ ...EDITABLE_COLUMNS, status: events.status }).from(events).where(eq(events.id, eventId)).for("update");
+    if (!current) return { ok: false as const, reason: "not_found" as const };
+    if (!scheduleEditable(current.status)) return { ok: false as const, reason: "not_editable" as const, status: current.status };
+    const startsAt = input.startsAt !== undefined ? input.startsAt : current.startsAt;
+    const signupsCloseAt = input.signupsCloseAt !== undefined ? input.signupsCloseAt : current.signupsCloseAt;
+    if (signupsCloseAfterStart(startsAt, signupsCloseAt)) return { ok: false as const, reason: "order" as const };
+    const [after] = await tx
+      .update(events)
+      .set({
+        ...(input.startsAt !== undefined ? { startsAt } : {}),
+        ...(input.signupsCloseAt !== undefined ? { signupsCloseAt } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(events.id, eventId))
+      .returning(EDITABLE_COLUMNS);
+    const before = { name: current.name, description: current.description, entryFee: current.entryFee, startsAt: current.startsAt, signupsCloseAt: current.signupsCloseAt };
+    return { ok: true as const, before, after: after! };
+  });
+  if (!outcome.ok) return outcome;
+  const event = await getEvent(db, eventId);
+  return { ok: true, edit: { before: outcome.before, after: outcome.after, event: event! } };
 }
 
 /** Guarda a mensagem do embed de inscrição no canal de eventos (TASK-022). */
