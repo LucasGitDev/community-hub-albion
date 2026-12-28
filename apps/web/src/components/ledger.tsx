@@ -42,7 +42,10 @@ export interface LedgerRow extends Omit<MemberLedgerEntryDto, "amount" | "author
 export interface GuildLedgerTableOptions {
   /** Lançamento destacado (rolado até ele e marcado). */
   highlightId?: string | null;
+  /** "ver original" / "ver estorno": rola até o lançamento se ele está na lista, senão abre o detalhe. */
   onOpenEntry: (id: string) => void;
+  /** "ver detalhes" e o texto cortado: sempre abre o diálogo, mesmo quando a linha está na lista. */
+  onShowDetail: (id: string) => void;
 }
 
 /**
@@ -58,22 +61,35 @@ export function LedgerTable({ entries, showAuthor = false, guild }: { entries: L
   return (
     <Table>
       <TableHeader>
+        {guild ? (
+          // Ordem do extrato da guilda: Data, Pessoa, Valor, Lançamento, Evento, Moeda, Origem, Autor.
+          // No celular o cabeçalho diz só "Lançamento", e fica fora da vista (o leitor de tela ainda lê).
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="hidden md:table-cell">Data</TableHead>
+            <TableHead className="hidden sm:table-cell">Pessoa</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">Valor</TableHead>
+            <TableHead className="sr-only sm:not-sr-only">Lançamento</TableHead>
+            <TableHead className="hidden md:table-cell">Evento</TableHead>
+            <TableHead className="hidden sm:table-cell">Moeda</TableHead>
+            <TableHead className="hidden md:table-cell">Origem</TableHead>
+            <TableHead className="hidden md:table-cell">Autor</TableHead>
+          </TableRow>
+        ) : (
         <TableRow className="hover:bg-transparent">
           <TableHead className="hidden sm:table-cell">Data</TableHead>
-          {guild && <TableHead className="hidden sm:table-cell">Pessoa</TableHead>}
           <TableHead>Lançamento</TableHead>
-          {guild && <TableHead className="hidden md:table-cell">Evento</TableHead>}
           <TableHead className="hidden sm:table-cell">Moeda</TableHead>
           <TableHead className="hidden md:table-cell">Origem</TableHead>
           {showAuthor && <TableHead className="hidden lg:table-cell">Autor</TableHead>}
           {/* No celular do extrato da guilda o valor sobe para a primeira linha da célula Lançamento. */}
-          <TableHead className={cn("text-right", guild && "hidden sm:table-cell")}>Valor</TableHead>
+          <TableHead className="text-right">Valor</TableHead>
         </TableRow>
+        )}
       </TableHeader>
       <TableBody>
         {entries.map((e) => {
           const isReversed = reversed.has(e.id) || !!e.reversedBy;
-          if (guild) return <GuildLedgerRow key={e.id} entry={e} isReversed={isReversed} highlighted={guild.highlightId === e.id} showAuthor={showAuthor} onOpenEntry={guild.onOpenEntry} />;
+          if (guild) return <GuildLedgerRow key={e.id} entry={e} isReversed={isReversed} highlighted={guild.highlightId === e.id} showAuthor={showAuthor} onOpenEntry={guild.onOpenEntry} onShowDetail={guild.onShowDetail} />;
           const meta = LEDGER_KIND_META[e.kind];
           const label = LEDGER_ENTRY_KIND_LABELS[e.kind];
           const maintenance = isMaintenanceLedgerEntry(e);
@@ -127,75 +143,117 @@ function amountTone(e: LedgerRow, isReversed: boolean): string {
 }
 
 /** Área de toque de 44px sem aumentar o texto: um pseudo-elemento invisível em volta do link ou botão. */
-const TAP_AREA = "relative before:absolute before:-inset-x-2 before:-inset-y-3.5 before:content-['']";
+// Horizontal: 4px de cada lado, para a área de toque de um link não engolir o link vizinho separado por " · ".
+const TAP_AREA = "relative before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']";
 
 /**
- * Linha do extrato da guilda. Desktop: Data, Pessoa (forte, logo depois do Valor), Lançamento, Evento, Moeda,
- * Origem, Valor. Celular: uma célula só, em quatro linhas: pessoa e valor; tipo e moeda; descrição; e, em tom
- * discreto, data, evento (link), autor e o vínculo de estorno. Só o tipo "Estorno" usa a cor de estorno.
+ * Link com cara de link sem depender da cor: sublinhado discreto (opacidade menor), cheio no hover e no foco.
+ * Usa a cor do texto em volta, então vale no claro e no escuro.
  */
-function GuildLedgerRow({ entry: e, isReversed, highlighted, showAuthor, onOpenEntry }: { entry: LedgerRow; isReversed: boolean; highlighted: boolean; showAuthor: boolean; onOpenEntry: (id: string) => void }) {
+export const INLINE_LINK = "underline underline-offset-4 decoration-current/40 hover:decoration-current focus-visible:decoration-current";
+
+/**
+ * Linha de metadados do extrato da guilda. Os itens ficam em flex com quebra e espaço entre eles, sem "·"
+ * entre um item e outro: um separador ficava no fim de uma linha quando o item seguinte quebrava. O "·" só
+ * existe dentro de um item que não quebra (estorno e original). O `gap-y-3` deixa 12px entre as linhas
+ * quebradas, para a área de toque de 44px de um link não cair em cima do link da linha de baixo.
+ */
+function MetaLine({ items, className }: { items: (ReactNode | false | null | undefined)[]; className: string }) {
+  const present = items.filter((item): item is ReactNode => item !== false && item !== null && item !== undefined);
+  return (
+    <div data-meta className={cn("flex flex-wrap items-center gap-x-3 gap-y-3", className)}>
+      {present.map((item, i) => (
+        <span key={i}>{item}</span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Linha do extrato da guilda. Desktop: Data, Pessoa, Valor (à direita, forte), Lançamento, Evento, Moeda,
+ * Origem, Autor. Celular: uma célula em quatro linhas: pessoa e valor; tipo e moeda; descrição; e, em tom
+ * discreto, data · evento · autor · estorno. Só o tipo Estorno usa a cor de estorno. "ver detalhes" abre o
+ * diálogo com tudo, inclusive o que a linha corta.
+ */
+function GuildLedgerRow({
+  entry: e,
+  isReversed,
+  highlighted,
+  showAuthor,
+  onOpenEntry,
+  onShowDetail,
+}: {
+  entry: LedgerRow;
+  isReversed: boolean;
+  highlighted: boolean;
+  showAuthor: boolean;
+  onOpenEntry: (id: string) => void;
+  onShowDetail: (id: string) => void;
+}) {
   const label = LEDGER_ENTRY_KIND_LABELS[e.kind];
   const maintenance = isMaintenanceLedgerEntry(e);
   const isReversal = e.kind === "reversal";
   const meta = LEDGER_KIND_META[e.kind];
   const author = describeLedgerAuthor({ ...e, amount: "0", author: e.author ?? null });
   const amount = <Amount value={e.amount} currency={e.currency} signed className={cn("font-semibold", amountTone(e, isReversed))} />;
-  const eventLink = e.event && (
-    <Link className={cn("underline-offset-4 hover:underline", TAP_AREA)} to={`/staff/eventos?evento=${e.event.id}`}>
+  const person = e.person?.name ?? "—";
+  const dateText = formatDateTime(e.createdAt);
+
+  const eventLink = e.event ? (
+    <Link className={cn(INLINE_LINK, TAP_AREA)} to={`/staff/eventos?evento=${e.event.id}`}>
       {e.event.name}
     </Link>
+  ) : null;
+  const reversalItem = e.reversalOf ? (
+    <span className="whitespace-nowrap">
+      Estorno · <button type="button" className={cn("press font-medium", INLINE_LINK, TAP_AREA)} onClick={() => onOpenEntry(e.reversalOf!)}>ver original</button>
+    </span>
+  ) : null;
+  const reversedItem = isReversed ? (
+    <span className="whitespace-nowrap">
+      Estornado
+      {e.reversedBy && (
+        <>
+          {" · "}
+          <button type="button" className={cn("press font-medium", INLINE_LINK, TAP_AREA)} onClick={() => onOpenEntry(e.reversedBy!)}>
+            ver estorno
+          </button>
+        </>
+      )}
+    </span>
+  ) : null;
+  const detailButton = (
+    <button type="button" className={cn("press font-medium", INLINE_LINK, TAP_AREA)} onClick={() => onShowDetail(e.id)}>
+      ver detalhes
+    </button>
   );
+
   return (
     <TableRow id={`lancamento-${e.id}`} className={cn(highlighted && "bg-accent")} data-highlighted={highlighted || undefined}>
-      <TableCell className="num hidden text-sm text-muted-foreground sm:table-cell">{formatDateTime(e.createdAt)}</TableCell>
-      <TableCell className="hidden max-w-[12rem] font-semibold break-words whitespace-normal text-foreground sm:table-cell">{e.person?.name ?? "—"}</TableCell>
+      <TableCell className="num hidden text-sm text-muted-foreground md:table-cell">{dateText}</TableCell>
+      <TableCell className="hidden max-w-[12rem] font-semibold break-words whitespace-normal text-foreground sm:table-cell">{person}</TableCell>
+      <TableCell className="num hidden text-right whitespace-nowrap sm:table-cell">{amount}</TableCell>
       <TableCell className="w-full max-w-0 whitespace-normal">
-        <div className="flex items-baseline justify-between gap-3 sm:block">
-          <span className="min-w-0 font-semibold break-words text-foreground sm:hidden">{e.person?.name ?? "—"}</span>
-          <span className="shrink-0 sm:hidden">{amount}</span>
+        {/* Celular: pessoa e valor na primeira linha; tipo e moeda na segunda. */}
+        <div className="flex items-baseline justify-between gap-3 sm:hidden">
+          <span className="min-w-0 font-semibold break-words text-foreground">{person}</span>
+          <span className="shrink-0">{amount}</span>
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground sm:hidden">
           <span className={cn("font-medium", isReversal ? "text-destructive" : "text-foreground")}>{maintenance ? "Ajuste da manutenção" : label}</span>
           {" · "}
           {CURRENCY_LABELS[e.currency]}
         </p>
+        {/* A descrição corta em duas linhas; o texto inteiro está no "ver detalhes". */}
         <p className={cn("mt-0.5 line-clamp-2 font-medium break-words", isReversed && "text-muted-foreground line-through")}>{e.memo ?? label}</p>
-        <p className="mt-1 text-xs break-words text-muted-foreground">
-          <span className="num sm:hidden">{formatDateTime(e.createdAt)}</span>
-          {e.event && (
-            <span className="md:hidden">
-              {" · "}
-              {eventLink}
-            </span>
-          )}
-          <span className="lg:hidden"> · {author}</span>
-          {e.reversalOf && (
-            <>
-              {" · Estorno · "}
-              <button type="button" className={cn("press underline-offset-4 hover:underline", TAP_AREA)} onClick={() => onOpenEntry(e.reversalOf!)}>
-                ver original
-              </button>
-            </>
-          )}
-          {isReversed && (
-            <>
-              {" · Estornado"}
-              {e.reversedBy && (
-                <>
-                  {" · "}
-                  <button type="button" className={cn("press underline-offset-4 hover:underline", TAP_AREA)} onClick={() => onOpenEntry(e.reversedBy!)}>
-                    ver estorno
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </p>
+        {/* Abaixo de md: data, evento, autor e vínculos na mesma linha. Acima, a coluna cuida disso e sobram só os vínculos. */}
+        <MetaLine className="mt-1 text-xs break-words text-muted-foreground md:hidden" items={[dateText, eventLink, author, reversalItem, reversedItem, detailButton]} />
+        <MetaLine className="mt-1 hidden text-xs text-muted-foreground md:flex" items={[reversalItem, reversedItem, detailButton]} />
       </TableCell>
-      <TableCell className="hidden max-w-[12rem] text-sm break-words whitespace-normal md:table-cell">
-        {e.event ? <Link className="font-medium underline-offset-4 hover:underline" to={`/staff/eventos?evento=${e.event.id}`}>{e.event.name}</Link> : <span className="text-muted-foreground">—</span>}
+      <TableCell className="hidden md:table-cell">
+        {e.event ? <Link className={cn("text-sm font-medium", INLINE_LINK, TAP_AREA)} to={`/staff/eventos?evento=${e.event.id}`}>{e.event.name}</Link> : <span className="text-sm text-muted-foreground">—</span>}
       </TableCell>
+      {/* A moeda é coluna própria, não só a cor do número: cor sozinha não é rótulo (F6-27). */}
       <TableCell className="hidden sm:table-cell">
         <CurrencyTag currency={e.currency} />
       </TableCell>
@@ -205,11 +263,10 @@ function GuildLedgerRow({ entry: e, isReversed, highlighted, showAuthor, onOpenE
         </Pill>
       </TableCell>
       {showAuthor && (
-        <TableCell className="hidden max-w-[9rem] truncate text-sm lg:table-cell">
+        <TableCell className="hidden max-w-[9rem] truncate text-sm md:table-cell">
           <span className={cn(e.author ? "text-foreground" : "text-muted-foreground")}>{author}</span>
         </TableCell>
       )}
-      <TableCell className="hidden text-right sm:table-cell">{amount}</TableCell>
     </TableRow>
   );
 }
@@ -249,7 +306,7 @@ export function CurrencyFilterTabs({ value, onChange }: { value: LedgerCurrencyF
             aria-pressed={active}
             onClick={() => onChange(filter)}
             className={cn(
-              "press rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+              "press flex min-h-11 items-center rounded-full px-3 text-xs font-medium transition-colors md:min-h-0 md:px-2.5 md:py-1",
               active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
               active && filter === "buffunfa" && "text-brand",
             )}
