@@ -80,7 +80,7 @@ export interface DecideNickRequestInput {
 
 export type DecideNickRequestResult =
   | { ok: true; request: NickRequest; previousGameNick: string | null }
-  | { ok: false; reason: "not_found" | "not_pending" };
+  | { ok: false; reason: "not_found" | "not_pending" | "banned" };
 
 /**
  * Decisão da staff (TASK-013). Uma transação: UPDATE condicional `status = 'pending'` (só uma decisão vence,
@@ -88,6 +88,18 @@ export type DecideNickRequestResult =
  */
 export async function decideNickRequest(db: Database, input: DecideNickRequestInput): Promise<DecideNickRequestResult> {
   return db.transaction(async (tx) => {
+    if (input.decision === "approved") {
+      // Banido não recebe nick nem o cargo Membro (TASK-113, item 7). A linha do usuário é travada com FOR UPDATE:
+      // o banimento trava a mesma linha, então aprovar e banir não se cruzam e um vence por inteiro.
+      const [pending] = await tx
+        .select({ userId: nickRequests.userId })
+        .from(nickRequests)
+        .where(and(eq(nickRequests.id, input.requestId), eq(nickRequests.status, "pending")));
+      if (pending) {
+        const [owner] = await tx.select({ bannedAt: users.bannedAt }).from(users).where(eq(users.id, pending.userId)).for("update");
+        if (owner?.bannedAt) return { ok: false, reason: "banned" };
+      }
+    }
     const [request] = await tx
       .update(nickRequests)
       .set({ status: input.decision, decidedAt: sql`now()`, decidedBy: input.deciderUserId, decisionNote: input.note, updatedAt: sql`now()` })

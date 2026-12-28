@@ -141,6 +141,7 @@ export class NickEmbedInteractions {
         return void (await interaction.editReply({ content: text }));
       }
       if (result.reason === "not_found") return void (await interaction.editReply({ content: NICK_BUTTON_REPLIES.notFound }));
+      if (result.reason === "banned") return void (await interaction.editReply({ content: NICK_BUTTON_REPLIES.banned }));
       await this.embeds.sync(requestId);
       await interaction.editReply({ content: NICK_BUTTON_REPLIES.alreadyDecided });
     } catch (error) {

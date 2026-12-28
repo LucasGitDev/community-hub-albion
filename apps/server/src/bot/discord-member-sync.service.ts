@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { findDiscordIdByUserId, type DbHandle } from "@albion-hub/db";
+import { findDiscordIdByUserId, getBanStatus, type DbHandle } from "@albion-hub/db";
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError } from "../domain/discord-errors.js";
 import { planMemberSync } from "../domain/member-sync.js";
@@ -53,11 +53,31 @@ export class DiscordMemberSync implements OnModuleInit, OnModuleDestroy {
     for (const action of actions) {
       try {
         if (action.kind === "setNickname") await this.gateway.setNickname(discordId, action.nick, reason);
-        else await this.gateway.addRole(discordId, action.roleId, reason);
+        else await this.addMemberRole(event.request.userId, discordId, action.roleId, reason, requestId);
         this.logger.log(`Sync Discord ok: ${action.kind} para ${discordId} (pedido ${requestId})`);
       } catch (error) {
         this.logger.error(`Sync Discord falhou: ${action.kind} para ${discordId} (pedido ${requestId}). ${describeDiscordError(error)}`);
       }
     }
+  }
+
+  /**
+   * Cargo Membro nunca vai para banido (TASK-113, item 7). Confere antes e depois de dar o cargo: um banimento
+   * que entrou no meio desfaz a entrega, porque a passada de cargos do banimento pode ter rodado antes dela.
+   */
+  private async addMemberRole(userId: string, discordId: string, roleId: string, reason: string, requestId: string): Promise<void> {
+    if (await this.isBanned(userId)) {
+      this.logger.warn(`Cargo Membro não dado a ${discordId} (pedido ${requestId}): conta banida.`);
+      return;
+    }
+    await this.gateway.addRole(discordId, roleId, reason);
+    if (await this.isBanned(userId)) {
+      await this.gateway.removeRole(discordId, roleId, "Banido: cargo Membro desfeito na sincronização");
+      this.logger.warn(`Cargo Membro de ${discordId} desfeito: o banimento entrou durante a sincronização (pedido ${requestId}).`);
+    }
+  }
+
+  private async isBanned(userId: string): Promise<boolean> {
+    return (await getBanStatus(this.handle.db, userId)) !== null;
   }
 }
