@@ -57,7 +57,7 @@ const ACTIONS = Object.keys({
 
 const SUBJECTS = Object.keys({
   all: 1, Wallet: 1, Withdrawal: 1, Event: 1, EventTemplate: 1, LootSplit: 1, MemberRequest: 1, UserRole: 1,
-  Ban: 1, MemberProfile: 1, ShopItem: 1, ShopOrder: 1, Referral: 1, InGamePayment: 1,
+  Ban: 1, MemberProfile: 1, ShopItem: 1, ShopOrder: 1, Referral: 1, InGamePayment: 1, Blacklist: 1,
 } satisfies Record<SubjectType, 1>) as SubjectType[];
 
 const ME = "u-me";
@@ -78,28 +78,33 @@ const table = (ability: AppAbility): string[] =>
  * saía de `distribute`, que caller e staff têm; agora é capacidade própria, presente nos dois conjuntos.
  */
 const NEW_ROWS = WHO.map((who) => `create InGamePayment ${who} true`);
+/**
+ * TASK-114.01 (BL8): o subject `Blacklist` é novo. Staff ganha tudo nele (`manage`); admin já tinha, por
+ * `manage all`. Membro e caller não ganham nada.
+ */
+const BLACKLIST_ROWS = ACTIONS.flatMap((action) => WHO.map((who) => `${action} Blacklist ${who} true`));
 
-const PROFILES: [string, Role[], boolean][] = [
-  ["sem papel", [], false],
-  ["membro", ["member"], false],
-  ["só caller", ["caller"], true],
-  ["membro + caller", ["member", "caller"], true],
-  ["só staff", ["staff"], true],
-  ["membro + staff", ["member", "staff"], true],
-  ["membro + caller + staff", ["member", "caller", "staff"], true],
-  ["só admin", ["admin"], false],
-  ["membro + admin", ["member", "admin"], false],
-  ["todos os papéis", ["member", "caller", "staff", "admin"], false],
+const PROFILES: [string, Role[], readonly string[]][] = [
+  ["sem papel", [], []],
+  ["membro", ["member"], []],
+  ["só caller", ["caller"], NEW_ROWS],
+  ["membro + caller", ["member", "caller"], NEW_ROWS],
+  ["só staff", ["staff"], [...NEW_ROWS, ...BLACKLIST_ROWS]],
+  ["membro + staff", ["member", "staff"], [...NEW_ROWS, ...BLACKLIST_ROWS]],
+  ["membro + caller + staff", ["member", "caller", "staff"], [...NEW_ROWS, ...BLACKLIST_ROWS]],
+  ["só admin", ["admin"], []],
+  ["membro + admin", ["member", "admin"], []],
+  ["todos os papéis", ["member", "caller", "staff", "admin"], []],
 ];
 
 describe("equivalência com as permissões de antes do catálogo (TASK-052.01, AC#2)", () => {
-  it.each(PROFILES)("%s: nada mudou", (_name, roles, gainsNewSubject) => {
+  it.each(PROFILES)("%s: só ganha o que está listado", (_name, roles, gained) => {
     const user: AbilityUser = { id: ME, roles };
     const before = table(legacyAbilityFor(user));
     const after = table(defineAbilityFor(user));
     expect(after).toHaveLength(ACTIONS.length * SUBJECTS.length * WHO.length);
-    const gained = after.filter((row, i) => row !== before[i]);
+    const changed = after.filter((row, i) => row !== before[i]);
     // `manage InGamePayment` continua falso: só `create` foi concedido.
-    expect(gained).toEqual(gainsNewSubject ? NEW_ROWS : []);
+    expect(changed.sort()).toEqual([...gained].sort());
   });
 });
