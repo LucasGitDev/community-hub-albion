@@ -380,8 +380,49 @@ export async function setEventFee(db: Database, eventId: string, fee: EventFee):
  * Não mexe em cobrança nenhuma já feita — o ledger não reescreve o passado.
  */
 export async function setEventEntryFee(db: Database, eventId: string, entryFee: bigint): Promise<EventDto | null> {
-  const [row] = await db.update(events).set({ entryFee, updatedAt: new Date() }).where(eq(events.id, eventId)).returning({ id: events.id });
-  return row ? getEvent(db, row.id) : null;
+  return (await changeEventEntryFee(db, eventId, entryFee))?.event ?? null;
+}
+
+/** Campos que a correção manual mexe, como o banco os guarda (ME8: antes e depois saem daqui). */
+export interface EventEditableFields {
+  name: string;
+  description: string | null;
+  entryFee: bigint;
+}
+
+/** Resultado de uma correção: os campos antes e depois, lidos na mesma trava da gravação, e o evento já relido. */
+export interface EventEditResult {
+  before: EventEditableFields;
+  after: EventEditableFields;
+  event: EventDto;
+}
+
+const EDITABLE_COLUMNS = { name: events.name, description: events.description, entryFee: events.entryFee } as const;
+
+/**
+ * Trava a linha, lê os campos editáveis, grava e devolve antes e depois **na mesma transação** (ME8):
+ * quem publica a mudança depois do commit compara o que estava gravado de fato, não o que o
+ * controller viu antes da trava.
+ */
+async function editEventFields(db: Database, eventId: string, set: Partial<typeof events.$inferInsert>): Promise<EventEditResult | null> {
+  const outcome = await db.transaction(async (tx) => {
+    const [before] = await tx.select(EDITABLE_COLUMNS).from(events).where(eq(events.id, eventId)).for("update");
+    if (!before) return null;
+    const [after] = await tx
+      .update(events)
+      .set({ ...set, updatedAt: new Date() })
+      .where(eq(events.id, eventId))
+      .returning(EDITABLE_COLUMNS);
+    return { before, after: after! };
+  });
+  if (!outcome) return null;
+  const event = await getEvent(db, eventId);
+  return event ? { ...outcome, event } : null;
+}
+
+/** Taxa de entrada com antes e depois (ME8). Mesma regra de `setEventEntryFee`, que é este sem o resultado. */
+export function changeEventEntryFee(db: Database, eventId: string, entryFee: bigint): Promise<EventEditResult | null> {
+  return editEventFields(db, eventId, { entryFee });
 }
 
 /**
@@ -392,12 +433,12 @@ export async function setEventEntryFee(db: Database, eventId: string, entryFee: 
  * server, antes de chegar aqui, pelo mesmo caminho da taxa.
  */
 export async function updateEventDetails(db: Database, eventId: string, fields: { name: string; description: string | null }): Promise<EventDto | null> {
-  const [row] = await db
-    .update(events)
-    .set({ name: fields.name, description: fields.description, updatedAt: new Date() })
-    .where(eq(events.id, eventId))
-    .returning({ id: events.id });
-  return row ? getEvent(db, row.id) : null;
+  return (await changeEventDetails(db, eventId, fields))?.event ?? null;
+}
+
+/** Nome e descrição com antes e depois (ME8). `updateEventDetails` é este sem o resultado. */
+export function changeEventDetails(db: Database, eventId: string, fields: { name: string; description: string | null }): Promise<EventEditResult | null> {
+  return editEventFields(db, eventId, { name: fields.name, description: fields.description });
 }
 
 /** Guarda a mensagem do embed de inscrição no canal de eventos (TASK-022). */
