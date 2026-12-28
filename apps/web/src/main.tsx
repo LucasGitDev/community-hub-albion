@@ -5,7 +5,7 @@ import { Toaster } from "sonner";
 import "@fontsource-variable/geist";
 import "./index.css";
 import { AuthProvider } from "./auth/AuthProvider";
-import { RequireAuth, RequirePermission } from "./auth/guards";
+import { RequireAnyWalletReader, RequireAuth, RequirePermission } from "./auth/guards";
 import { AppShell } from "./components/AppShell";
 import { AdminMembers } from "./pages/AdminMembers";
 import { AdminRoles } from "./pages/AdminRoles";
@@ -20,6 +20,7 @@ import { Shop } from "./pages/Shop";
 import { Placeholder } from "./pages/Placeholder";
 import { StaffMembers } from "./pages/StaffMembers";
 import { StaffEvents } from "./pages/StaffEvents";
+import { StaffGuildLedger } from "./pages/StaffGuildLedger";
 import { StaffRoles } from "./pages/StaffRoles";
 import { StaffTemplates } from "./pages/StaffTemplates";
 import { StaffShopOrders } from "./pages/StaffShopOrders";
@@ -74,6 +75,15 @@ createRoot(document.getElementById("root")!).render(
                 <RequirePermission action="fulfill" subject="ShopOrder">
                   <StaffShopOrders />
                 </RequirePermission>
+              }
+            />
+            {/* Extrato da guilda (TASK-099): quem lê qualquer carteira. `read Wallet` sozinho deixaria o membro entrar. */}
+            <Route
+              path="/staff/extrato"
+              element={
+                <RequireAnyWalletReader>
+                  <StaffGuildLedger />
+                </RequireAnyWalletReader>
               }
             />
             <Route

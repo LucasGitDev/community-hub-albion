@@ -1,4 +1,5 @@
-import type { Action, SubjectType } from "@albion-hub/shared";
+import { canReadAnyWallet, type Action, type SubjectType } from "@albion-hub/shared";
+import type { AppAbility } from "@albion-hub/shared";
 import { ShieldX } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router";
@@ -33,6 +34,20 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 export function RequirePermission({ action, subject, children }: { action: Action; subject: SubjectType; children: ReactNode }) {
   const { ability } = useCurrentUser();
   return ability.can(action, subject) ? children : <AccessDenied />;
+}
+
+/**
+ * Rota que exige uma regra de habilidade, não só um tipo. Usar para o que depende de dono: `read Wallet`
+ * sozinho vale para a própria carteira de todo mundo, então o extrato da guilda usa `canReadAnyWallet`.
+ */
+export function RequireAbility({ check, children }: { check: (ability: AppAbility) => boolean; children: ReactNode }) {
+  const { ability } = useCurrentUser();
+  return check(ability) ? children : <AccessDenied />;
+}
+
+/** Extrato da guilda (TASK-099): quem lê qualquer carteira (staff e admin). Membro e caller veem acesso negado. */
+export function RequireAnyWalletReader({ children }: { children: ReactNode }) {
+  return <RequireAbility check={canReadAnyWallet}>{children}</RequireAbility>;
 }
 
 function AccessDenied() {
