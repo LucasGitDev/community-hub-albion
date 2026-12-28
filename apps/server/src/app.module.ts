@@ -17,6 +17,7 @@ import { TemplatesModule } from "./templates/templates.module.js";
 import type { TimelinePublisher } from "./domain/timeline.js";
 import { TimelineModule } from "./timeline/timeline.module.js";
 import { AllExceptionsFilter } from "./observability/all-exceptions.filter.js";
+import { requestLogging } from "./observability/request-logging.middleware.js";
 import { serveSpa } from "./web/spa.js";
 
 /** Tudo da API fica sob /api; a raiz é da SPA (web/spa.ts). */
@@ -51,6 +52,7 @@ function maintenance(env: Env): DynamicModule[] {
 }
 
 export function configureApp(app: INestApplication, options: { webDistDir?: string } = {}): INestApplication {
+  app.use(requestLogging());
   app.setGlobalPrefix(API_PREFIX);
   app.useGlobalFilters(new AllExceptionsFilter());
   if (options.webDistDir) serveSpa(app, options.webDistDir);
