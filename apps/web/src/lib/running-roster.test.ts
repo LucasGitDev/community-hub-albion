@@ -1,7 +1,7 @@
-import { defineAbilityFor, type EventDto, type EventStatus } from "@albion-hub/shared";
+import { canManageAnyEvent, defineAbilityFor, type EventDto, type EventStatus } from "@albion-hub/shared";
 import { describe, expect, it } from "vitest";
 import type { RoleView } from "./events";
-import { addFeeLabel, allRolesFull, canEditRunningRoster, chargeButtonLabel, chargeTitle, feeAmount, hasChangeTargets, needsConfirmation, removeLines, runningTargets, searchTerm, waitlistBand } from "./running-roster";
+import { addFeeLabel, addSearchEmptyText, allRolesFull, CALL_ONLY_HINT, canEditRunningRoster, chargeButtonLabel, chargeTitle, feeAmount, hasChangeTargets, needsConfirmation, removeLines, runningTargets, searchTerm, waitlistBand } from "./running-roster";
 
 const CALLER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -151,5 +151,22 @@ describe("allRolesFull", () => {
     expect(allRolesFull([])).toBe(false);
     expect(allRolesFull([role("a", "A", true), role("b", "B", false)])).toBe(false);
     expect(allRolesFull([role("a", "A", true), role("b", "B", true)])).toBe(true);
+  });
+});
+
+describe("adicionar pessoa: quem só conduz só acha quem está na call (TASK-093)", () => {
+  it("o caller recebe a dica da call e o vazio com a mesma explicação", () => {
+    expect(CALL_ONLY_HINT).toBe("Só aparece quem está na call do evento agora. Para adicionar outra pessoa, chame a staff.");
+    expect(addSearchEmptyText(true)).toBe("Ninguém na call com esse nome agora. Para adicionar outra pessoa, chame a staff.");
+  });
+
+  it("staff e admin seguem com o texto de sempre", () => {
+    expect(addSearchEmptyText(false)).toBe("Ninguém encontrado com esse nome. Quem já está inscrito não aparece aqui.");
+  });
+
+  it("a tela decide callOnly pela permissão: caller só não é staff; caller que é staff não é só caller", () => {
+    expect(!canManageAnyEvent(defineAbilityFor({ id: CALLER, roles: ["member", "caller"] }))).toBe(true);
+    expect(!canManageAnyEvent(defineAbilityFor({ id: CALLER, roles: ["member", "caller", "staff"] }))).toBe(false);
+    expect(!canManageAnyEvent(defineAbilityFor({ id: OTHER, roles: ["member", "admin"] }))).toBe(false);
   });
 });

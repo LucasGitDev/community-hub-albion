@@ -1,4 +1,5 @@
 import {
+  canManageAnyEvent,
   entryFeeLabel,
   entryFeeSchema,
   eventCreateSchema,
@@ -651,6 +652,7 @@ function EventDetail({
           fee={fee}
           busy={runner.busy("add")}
           isListed={(userId) => active.some((s) => s.userId === userId)}
+          callOnly={!canManageAnyEvent(ability)}
           onAdd={async (candidate, role) => {
             const outcome = await runner.add(candidate, role);
             if (outcome.ok) setAdding(false);
