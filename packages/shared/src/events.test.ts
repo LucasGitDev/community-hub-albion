@@ -9,6 +9,12 @@ import {
   TERMINAL_EVENT_STATUSES,
   canCancel,
   eventUpdateSchema,
+  eventScheduleSchema,
+  eventReopenSchema,
+  formatBrasilia,
+  reopenError,
+  scheduleEditable,
+  scheduleFrozenError,
   canTransition,
   eventCancelSchema,
   eventCancelledText,
@@ -192,5 +198,58 @@ describe("eventUpdateSchema (TASK-029, AC#2: corrigir os dados do evento no acer
   it("recusa nome vazio: o evento sem nome some da lista de quem precisa acertar", () => {
     expect(eventUpdateSchema.safeParse({ name: "   " }).success).toBe(false);
     expect(eventUpdateSchema.safeParse({ name: "x".repeat(61) }).success).toBe(false);
+  });
+});
+
+describe("eventScheduleSchema e eventReopenSchema (TASK-094, ME7)", () => {
+  it("cada horário é ausente (não mexe), null (limpa) ou ISO (troca), e vira Date", () => {
+    expect(eventScheduleSchema.parse({ startsAt: "2030-05-01T20:00:00-03:00" })).toEqual({ startsAt: new Date("2030-05-01T23:00:00.000Z") });
+    expect(eventScheduleSchema.parse({ signupsCloseAt: null })).toEqual({ signupsCloseAt: null });
+    const both = eventScheduleSchema.parse({ startsAt: null, signupsCloseAt: "2030-05-01T19:00:00-03:00" });
+    expect(both).toEqual({ startsAt: null, signupsCloseAt: new Date("2030-05-01T22:00:00.000Z") });
+    // Ausente não vira chave: o serviço distingue "não mexe" de "limpa" pela presença da chave.
+    expect("startsAt" in eventScheduleSchema.parse({ signupsCloseAt: null })).toBe(false);
+  });
+
+  it("corpo vazio é recusado: a edição precisa dizer o que muda", () => {
+    expect(eventScheduleSchema.safeParse({}).error?.issues[0]?.message).toBe("Informe o horário de início ou o fechamento das inscrições.");
+  });
+
+  it("data inválida tem a frase do campo", () => {
+    expect(eventScheduleSchema.safeParse({ startsAt: "amanhã" }).error?.issues[0]?.message).toBe("O horário de início precisa ser uma data e hora válidas.");
+    expect(eventScheduleSchema.safeParse({ signupsCloseAt: "ontem" }).error?.issues[0]?.message).toBe("O fechamento das inscrições precisa ser uma data e hora válidas.");
+  });
+
+  it("fechamento depois do início é recusado quando os dois vêm, com a mesma frase da criação", () => {
+    const parsed = eventScheduleSchema.safeParse({ startsAt: "2030-05-01T20:00:00-03:00", signupsCloseAt: "2030-05-01T21:00:00-03:00" });
+    expect(parsed.error?.issues[0]?.message).toBe("As inscrições precisam fechar até o início do evento.");
+    // Fechar exatamente no início é aceito, como na criação.
+    expect(eventScheduleSchema.safeParse({ startsAt: "2030-05-01T20:00:00-03:00", signupsCloseAt: "2030-05-01T20:00:00-03:00" }).success).toBe(true);
+  });
+
+  it("com só um campo a ordem não é conferida aqui: o banco confere com o outro valor gravado", () => {
+    expect(eventScheduleSchema.safeParse({ signupsCloseAt: "2030-05-01T21:00:00-03:00" }).success).toBe(true);
+  });
+
+  it("reabertura aceita corpo vazio e a mesma tri-estado de horário", () => {
+    expect(eventReopenSchema.parse({})).toEqual({});
+    expect(eventReopenSchema.parse({ signupsCloseAt: null })).toEqual({ signupsCloseAt: null });
+  });
+
+  it("formata horário em Brasília, sem depender do fuso do processo", () => {
+    // 23:00 UTC é 20:00 em Brasília (UTC-3, sem horário de verão desde 2019).
+    expect(formatBrasilia(new Date("2030-05-01T23:00:00.000Z"))).toBe("01/05/2030 20:00");
+    // Meia-noite em Brasília cai em 00:00, não em 24:00.
+    expect(formatBrasilia(new Date("2030-05-02T03:00:00.000Z"))).toBe("02/05/2030 00:00");
+  });
+
+  it("estado que aceita mudança de horário e estado que reabre dizem isso na frase", () => {
+    expect(scheduleEditable("draft")).toBe(true);
+    expect(scheduleEditable("open")).toBe(true);
+    expect(scheduleEditable("closed")).toBe(true);
+    for (const status of ["running", "finished", "cancelled", "archived"] as const) expect(scheduleEditable(status)).toBe(false);
+    expect(scheduleFrozenError("running")).toBe("O evento está em andamento: o horário só muda até o evento começar.");
+    expect(reopenError("open")).toBe("O evento está com inscrições abertas: só dá para reabrir inscrições fechadas.");
+    expect(reopenError("draft")).toBe("O evento está rascunho: só dá para reabrir inscrições fechadas.");
   });
 });

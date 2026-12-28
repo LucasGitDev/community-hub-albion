@@ -17,8 +17,10 @@ import type { Action } from "./permissions.js";
  *   (as inscrições caíram junto e o evento não aceita split). Dois estados finais distintos dizem
  *   coisas diferentes — "terminou e foi fechado" e "não aconteceu" — e juntá-los só apagaria essa
  *   informação do histórico.
- * - não há volta (`closed → open`, `archived → finished`...): reabrir inscrição não está em nenhuma Q
- *   da v1 e reabrir depois do start bagunçaria a janela de presença (Q6). Fica para quando houver pedido.
+ * - não há volta (`archived → finished`, `running → open`...). `closed → open` **não** está na máquina:
+ *   é a reabertura (TASK-094, ME7), que tem regras próprias (horário de início e de fechamento) e por
+ *   isso sai por `reopenEvent`, nunca pela transição `open`. Reabrir depois do start bagunçaria a janela
+ *   de presença (Q6), por isso só vale de `closed` e antes do início.
  */
 export const EVENT_STATUSES = ["draft", "open", "closed", "running", "finished", "cancelled", "archived"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
@@ -138,6 +140,12 @@ const optionalDescription = z
   .nullish()
   .transform((v) => (v ? v : null));
 
+/** Frase única da ordem entre fechamento e início: criação, edição de horário e o repo dizem a mesma coisa. */
+export const SIGNUPS_CLOSE_AFTER_START_ERROR = "As inscrições precisam fechar até o início do evento.";
+
+/** Fechamento depois do início é o único par de horários inválido (com início e fechamento ambos marcados). */
+export const signupsCloseAfterStart = (startsAt: Date | null, signupsCloseAt: Date | null): boolean => Boolean(startsAt && signupsCloseAt && signupsCloseAt > startsAt);
+
 export const eventCreateSchema = z
   .object({
     templateId: uuid("Template"),
@@ -149,10 +157,54 @@ export const eventCreateSchema = z
     signupsCloseAt: optionalInstant("O fechamento das inscrições"),
   })
   .superRefine((e, ctx) => {
-    if (e.startsAt && e.signupsCloseAt && e.signupsCloseAt > e.startsAt)
-      ctx.addIssue({ code: "custom", path: ["signupsCloseAt"], message: "As inscrições precisam fechar até o início do evento." });
+    if (signupsCloseAfterStart(e.startsAt, e.signupsCloseAt)) ctx.addIssue({ code: "custom", path: ["signupsCloseAt"], message: SIGNUPS_CLOSE_AFTER_START_ERROR });
   });
 export type EventCreateInput = z.output<typeof eventCreateSchema>;
+
+/**
+ * Horário que a edição manda (TASK-094, ME7). Cada campo é tri-estado: **ausente** = não mexe, `null` =
+ * limpa, ISO = troca. Mesmas regras de formato da criação, mas sem o par de ordem aqui: quando só um
+ * campo vem, o outro é o gravado, e a ordem é conferida no banco, com o evento travado.
+ */
+const scheduleInstant = (label: string) =>
+  z
+    .iso.datetime({ offset: true, message: `${label} precisa ser uma data e hora válidas.` })
+    .nullable()
+    .transform((v) => (v ? new Date(v) : null))
+    .optional();
+
+const eventScheduleFields = z.object({
+  startsAt: scheduleInstant("O horário de início"),
+  signupsCloseAt: scheduleInstant("O fechamento das inscrições"),
+});
+
+/** Edição de horário: pelo menos um campo. Ordem entre os dois é conferida aqui quando ambos vêm. */
+export const eventScheduleSchema = eventScheduleFields
+  .refine((e) => e.startsAt !== undefined || e.signupsCloseAt !== undefined, { message: "Informe o horário de início ou o fechamento das inscrições." })
+  .superRefine((e, ctx) => {
+    if (e.startsAt !== undefined && e.signupsCloseAt !== undefined && signupsCloseAfterStart(e.startsAt, e.signupsCloseAt))
+      ctx.addIssue({ code: "custom", path: ["signupsCloseAt"], message: SIGNUPS_CLOSE_AFTER_START_ERROR });
+  });
+export type EventScheduleInput = z.output<typeof eventScheduleFields>;
+
+/** Reabertura: horários opcionais, com a mesma tri-estado. Vazio é válido (reabre com o horário que já tem). */
+export const eventReopenSchema = eventScheduleFields;
+export type EventReopenInput = z.output<typeof eventReopenSchema>;
+
+/** Data e hora no fuso de Brasília, para a timeline e o painel: `28/12/2026 14:30`. Sem fuso do processo. */
+const BRASILIA_PARTS = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+export function formatBrasilia(date: Date): string {
+  const parts = Object.fromEntries(BRASILIA_PARTS.formatToParts(date).map((p) => [p.type, p.value]));
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
+}
 
 /**
  * Correção dos dados do evento depois que ele já existe (TASK-029, AC#2).
@@ -203,6 +255,26 @@ export const entryFeeEditable = (status: EventStatus): boolean => ENTRY_FEE_EDIT
 /** 409 de quem tenta mudar a taxa depois que a inscrição fechou. Um texto só, painel e API. */
 export const entryFeeFrozenError = (status: EventStatus): string =>
   `O evento está ${STATUS_LABELS[status]}: a taxa de entrada só muda enquanto as inscrições estão abertas.`;
+
+/** Horário muda até o evento começar: rascunho, aberto e fechado (TASK-094, ME7, AC#5). */
+export const SCHEDULE_EDITABLE_STATUSES: readonly EventStatus[] = ["draft", "open", "closed"];
+
+export const scheduleEditable = (status: EventStatus): boolean => SCHEDULE_EDITABLE_STATUSES.includes(status);
+
+/** 409 de quem muda o horário depois que o evento começou (ou foi cancelado/arquivado). Um texto só. */
+export const scheduleFrozenError = (status: EventStatus): string => `O evento está ${STATUS_LABELS[status]}: o horário só muda até o evento começar.`;
+
+/** Reabrir é só de `closed` (TASK-094, ME7). 409 com o estado atual dito na frase. */
+export const reopenError = (status: EventStatus): string => `O evento está ${STATUS_LABELS[status]}: só dá para reabrir inscrições fechadas.`;
+
+/** Reabrir depois do início não faz sentido: a janela de presença já começou (Q6). */
+export const REOPEN_STARTED_ERROR = "O horário de início já passou: só dá para reabrir inscrições antes do início. Ajuste o horário de início ou deixe sem horário.";
+
+/**
+ * Reabrir com o fechamento já passado fecharia de novo no próximo tick do agendador. Por isso a reabertura
+ * exige um fechamento futuro ou nenhum, **na mesma chamada** (ME7, AC#4).
+ */
+export const REOPEN_CLOSING_PASSED_ERROR = "O fechamento das inscrições já passou: informe um fechamento futuro ou deixe sem horário de fechamento.";
 
 export const eventTransferOwnerSchema = z.object({ ownerUserId: uuid("Novo owner") });
 export type EventTransferOwnerInput = z.output<typeof eventTransferOwnerSchema>;
