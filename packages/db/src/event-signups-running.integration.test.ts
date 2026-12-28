@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   addLateEventSignup,
   applyEventTransition,
+  banUser,
   createDb,
   createEvent,
   getLedgerBalance,
@@ -11,6 +12,7 @@ import {
   leaveEvent,
   listEventPresence,
   listEventRoles,
+  listAddCandidates,
   listEventSignups,
   listWaitlistAcceptCharges,
   moveEventSignup,
@@ -540,6 +542,84 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento (TASK-093, Post
       await joinEventRole(handle.db, { eventId: other, userId: waiting.id, slotId: tank });
       await start(other, new Date("2026-05-16T20:00:00.000Z"));
       expect(await listWaitlistAcceptCharges(handle.db, other)).toEqual([]);
+    });
+  });
+
+  describe("busca de quem adicionar com o evento em andamento (TASK-093, candidatos)", () => {
+    /** Membro com nome do Discord controlado, para a busca achar pelo que o teste escolheu. */
+    const named = async (name: string, buffunfa = 0n, nick: string | null = null) => {
+      const member = await user(buffunfa);
+      await handle.db.update(schema.users).set({ discordUsername: name, gameNick: nick }).where(eq(schema.users.id, member.id));
+      return member;
+    };
+
+    it("exclui banidos e quem tem inscrição ativa neste evento; quem foi tirado volta a aparecer", async () => {
+      const { id, tank, healer } = await openEvent(10n, "Candidatos exclusões");
+      const ativo = await named("exc93ativo", 100n);
+      const espera = await named("exc93espera", 100n);
+      const banido = await named("exc93banido", 100n);
+      const tirado = await named("exc93tirado", 100n);
+      await joinEventRole(handle.db, { eventId: id, userId: ativo.id, slotId: healer });
+      await joinEventRole(handle.db, { eventId: id, userId: tirado.id, slotId: healer });
+      await joinEventRole(handle.db, { eventId: id, userId: espera.id, slotId: tank });
+      await joinEventRole(handle.db, { eventId: id, userId: (await user()).id, slotId: tank });
+      await banUser(handle.db, { userId: banido.id, actorId: owner, reason: "teste" });
+      await start(id, new Date("2026-05-30T20:00:00.000Z"));
+      await removeEventSignup(handle.db, { eventId: id, userId: tirado.id, actorUserId: owner, at: new Date("2026-05-30T20:10:00.000Z") });
+      const found = (await listAddCandidates(handle.db, { eventId: id, search: "exc93" })).map((c) => c.userId);
+      expect(found).toContain(tirado.id);
+      expect(found).not.toContain(ativo.id);
+      expect(found).not.toContain(espera.id);
+      expect(found).not.toContain(banido.id);
+    });
+
+    it("casa o termo no nick aprovado e no nome do Discord, e trata % e _ como texto", async () => {
+      const { id } = await openEvent(0n, "Candidatos curinga");
+      const porNick = await named("zz93outro", 0n, "Nickcand93");
+      const porNome = await named("cand93nome");
+      const literal = await named("cand93%wild");
+      const parecido = await named("cand93xwild");
+      const porNickAchado = (await listAddCandidates(handle.db, { eventId: id, search: "nickcand93" })).map((c) => c.userId);
+      expect(porNickAchado).toEqual([porNick.id]);
+      expect((await listAddCandidates(handle.db, { eventId: id, search: "cand93nome" })).map((c) => c.userId)).toEqual([porNome.id]);
+      const pct = (await listAddCandidates(handle.db, { eventId: id, search: "%w" })).map((c) => c.userId);
+      expect(pct).toEqual([literal.id]);
+      expect(pct).not.toContain(parecido.id);
+      expect(await listAddCandidates(handle.db, { eventId: id, search: "%%" })).toEqual([]);
+    });
+
+    it("devolve no máximo 10, ordenados pelo nome que aparece", async () => {
+      const { id } = await openEvent(0n, "Candidatos limite");
+      const criados = [];
+      for (let i = 12; i >= 1; i--) criados.push(await named(`cand93lote${String(i).padStart(2, "0")}`));
+      const achados = await listAddCandidates(handle.db, { eventId: id, search: "cand93lote" });
+      expect(achados).toHaveLength(10);
+      const nomes = achados.map((c) => c.name);
+      expect(nomes).toEqual([...nomes].sort());
+      expect(nomes[0]).toBe("cand93lote01");
+    });
+
+    it("chargeOnAdd segue a regra do aceite: paga de novo só quando a taxa anterior foi estornada", async () => {
+      const { id, healer } = await openEvent(10n, "Candidatos cobrança");
+      const novo = await named("chg93novo", 100n);
+      const tirado = await named("chg93tiradopago", 100n);
+      const saiu = await named("chg93saiu", 100n);
+      await joinEventRole(handle.db, { eventId: id, userId: tirado.id, slotId: healer });
+      await joinEventRole(handle.db, { eventId: id, userId: saiu.id, slotId: healer });
+      await leaveEvent(handle.db, { eventId: id, userId: saiu.id });
+      await start(id, new Date("2026-05-31T20:00:00.000Z"));
+      await removeEventSignup(handle.db, { eventId: id, userId: tirado.id, actorUserId: owner, at: new Date("2026-05-31T20:10:00.000Z") });
+      const porId = Object.fromEntries((await listAddCandidates(handle.db, { eventId: id, search: "chg93" })).map((c) => [c.userId, c.chargeOnAdd]));
+      expect(porId[novo.id]).toBe(true);
+      expect(porId[tirado.id]).toBe(false);
+      expect(porId[saiu.id]).toBe(true);
+    });
+
+    it("evento sem taxa nunca cobra", async () => {
+      const { id } = await openEvent(0n, "Candidatos grátis");
+      const membro = await named("cand93gratis", 0n);
+      await start(id, new Date("2026-05-31T21:00:00.000Z"));
+      expect(await listAddCandidates(handle.db, { eventId: id, search: "cand93gratis" })).toEqual([{ userId: membro.id, name: "cand93gratis", chargeOnAdd: false }]);
     });
   });
 });

@@ -132,3 +132,29 @@ export type EventSignupLateInput = z.output<typeof eventSignupLateSchema>;
  * nas inscrições da espera: diz se aceitar agora cobra a taxa, para a tela avisar antes do clique (TASK-093).
  */
 export type EventSignupListItemDto = EventSignupDto & { chargeOnAccept?: boolean };
+
+/** Quantas pessoas a busca de candidatos devolve no máximo (TASK-093). A lista é para achar alguém, não para navegar. */
+export const ADD_CANDIDATES_LIMIT = 10;
+
+/**
+ * Busca de quem o caller pode aceitar com o evento em andamento (TASK-093). `q` vem aparado; `%` e `_` são
+ * tratados como texto no repositório, não aqui. O mínimo de 2 evita devolver a lista inteira por engano.
+ */
+export const eventSignupCandidatesQuerySchema = z.object({
+  q: z
+    .string({ error: "Busque com pelo menos 2 caracteres." })
+    .trim()
+    .min(2, "Busque com pelo menos 2 caracteres.")
+    .max(64, "Busque com no máximo 64 caracteres."),
+});
+export type EventSignupCandidatesQuery = z.output<typeof eventSignupCandidatesQuerySchema>;
+
+/**
+ * Um candidato: só o que a tela precisa para oferecer o aceite. `chargeOnAdd` diz se aceitar cobra a taxa
+ * (mesma regra do aceite, lida em lote). Sem saldo, papel, id do Discord ou qualquer outro dado.
+ */
+export interface EventSignupCandidateDto {
+  userId: string;
+  name: string;
+  chargeOnAdd: boolean;
+}

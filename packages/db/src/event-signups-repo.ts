@@ -1,5 +1,5 @@
-import { ACTIVE_EVENT_SIGNUP_STATUSES, ENTRY_FEE_REFUND_REASONS, NO_ENTRY_FEE, roleSlotsEditable, type EventDto, type EventMemberDto, type EventOccupancyDto, type EventSignupDto, type EventSignupStatus, type EventStatus } from "@albion-hub/shared";
-import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, sql } from "drizzle-orm";
+import { ACTIVE_EVENT_SIGNUP_STATUSES, ADD_CANDIDATES_LIMIT, ENTRY_FEE_REFUND_REASONS, escapeLike, type EventSignupCandidateDto, NO_ENTRY_FEE, roleSlotsEditable, type EventDto, type EventMemberDto, type EventOccupancyDto, type EventSignupDto, type EventSignupStatus, type EventStatus } from "@albion-hub/shared";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, notInArray, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { refundEntryFee } from "./entry-fee-repo.js";
 import { spendCurrencyTx } from "./ledger-repo.js";
@@ -685,4 +685,56 @@ export async function changeEventRoleSlots(db: Database, input: { eventId: strin
   if (!outcome.ok) return outcome;
   // Relido depois do commit: o evento volta com as vagas e a espera já na forma final.
   return { ...outcome, event: (await getEvent(db, input.eventId))! };
+}
+
+/**
+ * Quem o caller pode aceitar com o evento em andamento, pela busca do painel (TASK-093). Casa o termo, sem
+ * diferença de caixa, no nick aprovado e no nome do Discord, como a busca de membros. `%` e `_` são texto
+ * (escapados). Fora: banidos e quem tem inscrição ativa neste evento. Quem foi tirado volta a aparecer.
+ *
+ * `chargeOnAdd` usa a mesma regra de `acceptFee`: cobra quando o evento tem taxa e a última cobrança da
+ * pessoa neste evento já foi estornada (ou não existe). Lido em lote, com duas consultas a mais no máximo,
+ * nunca uma por pessoa.
+ */
+export async function listAddCandidates(db: Database, input: { eventId: string; search: string }): Promise<EventSignupCandidateDto[]> {
+  const [event] = await db.select({ entryFee: events.entryFee }).from(events).where(eq(events.id, input.eventId));
+  if (!event) return [];
+  const pattern = `%${escapeLike(input.search.toLowerCase())}%`;
+  const activeHere = db
+    .select({ userId: eventSignups.userId })
+    .from(eventSignups)
+    .where(and(eq(eventSignups.eventId, input.eventId), inArray(eventSignups.status, [...ACTIVE_EVENT_SIGNUP_STATUSES])));
+  const rows = await db
+    .select({ userId: users.id, name: memberNick(users) })
+    .from(users)
+    .where(
+      and(
+        isNull(users.bannedAt),
+        sql`(lower(${users.gameNick}) like ${pattern} escape '\\' or lower(${users.discordUsername}) like ${pattern} escape '\\')`,
+        notInArray(users.id, activeHere),
+      ),
+    )
+    .orderBy(asc(memberNick(users)), asc(users.id))
+    .limit(ADD_CANDIDATES_LIMIT);
+  if (rows.length === 0) return [];
+
+  // Última cobrança de cada candidato neste evento, em uma consulta só (a mesma ordem de latestFeeEntryId).
+  const fees = await db
+    .select({ userId: eventSignups.userId, feeEntryId: eventSignups.feeEntryId })
+    .from(eventSignups)
+    .where(and(eq(eventSignups.eventId, input.eventId), inArray(eventSignups.userId, rows.map((r) => r.userId)), isNotNull(eventSignups.feeEntryId)))
+    .orderBy(desc(eventSignups.createdAt));
+  const latest = new Map<string, string>();
+  for (const fee of fees) if (fee.feeEntryId && !latest.has(fee.userId)) latest.set(fee.userId, fee.feeEntryId);
+  const reversed = new Set<string>();
+  if (latest.size > 0) {
+    const reversals = await db.select({ reversalOf: ledgerEntries.reversalOf }).from(ledgerEntries).where(inArray(ledgerEntries.reversalOf, [...latest.values()]));
+    for (const row of reversals) if (row.reversalOf) reversed.add(row.reversalOf);
+  }
+
+  return rows.map((row) => {
+    const previous = latest.get(row.userId);
+    const stillOwed = previous !== undefined && !reversed.has(previous);
+    return { userId: row.userId, name: row.name ?? "Membro", chargeOnAdd: event.entryFee > NO_ENTRY_FEE && !stillOwed };
+  });
 }
