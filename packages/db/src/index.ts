@@ -47,9 +47,21 @@ export {
   unbanUser,
   type BanStatus,
   type BanUserInput,
+  isBanTargetProtected,
   type BanUserResult,
   type UnbanUserResult,
 } from "./bans-repo.js";
+export {
+  BAN_ROLE_PENDING_REASON,
+  listBanRolesOfEpisode,
+  listCurrentBanRoles,
+  markBanRoleNotRemoved,
+  markBanRoleRemoved,
+  markBanRolesGone,
+  recordBanRoles,
+  type BanEpisode,
+  type BanRoleRow,
+} from "./ban-roles-repo.js";
 export {
   getLeftGuildAt,
   markLeftGuildForDev,
