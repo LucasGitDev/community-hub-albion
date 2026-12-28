@@ -7,6 +7,8 @@ import {
   eventJoinButtonId,
   eventJoinSchema,
   eventLeaveButtonId,
+  ADD_CANDIDATES_LIMIT,
+  eventSignupCandidatesQuerySchema,
   eventSignupLateSchema,
   eventSignupMoveSchema,
   freeSlots,
@@ -129,5 +131,15 @@ describe("schemas da API", () => {
     const badSlot = eventSignupLateSchema.safeParse({ userId: MEMBER, slotId: "tank" });
     expect(!badSlot.success && badSlot.error.issues[0]!.message).toBe("Role inválida.");
     expect(eventSignupLateSchema.safeParse({ userId: "me", slotId: SLOT }).success).toBe(false);
+  });
+
+  it("busca de candidatos: q com 2 a 64 caracteres depois do trim", () => {
+    expect(eventSignupCandidatesQuerySchema.parse({ q: "  ab  " }).q).toBe("ab");
+    expect(eventSignupCandidatesQuerySchema.safeParse({ q: "a" }).success).toBe(false);
+    expect(eventSignupCandidatesQuerySchema.safeParse({ q: "   a   " }).success).toBe(false);
+    expect(eventSignupCandidatesQuerySchema.safeParse({ q: "x".repeat(64) }).success).toBe(true);
+    expect(eventSignupCandidatesQuerySchema.safeParse({ q: "x".repeat(65) }).success).toBe(false);
+    expect(eventSignupCandidatesQuerySchema.safeParse({}).success).toBe(false);
+    expect(ADD_CANDIDATES_LIMIT).toBe(10);
   });
 });

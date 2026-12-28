@@ -147,6 +147,7 @@ export {
   listEventsOccupancy,
   listMemberNicks,
   listUserEventSignups,
+  listAddCandidates,
   listWaitlistAcceptCharges,
   moveEventSignup,
   removeEventSignup,
