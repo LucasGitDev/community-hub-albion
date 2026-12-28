@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB_HANDLE } from "../db/db.module.js";
 import type { EmbedView } from "../domain/embed-view.js";
-import { TIMELINE_PUBLISHER, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
+import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { EventSignupsService } from "../events/event-signups.service.js";
 import { EventsService } from "../events/events.service.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
@@ -36,7 +36,13 @@ describe.skipIf(!baseUrl)("mudança de vagas refaz o embed e publica na timeline
   let close: () => Promise<void>;
   const timeline = new FakeTimelinePublisher();
   /** Publicador que pode quebrar sob demanda: o teste prova que a operação segue mesmo assim. */
-  const flaky = { broken: false, publish: (entry: TimelineEntry) => (flaky.broken ? (() => { throw new Error("timeline fora"); })() : timeline.publish(entry)) } satisfies TimelinePublisher;
+  const flaky: TimelinePublisher & { broken: boolean } = {
+    broken: false,
+    publish(entry) {
+      if (flaky.broken) throw new Error("timeline fora");
+      timeline.publish(entry);
+    },
+  };
   const gateway = {
     mainChannelId: MAIN,
     postEvent: vi.fn<EventsChannelGateway["postEvent"]>(),
