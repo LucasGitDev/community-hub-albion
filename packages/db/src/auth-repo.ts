@@ -1,6 +1,7 @@
 import type { Role } from "@albion-hub/shared";
 import { and, eq, gt, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
+import { revokeRoleGuarded } from "./admin-roles-repo.js";
 import { roleEnum, sessions, userRoles, users } from "./schema.js";
 import { generateSessionToken, hashSessionToken } from "./session-token.js";
 
@@ -54,13 +55,12 @@ export async function grantRole(db: Database, userId: string, role: Role, grante
   return rows.length > 0;
 }
 
-/** Remove papel; retorna true se havia o papel. */
+/**
+ * Remove papel; retorna true se havia o papel. Passa pela mesma guarda do último admin ativo: não há caminho
+ * que tire admin sem a trava (uma recusa aqui volta como false).
+ */
 export async function revokeRole(db: Database, userId: string, role: Role): Promise<boolean> {
-  const rows = await db
-    .delete(userRoles)
-    .where(and(eq(userRoles.userId, userId), eq(userRoles.role, role)))
-    .returning({ role: userRoles.role });
-  return rows.length > 0;
+  return (await revokeRoleGuarded(db, userId, role)) === "revoked";
 }
 
 /** Papéis do usuário na ordem do enum (member, caller, staff, admin). */

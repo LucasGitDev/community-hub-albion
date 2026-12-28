@@ -1,6 +1,7 @@
 import type { Role } from "@albion-hub/shared";
 import { and, asc, eq } from "drizzle-orm";
 import type { Database } from "./client.js";
+import { lockUsersForModeration } from "./bans-repo.js";
 import { roleEnum, userRoles, users } from "./schema.js";
 
 export interface UserWithRoles {
@@ -39,16 +40,17 @@ export async function listUsersWithRoles(db: Database): Promise<UserWithRoles[]>
 export type RevokeRoleResult = "revoked" | "not_granted" | "last_admin";
 
 /**
- * Remove papel sem nunca deixar a comunidade sem admin. Trava as linhas de admin
- * (FOR UPDATE) dentro da transação: duas remoções concorrentes não passam as duas.
+ * Remove papel sem nunca deixar a comunidade sem admin **ativo** (não banido). Tirar papel de admin trava
+ * ele e todos os admins com `lockUsersForModeration`, a mesma trava do banimento: banir e tirar papel se
+ * enxergam, e a contagem é lida depois de travar. Admin banido pode perder o papel, desde que reste um ativo.
  */
 export async function revokeRoleGuarded(db: Database, userId: string, role: Role): Promise<RevokeRoleResult> {
   return db.transaction(async (tx) => {
     if (role === "admin") {
-      const admins = await tx.select({ userId: userRoles.userId }).from(userRoles).where(eq(userRoles.role, "admin")).for("update");
-      const isAdmin = admins.some((a) => a.userId === userId);
-      if (!isAdmin) return "not_granted";
-      if (admins.length <= 1) return "last_admin";
+      const { rows, adminIds } = await lockUsersForModeration(tx, [userId]);
+      if (!adminIds.has(userId)) return "not_granted";
+      const remainingActive = [...adminIds].filter((id) => id !== userId && rows.get(id)?.bannedAt === null);
+      if (remainingActive.length === 0) return "last_admin";
     }
     const deleted = await tx
       .delete(userRoles)
