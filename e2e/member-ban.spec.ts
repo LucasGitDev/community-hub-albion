@@ -44,7 +44,7 @@ test("admin bane com motivo, a linha fica marcada e o acesso do banido cai na ho
 
   // A janela diz o que acontece e o que NÃO acontece: é a parte que impede o clique errado.
   await expect(dialog.getByText("Corta o acesso ao painel na hora e bloqueia novo login.")).toBeVisible();
-  await expect(dialog.getByText("Remove o cargo Membro no Discord.")).toBeVisible();
+  await expect(dialog.getByText("Tira do Discord todos os cargos que o bot consegue tirar.", { exact: false })).toBeVisible();
   await expect(dialog.getByText("Congela o saldo: sem pedir saque e sem aprovar saque pendente.")).toBeVisible();
   await expect(dialog.getByText("Não expulsa nem bane do servidor do Discord", { exact: false })).toBeVisible();
   await expect(dialog.getByText("Não apaga o saldo nem mexe no extrato", { exact: false })).toBeVisible();
@@ -61,8 +61,12 @@ test("admin bane com motivo, a linha fica marcada e o acesso do banido cai na ho
   await dialog.getByLabel("Motivo do banimento").fill("roubou o loot do split de 12/09");
   await expect(confirmar).toBeEnabled();
   await confirmar.click();
+  // Bot desligado: o banimento vale e o diálogo mostra o resultado em vez de fechar em silêncio (TASK-113).
+  await expect(dialog.getByRole("alert")).toContainText("os cargos não foram tirados");
+  await expect(dialog.getByText("Bot desligado", { exact: false })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Fechar" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("foi banido", { exact: false })).toBeVisible();
 
   // A conta continua na lista, marcada, com motivo e autor — não sumiu.
   const banida = page.getByRole("row").filter({ hasText: `@${u("ban-alvo")}` });
@@ -101,6 +105,8 @@ test("banido perde o acesso ao painel, a evento e a saque, e o saldo continua l�
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Motivo do banimento").fill("vendeu prata da tesouraria fora do jogo");
   await dialog.getByRole("button", { name: /^Banir / }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "Fechar" }).click();
   await expect(dialog).toBeHidden();
 
   // Saque pendente do banido não pode ser aprovado enquanto durar o banimento.
@@ -128,8 +134,9 @@ test("banido perde o acesso ao painel, a evento e a saque, e o saldo continua l�
   await expect(dialog.getByText("vendeu prata da tesouraria fora do jogo")).toBeVisible();
   await snap(page, "ban-desbanir-dialogo");
   await dialog.getByRole("button", { name: /^Desbanir / }).click();
+  await expect(dialog.getByRole("status")).toContainText("foi desbanido");
+  await dialog.getByRole("button", { name: "Fechar" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("foi desbanido", { exact: false })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: `@${u("ban2-alvo")}` }).getByText("Banido", { exact: true })).toHaveCount(0);
   await snap(page, "ban-lista-desbanido");
 
@@ -176,6 +183,8 @@ test("staff bane pela mesma tela, sem ganhar as ações de admin (AC#1, AC#2)", 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Motivo do banimento").fill("não apareceu em três eventos seguidos");
   await dialog.getByRole("button", { name: /^Banir / }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "Fechar" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("row").filter({ hasText: `@${u("ban-staff-alvo")}` }).getByText("Banido", { exact: true })).toBeVisible();
 });
