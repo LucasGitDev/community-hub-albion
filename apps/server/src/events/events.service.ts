@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
   applyEventTransition,
+  changeEventDetails,
+  changeEventEntryFee,
   closeDueEvents,
   createEvent,
   getEvent,
@@ -8,17 +10,17 @@ import {
   listEventSignupMembers,
   listTimelineUsers,
   listEvents,
-  setEventEntryFee,
   transferEventOwner,
-  updateEventDetails,
   type CreateEventResult,
   type DbHandle,
   type EntryFeeRefund,
+  type EventEditableFields,
+  type EventEditResult,
   type EventTransitionPrecondition,
   type EventTransitionResult,
   type TransferEventOwnerResult,
 } from "@albion-hub/db";
-import { EVENT_TRANSITIONS, type EventCreateInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
+import { EVENT_TRANSITIONS, formatAmount, type EventCreateInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineActor, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { ListenerSet } from "../members/listener-set.js";
@@ -55,6 +57,33 @@ export interface EventTransitionEvent {
 
 export type EventTransitionListener = (event: EventTransitionEvent) => void | Promise<void>;
 
+/** Campo editável à mão que mudou de valor. `from`/`to` são o valor como o banco guarda (taxa em inteiro). */
+export interface EventFieldChange {
+  field: keyof EventEditableFields;
+  from: string | null;
+  to: string | null;
+}
+
+/**
+ * Evento emitido depois do commit quando nome, descrição ou taxa mudam de verdade (ME8). Salvar sem
+ * mudar nada não emite. Quem assina (embed do Discord, e as tasks de maleabilidade depois) refaz o que
+ * depende desses campos a partir do `event` já gravado.
+ */
+export interface EventEditedEvent {
+  event: EventDto;
+  changes: EventFieldChange[];
+  actorUserId: string;
+}
+
+export type EventEditedListener = (event: EventEditedEvent) => void | Promise<void>;
+
+/** Ação e rótulo da timeline de cada campo editado (ME8: um registro por campo, com antes e depois). */
+const EDIT_FIELDS: Record<keyof EventEditableFields, { action: TimelineAction; label: string }> = {
+  name: { action: "event.name_changed", label: "Nome" },
+  description: { action: "event.description_changed", label: "Descrição" },
+  entryFee: { action: "event.entry_fee_changed", label: "Taxa de entrada" },
+};
+
 /**
  * Único ponto de mudança de estado de evento (doc-002): comando do bot, botão do embed e painel
  * chamam este serviço, nunca o repo direto. A validação da transição é da máquina compartilhada
@@ -65,6 +94,7 @@ export type EventTransitionListener = (event: EventTransitionEvent) => void | Pr
 export class EventsService {
   private readonly logger = new Logger(EventsService.name);
   private readonly listeners = new ListenerSet<EventTransitionEvent>(this.logger, "Listener de transição de evento");
+  private readonly editListeners = new ListenerSet<EventEditedEvent>(this.logger, "Listener de edição de evento");
 
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
@@ -74,6 +104,11 @@ export class EventsService {
   /** Registra um listener (ex.: módulo do bot no onModuleInit). Retorna função pra remover. */
   onEventTransition(listener: EventTransitionListener): () => void {
     return this.listeners.add(listener);
+  }
+
+  /** Listener de correção de nome, descrição ou taxa (ME8). Retorna função pra remover. */
+  onEventEdited(listener: EventEditedListener): () => void {
+    return this.editListeners.add(listener);
   }
 
   /**
@@ -122,19 +157,39 @@ export class EventsService {
   }
 
   /**
-   * Corrige nome e descrição do evento (TASK-029, AC#2). Quem barra evento arquivado é o
-   * `assertEventEditable` do controller, pelo mesmo caminho da taxa: uma frase só para todo o acerto.
-   */
-  /**
    * Taxa de entrada do evento (TASK-058, F6-12). Serviço único (doc-002): painel, comando e botão
    * passam por aqui. Quem decide **quando** ainda dá para mexer é o controller, com `entryFeeEditable`.
+   * Mudança de valor publica antes e depois na timeline e refaz o embed (ME8).
    */
-  setEntryFee(id: string, entryFee: bigint): Promise<EventDto | null> {
-    return setEventEntryFee(this.handle.db, id, entryFee);
+  async setEntryFee(id: string, entryFee: bigint, actorUserId: string): Promise<EventDto | null> {
+    return this.afterEdit(id, actorUserId, await changeEventEntryFee(this.handle.db, id, entryFee));
   }
 
-  update(id: string, fields: EventUpdateInput): Promise<EventDto | null> {
-    return updateEventDetails(this.handle.db, id, fields);
+  /**
+   * Corrige nome e descrição do evento (TASK-029, AC#2). Quem barra evento arquivado é o
+   * `assertEventEditable` do controller, pelo mesmo caminho da taxa: uma frase só para todo o acerto.
+   * Mudança de valor publica antes e depois na timeline e refaz o embed (ME8).
+   */
+  async update(id: string, fields: EventUpdateInput, actorUserId: string): Promise<EventDto | null> {
+    return this.afterEdit(id, actorUserId, await changeEventDetails(this.handle.db, id, fields));
+  }
+
+  /**
+   * Depois do commit (T5): compara o que estava gravado com o que ficou, publica um registro por campo
+   * que mudou e emite `onEventEdited`. Nada muda, nada sai. Falha de timeline ou de listener é logada
+   * e nunca chega a quem editou (AC#3, AC#4): a edição já está gravada.
+   */
+  private async afterEdit(id: string, actorUserId: string, result: EventEditResult | null): Promise<EventDto | null> {
+    if (!result) return null;
+    const changes = diffEditableFields(result.before, result.after);
+    if (changes.length === 0) return result.event;
+    await publishAfterCommit(this.timeline, this.logger, async () => {
+      const people = await loadTimelinePeople(this.handle.db, [actorUserId]);
+      const actor = people.actor(actorUserId);
+      return changes.map((change) => editEntry(result.event, change, actor));
+    });
+    await this.editListeners.emit({ event: result.event, changes, actorUserId }, `evento ${id}`);
+    return result.event;
   }
 
   ownerHistory(id: string): Promise<EventOwnerChangeDto[]> {
@@ -191,4 +246,34 @@ export class EventsService {
     const items = signups.map((s) => `${names.get(s.userId)?.name ?? s.gameNick ?? "Membro"} · ${s.roleName} · ${s.status === "confirmed" ? "confirmado" : `espera ${s.position}`}`);
     return { ...entry, list: { title: "Inscritos", items } };
   }
+}
+
+/** Campos que mudaram entre o gravado antes e o gravado depois da correção (ME8). */
+function diffEditableFields(before: EventEditableFields, after: EventEditableFields): EventFieldChange[] {
+  const changes: EventFieldChange[] = [];
+  if (before.name !== after.name) changes.push({ field: "name", from: before.name, to: after.name });
+  if (before.description !== after.description) changes.push({ field: "description", from: before.description, to: after.description });
+  if (before.entryFee !== after.entryFee) changes.push({ field: "entryFee", from: before.entryFee.toString(), to: after.entryFee.toString() });
+  return changes;
+}
+
+/** Registro da timeline para um campo corrigido: antes, depois e o evento (ME8, AC#5). */
+function editEntry(event: EventDto, change: EventFieldChange, actor: TimelineActor): TimelineEntry {
+  const meta = EDIT_FIELDS[change.field];
+  return {
+    action: meta.action,
+    summary: `Evento editado (${meta.label.toLowerCase()}): ${event.name}`,
+    actor,
+    target: { name: event.name, id: event.id },
+    recordId: event.id,
+    details: [
+      { name: "Antes", value: showEditValue(change.field, change.from) },
+      { name: "Depois", value: showEditValue(change.field, change.to) },
+    ],
+  };
+}
+
+function showEditValue(field: keyof EventEditableFields, value: string | null): string {
+  if (field === "entryFee") return formatAmount(BigInt(value ?? "0"), "buffunfa");
+  return value ?? "(vazio)";
 }
