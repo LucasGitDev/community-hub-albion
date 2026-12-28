@@ -1,18 +1,22 @@
 import { EVENT_PARTY_SIZE_MAX, eventRoleSlotsSchema, roleSlotsIncreaseEffect, roleSlotsReductionError, type EventStatus } from "@albion-hub/shared";
 import { Minus, Plus } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import * as api from "@/api/events";
 import { errorText } from "@/api/http";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import type { RoleView } from "@/lib/events";
+import { cn } from "@/lib/utils";
 
 /**
- * Vagas de uma role no roster da Central (TASK-091). Quem pode mudar vê menos, mais, o número e
- * Salvar; quem não pode vê só o número. O rascunho mora aqui e não no pai: a atualização periódica do
- * roster não apaga o que está sendo digitado. Nada grava a cada clique (cada gravação refaz o embed).
+ * Cabeçalho de uma role no roster da Central, com as vagas editáveis sob demanda (TASK-091).
+ *
+ * Fechado, a role mostra o nome, `confirmados/vagas` e o botão "Mudar vagas". Só ao tocar nele abre o
+ * editor (menos, número, mais; Salvar e Cancelar). Salvar com sucesso, Cancelar e Esc fecham e devolvem
+ * o foco ao botão. O rascunho mora aqui, e este componente fica montado mesmo fechado, então a
+ * atualização periódica do roster não apaga o que está sendo digitado. Nada grava a cada clique: cada
+ * gravação refaz o embed do Discord.
  */
 export function RoleSlotsEditor({
   eventId,
@@ -28,11 +32,33 @@ export function RoleSlotsEditor({
   onSaved: () => void;
 }) {
   const id = useId();
-  /** `null` = segue o servidor; texto = o que a pessoa digitou ou ajustou e ainda não salvou. */
+  const bodyId = `${id}-body`;
+  const [open, setOpen] = useState(false);
+  /** `null` = segue o servidor; texto = o que a pessoa digitou e ainda não salvou. */
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
+  // Evento que deixou de aceitar mudança com o editor aberto: fecha e descarta o rascunho. Ajuste de
+  // estado durante o render (padrão do React para prop que muda), sem efeito que dispara outro render.
+  const [wasEditable, setWasEditable] = useState(editable);
+  if (wasEditable !== editable) {
+    setWasEditable(editable);
+    if (!editable) {
+      setOpen(false);
+      setDraft(null);
+      setSaveError(null);
+    }
+  }
+
+  // Abrir leva o foco para o campo, para quem usa teclado não ter que procurá-lo.
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  const isOpen = open && editable;
   const shown = draft ?? String(role.slots);
   // Só dígitos contam: `Number("1e2")` e `Number("0x10")` não podem virar vaga por acidente.
   const typed = shown.trim();
@@ -46,10 +72,40 @@ export function RoleSlotsEditor({
   const minusBlockedByConfirmed = valid && current > 1 && current <= role.confirmed;
   const minusDisabled = busy || !valid || current <= 1 || current <= role.confirmed;
   const plusDisabled = busy || (valid && current >= EVENT_PARTY_SIZE_MAX);
+  // A previsão do efeito fica aqui, antes de salvar. Depois de salvo, o aviso só diz o total.
   const effect = valid && added > 0 ? roleSlotsIncreaseEffect({ status: eventStatus, added, waiting: role.waitlist }) : null;
-
   const reductionText = belowConfirmed ? roleSlotsReductionError({ roleName: role.name, slots: current, confirmed: role.confirmed }) : null;
   const note = fieldError ?? reductionText ?? saveError;
+
+  const count = (
+    <span className={cn("num text-sm", role.full ? "text-muted-foreground" : "font-semibold")}>
+      {role.confirmed}/{role.slots}
+    </span>
+  );
+
+  // A descrição (TASK-039) fica sob o nome: é por ela que o caller julga se a pessoa certa está na role.
+  const description = role.description && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{role.description}</p>;
+
+  // Sem permissão ou em estado que não aceita mudança: só o cabeçalho, sem botão.
+  if (!editable) {
+    return (
+      <>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-medium">{role.name}</h3>
+          {count}
+        </div>
+        {description}
+      </>
+    );
+  }
+
+  /** Fecha e devolve o foco ao botão, que nunca sai da tela. */
+  function close() {
+    setOpen(false);
+    setDraft(null);
+    setSaveError(null);
+    toggleRef.current?.focus();
+  }
 
   /** Digitar só guarda o rascunho. Vazio ou fora da regra aparece como erro de campo, nunca grava. */
   function type(raw: string) {
@@ -69,70 +125,97 @@ export function RoleSlotsEditor({
     setSaveError(null);
     try {
       await api.setEventRoleSlots(eventId, role.slotId, current);
-      toast.success(`${role.name}: ${current} ${current === 1 ? "vaga" : "vagas"}`, { description: effect ?? undefined });
-      setDraft(null);
+      // Só o total: a previsão de quem entra foi calculada antes e pode não valer mais se a lista mudou.
+      toast.success(`${role.name}: ${current} ${current === 1 ? "vaga" : "vagas"}`);
       onSaved();
+      close();
     } catch (e) {
-      // O rascunho fica: quem digitou não perde o número, e a frase da API aparece no lugar.
+      // O editor continua aberto com o número digitado, e a frase da API aparece no lugar.
       setSaveError(errorText(e, "Não foi possível salvar as vagas."));
     } finally {
       setBusy(false);
     }
   }
 
-  // Sem permissão ou em estado que não aceita mudança, o cabeçalho da role mostra só o número (leitura).
-  if (!editable) return null;
-
   return (
-    <div className="mt-2 rounded-lg border bg-muted/40 p-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <Label htmlFor={id} className="text-xs text-muted-foreground">
-          Vagas
-        </Label>
-        <Button
-          variant="outline"
-          size="icon"
-          className="size-11 sm:size-9"
-          aria-label={`Tirar uma vaga de ${role.name}`}
-          disabled={minusDisabled}
-          aria-describedby={`${id}-note`}
-          onClick={() => step(-1)}
-        >
-          <Minus />
-        </Button>
-        <Input
-          id={id}
-          inputMode="numeric"
-          value={shown}
-          onChange={(e) => type(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void save();
-            if (e.key === "Escape") setDraft(null);
-          }}
-          aria-invalid={!valid || belowConfirmed}
-          aria-describedby={`${id}-note`}
-          aria-label={`Vagas de ${role.name}`}
-          disabled={busy}
-          className="num h-11 w-20 text-center sm:h-9"
-        />
-        <Button variant="outline" size="icon" className="size-11 sm:size-9" aria-label={`Acrescentar uma vaga em ${role.name}`} disabled={plusDisabled} onClick={() => step(1)}>
-          <Plus />
-        </Button>
-        <Button variant="secondary" size="sm" className="h-11 w-full sm:h-9 sm:w-auto" disabled={busy || !dirty || belowConfirmed} onClick={() => void save()}>
-          {busy ? "Salvando…" : "Salvar vagas"}
-        </Button>
-        <span className="num text-xs text-muted-foreground">
-          {role.confirmed} confirmado{role.confirmed === 1 ? "" : "s"}
-        </span>
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-medium">{role.name}</h3>
+        <div className="flex items-center gap-2">
+          {count}
+          <Button
+            ref={toggleRef}
+            variant="ghost"
+            size="sm"
+            className="h-11 px-3 text-muted-foreground sm:h-8"
+            aria-expanded={isOpen}
+            aria-controls={bodyId}
+            aria-label={`Mudar vagas de ${role.name}`}
+            onClick={() => (isOpen ? close() : setOpen(true))}
+          >
+            Mudar vagas
+          </Button>
+        </div>
       </div>
+      {description}
 
-      <p id={`${id}-note`} aria-live="polite" className="mt-2 space-y-1 text-xs leading-snug">
-        {minusBlockedByConfirmed && !reductionText && (
-          <span className="block text-muted-foreground">Para tirar mais vagas, tire um confirmado antes.</span>
-        )}
-        {note && <span className="block font-medium text-destructive">{note}</span>}
-        {effect && !note && <span className="block text-foreground">{effect}</span>}
-      </p>
-    </div>
+      {isOpen && (
+        <div id={bodyId} className="mt-2 rounded-lg border bg-muted/40 p-2.5">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-11 sm:size-9"
+              aria-label={`Tirar uma vaga de ${role.name}`}
+              aria-describedby={`${id}-note`}
+              disabled={minusDisabled}
+              onClick={() => step(-1)}
+            >
+              <Minus />
+            </Button>
+            <Input
+              ref={inputRef}
+              id={id}
+              inputMode="numeric"
+              value={shown}
+              disabled={busy}
+              onChange={(e) => type(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void save();
+                if (e.key === "Escape") close();
+              }}
+              aria-invalid={!valid || belowConfirmed}
+              aria-describedby={`${id}-note`}
+              aria-label={`Vagas de ${role.name}`}
+              className="num h-11 w-20 text-center sm:h-9"
+            />
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-11 sm:size-9"
+              aria-label={`Acrescentar uma vaga em ${role.name}`}
+              aria-describedby={`${id}-note`}
+              disabled={plusDisabled}
+              onClick={() => step(1)}
+            >
+              <Plus />
+            </Button>
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <Button variant="secondary" size="sm" className="h-11 flex-1 sm:h-9 sm:flex-none" disabled={busy || !dirty || belowConfirmed} onClick={() => void save()}>
+              {busy ? "Salvando…" : "Salvar vagas"}
+            </Button>
+            <Button variant="ghost" size="sm" className="h-11 flex-1 sm:h-9 sm:flex-none" disabled={busy} onClick={close}>
+              Cancelar
+            </Button>
+          </div>
+          <p id={`${id}-note`} aria-live="polite" className="mt-2 space-y-1 text-xs leading-snug">
+            {minusBlockedByConfirmed && !reductionText && <span className="block text-muted-foreground">Para tirar mais vagas, tire um confirmado antes.</span>}
+            {note && <span className="block font-medium text-destructive">{note}</span>}
+            {effect && !note && <span className="block text-foreground">{effect}</span>}
+          </p>
+        </div>
+      )}
+    </>
   );
 }
