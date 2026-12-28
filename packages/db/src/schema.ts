@@ -1,4 +1,4 @@
-import { BAN_ROLE_STATUSES, BLACKLIST_IDENTIFIER_KINDS, BLACKLIST_ORIGINS, BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_CODE_PATTERN, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
+import { BAN_ROLE_STATUSES, BLACKLIST_IDENTIFIER_KINDS, BLACKLIST_ORIGINS, BUFFUNFA_ROLE_MAX, CURRENCIES, EVENT_CODE_PATTERN, EVENT_FEE_TYPES, EVENT_SIGNUP_STATUSES, EVENT_STATUSES, LEDGER_ENTRY_KINDS, LEDGER_REFERENCE_TYPES, LOOT_SPLIT_STATUSES, NICK_REQUEST_STATUSES, NICK_SYNC_ACTIONS, NICK_SYNC_REASONS, ROLES, SHOP_ORDER_STATUSES, USER_NOTE_KINDS, WITHDRAWAL_STATUSES } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
@@ -267,6 +267,33 @@ export const blacklistIdentifiers = pgTable(
     index("blacklist_identifiers_normalized_idx").on(t.normalizedValue),
     check("blacklist_identifiers_value_not_blank", sql`length(btrim(${t.value})) > 0 and length(${t.normalizedValue}) > 0`),
   ],
+);
+
+export const nickSyncActionEnum = pgEnum("nick_sync_action", NICK_SYNC_ACTIONS);
+export const nickSyncReasonEnum = pgEnum("nick_sync_reason", NICK_SYNC_REASONS);
+
+/**
+ * Ação de nick que o Discord recusou (TASK-106): uma linha por pessoa e ação. Falhou, cria ou atualiza; deu certo,
+ * apaga. Nunca guarda histórico: é a lista do que ainda falta aplicar. `request_id` é a aprovação que originou a
+ * falha; a nova tentativa aplica o nick vigente de `users`, não o do pedido.
+ */
+export const nickSyncFailures = pgTable(
+  "nick_sync_failures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => nickRequests.id, { onDelete: "cascade" }),
+    action: nickSyncActionEnum("action").notNull(),
+    reason: nickSyncReasonEnum("reason").notNull(),
+    attempts: integer("attempts").notNull().default(1),
+    createdAt: createdAt(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("nick_sync_failures_user_action_uniq").on(t.userId, t.action), check("nick_sync_failures_attempts_positive", sql`${t.attempts} >= 1`)],
 );
 
 /**
