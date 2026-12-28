@@ -67,6 +67,20 @@ export function callAllowedDiscordIds(signups: readonly CallSignup[]): string[] 
   return [...new Set(signups.filter((s) => !s.banned).map((s) => s.discordId).filter((id): id is string => typeof id === "string" && id.length > 0))];
 }
 
+/**
+ * Alvos do fechar e do abrir (TASK-111, itens 3 e 8). `allow` ganha Connect; `clear` perde a liberação que o bot
+ * pôs. Fechar libera quem pode entrar e tira a liberação de banido (que pode ter entrado antes do ban). Abrir não
+ * libera ninguém e tira a liberação de todo inscrito ativo, banido ou não, para o próximo fechar não herdar nada.
+ */
+export function callLockTargets(signups: readonly CallSignup[], locked: boolean): { allow: string[]; clear: string[] } {
+  if (locked) {
+    const banned = [...new Set(signups.filter((s) => s.banned).map((s) => s.discordId).filter((id): id is string => typeof id === "string" && id.length > 0))];
+    return { allow: callAllowedDiscordIds(signups), clear: banned };
+  }
+  const everyone = [...new Set(signups.map((s) => s.discordId).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  return { allow: [], clear: everyone };
+}
+
 /** Respostas efêmeras do menu (PT-BR). */
 export const EVENT_CALL_REPLIES = {
   invalid: "Esse botão não aponta para nenhum evento. Peça para o caller publicar o menu de novo.",

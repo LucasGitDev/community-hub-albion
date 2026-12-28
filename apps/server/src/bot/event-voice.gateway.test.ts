@@ -176,11 +176,53 @@ describe("DiscordJsEventVoiceGateway: Connect contra o estado real do Discord (T
 
   it("(defeito 2) o bloqueio grava @everyone como cargo e a pessoa como membro", async () => {
     const d = fakeDiscord({ usersCache: [] });
-    await gateway(d.client).setChannelConnectLock(CALL, true, ["1"], "motivo");
+    await gateway(d.client).setChannelConnectLock(CALL, true, ["1"], [], "motivo");
     expect(d.calls.map((c) => [c.id, c.options, c.type])).toEqual([
       [GUILD, { Connect: false }, 0],
       ["1", { Connect: true }, 1],
     ]);
     expect(d.real().get(GUILD)).toEqual({ allow: 0n, deny: CONNECT });
+  });
+
+  it("(defeito 3) fechar tira a liberação do bot de quem está banido, e preserva o que foi posto à mão", async () => {
+    const d = fakeDiscord({ usersCache: ["1", "8", "9"] });
+    d.handMade("9", { allow: CONNECT, deny: 0n });
+    d.handMade("8", { allow: CONNECT | VIEW, deny: 0n });
+    await gateway(d.client).setChannelConnectLock(CALL, true, ["1"], ["9", "8"], "motivo");
+    expect(d.real().has("9")).toBe(false);
+    expect(d.real().get("8")).toEqual({ allow: VIEW, deny: 0n });
+    expect(d.real().get("1")).toEqual({ allow: CONNECT, deny: 0n });
+  });
+
+  it("(defeito 3) abrir apaga o @everyone e a liberação do bot de cada inscrito, banido ou não", async () => {
+    const d = fakeDiscord({ usersCache: ["1", "9", "5"] });
+    d.handMade(GUILD, { allow: 0n, deny: CONNECT });
+    d.handMade("1", { allow: CONNECT, deny: 0n });
+    d.handMade("9", { allow: CONNECT | VIEW, deny: 0n });
+    d.handMade("5", { allow: 0n, deny: CONNECT });
+    d.handMade("7", { allow: CONNECT, deny: 0n });
+    await gateway(d.client).setChannelConnectLock(CALL, false, [], ["1", "9", "5"], "motivo");
+    expect(d.real().has(GUILD)).toBe(false);
+    expect(d.real().has("1")).toBe(false);
+    // Outras permissões postas à mão são preservadas, a liberação do bot sai.
+    expect(d.real().get("9")).toEqual({ allow: VIEW, deny: 0n });
+    // Negação posta à mão não é mexida, mesmo na lista de inscritos.
+    expect(d.real().get("5")).toEqual({ allow: 0n, deny: CONNECT });
+    // Quem não está na lista de inscritos ativos não é tocado.
+    expect(d.real().get("7")).toEqual({ allow: CONNECT, deny: 0n });
+  });
+
+  it("(defeito 3) abrir mantém @everyone com outras permissões e só tira Connect", async () => {
+    const d = fakeDiscord({ usersCache: [] });
+    d.handMade(GUILD, { allow: VIEW, deny: CONNECT });
+    await gateway(d.client).setChannelConnectLock(CALL, false, [], [], "motivo");
+    expect(d.real().get(GUILD)).toEqual({ allow: VIEW, deny: 0n });
+  });
+
+  it("(defeito 3) abrir com a call já aberta não faz nenhuma escrita", async () => {
+    const d = fakeDiscord({ usersCache: ["1"] });
+    d.handMade("1", { allow: CONNECT, deny: 0n });
+    await gateway(d.client).setChannelConnectLock(CALL, false, [], [], "motivo");
+    expect(d.calls.filter((c) => c.op === "edit" || c.op === "delete")).toEqual([]);
   });
 });

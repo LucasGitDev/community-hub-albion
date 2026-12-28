@@ -87,13 +87,17 @@ function fakeConnectDiscord() {
       if (keepOtherBits) members.set(discordId, { connect: null, other: true });
       else members.delete(discordId);
     },
-    async setChannelConnectLock(_channel, locked, allowDiscordIds) {
+    async setChannelConnectLock(_channel, locked, allowDiscordIds, clearDiscordIds) {
       writes.push(`lock:${locked}`);
       await sleep(timing.lockSlowMs);
       if (fail.lock) refuse();
       everyoneLocked = locked;
-      for (const id of allowDiscordIds) {
-        if (locked) members.set(id, { connect: "allow", other: members.get(id)?.other ?? false });
+      for (const id of allowDiscordIds) members.set(id, { connect: "allow", other: members.get(id)?.other ?? false });
+      // Mesma regra do gateway real: só a liberação do bot sai; outras permissões ficam.
+      for (const id of clearDiscordIds) {
+        const m = members.get(id);
+        if (m?.connect !== "allow") continue;
+        if (m.other) members.set(id, { connect: null, other: true });
         else members.delete(id);
       }
       return { failed: 0 };
@@ -110,6 +114,9 @@ function fakeConnectDiscord() {
       writes.length = 0;
       reads = 0;
     },
+    /** Estado de uma pessoa no Discord, para o teste montar permissões postas à mão. */
+    setMember: (discordId: string, m: { connect: "allow" | "deny" | null; other: boolean }) => members.set(discordId, m),
+    member: (discordId: string) => members.get(discordId),
     /** Quem consegue entrar agora: com a call fechada, só quem tem `Connect` permitido. */
     canConnect: (discordId: string) => !everyoneLocked || members.get(discordId)?.connect === "allow",
     locked: () => everyoneLocked,
@@ -363,6 +370,36 @@ describe.skipIf(!baseUrl)("permissão de entrada da call acompanha a lista (TASK
     expect(attempt.ok).toBe(false);
     await drain(current!.locks);
     expect(discord.writes).toEqual([]);
+  });
+
+  it("(defeito 3) fechar de novo tira a liberação de quem foi banido depois de entrar", async () => {
+    const base = await runningEvent("Banido depois de entrar");
+    expect(discord.canConnect(base.confirmedA.discordId)).toBe(true);
+    expect(await banUser(handle.db, { userId: base.confirmedA.id, actorId: staff, reason: "teste" })).toMatchObject({ ok: true });
+    await current!.locks.lockCall(base.event.id, CALL, true, "fechar de novo");
+    await drain(current!.locks);
+    expect(discord.member(base.confirmedA.discordId)).toBeUndefined();
+    expect(discord.canConnect(base.confirmedA.discordId)).toBe(false);
+    expect(discord.canConnect(base.confirmedB.discordId)).toBe(true);
+  });
+
+  it("(defeito 3) abrir limpa a liberação de banido e de todo inscrito ativo, preservando o que foi posto à mão", async () => {
+    const base = await runningEvent("Abrir limpa tudo");
+    expect(await banUser(handle.db, { userId: base.confirmedA.id, actorId: staff, reason: "teste" })).toMatchObject({ ok: true });
+    // Mexidas à mão no Discord: B com outra permissão, e a espera com negação de Connect.
+    discord.setMember(base.confirmedB.discordId, { connect: "allow", other: true });
+    discord.setMember(base.waiting.discordId, { connect: "deny", other: false });
+
+    await current!.locks.lockCall(base.event.id, CALL, false, "abrir");
+    await drain(current!.locks);
+
+    expect(discord.locked()).toBe(false);
+    // Banido com liberação do bot: sai.
+    expect(discord.member(base.confirmedA.discordId)).toBeUndefined();
+    // Inscrito ativo com liberação do bot e outra permissão: sai só o Connect.
+    expect(discord.member(base.confirmedB.discordId)).toEqual({ connect: null, other: true });
+    // Negação posta à mão não é tocada.
+    expect(discord.member(base.waiting.discordId)).toEqual({ connect: "deny", other: false });
   });
 
   it("banido inscrito nunca ganha liberação: fechar a call e mexer na lista não o liberam (item 8)", async () => {

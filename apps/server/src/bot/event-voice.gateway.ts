@@ -67,11 +67,13 @@ export interface EventVoiceGateway {
    */
   postToChannel(channelId: string, view: EmbedView): Promise<string>;
   /**
-   * Fecha ou abre a call (PE10). Fechar = negar "Conectar" para `@everyone` e liberar um a um os
-   * inscritos; abrir = apagar essas sobrescritas. **Nunca** mexe em quem já está no canal: mudar
-   * permissão de entrada não expulsa ninguém.
+   * Fecha ou abre a call (PE10, TASK-111). Fechar = negar "Conectar" para `@everyone`, liberar `allowDiscordIds`
+   * e tirar a liberação do bot de `clearDiscordIds` (banidos). Abrir = tirar o bloqueio do `@everyone` e a
+   * liberação do bot de `clearDiscordIds` (todo inscrito ativo); `allowDiscordIds` vem vazio. Em tudo, só
+   * se apaga o que o bot põe: outras permissões e negações feitas à mão ficam. **Nunca** mexe em quem já está
+   * no canal: mudar permissão de entrada não expulsa ninguém.
    */
-  setChannelConnectLock(channelId: string, locked: boolean, allowDiscordIds: readonly string[], reason: string): Promise<ConnectLockResult>;
+  setChannelConnectLock(channelId: string, locked: boolean, allowDiscordIds: readonly string[], clearDiscordIds: readonly string[], reason: string): Promise<ConnectLockResult>;
   /**
    * Privado para a pessoa (TASK-087, PE13). Quem está com a DM fechada faz o Discord **lançar** (50007,
    * "Cannot send messages to this user"): quem chama traduz isso na queda para menção (PE14), então
@@ -131,6 +133,9 @@ export type VoiceClientLike = { guilds: { fetch(id: string): Promise<GuildLike> 
 
 /** Bit `Connect` como bigint, o mesmo tipo que o bitfield do discord.js usa. */
 const CONNECT = PermissionFlagsBits.Connect;
+
+/** A sobrescrita tem alguma permissão além de `Connect`: apagá-la destruiria o que foi posto à mão. */
+const hasOtherBits = (o: OverwriteLike): boolean => (o.allow.bitfield & ~CONNECT) !== 0n || (o.deny.bitfield & ~CONNECT) !== 0n;
 /** Código do Discord para canal inexistente (10003): lido como `null`, não como erro. */
 const UNKNOWN_CHANNEL = 10003;
 
@@ -209,7 +214,7 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
       members.set(id, {
         connectAllowed: overwrite.allow.has(CONNECT),
         connectDenied: overwrite.deny.has(CONNECT),
-        hasOtherBits: (overwrite.allow.bitfield & ~CONNECT) !== 0n || (overwrite.deny.bitfield & ~CONNECT) !== 0n,
+        hasOtherBits: hasOtherBits(overwrite),
       });
     }
     return { everyoneLocked: overwrites.cache.get(this.guildId)?.deny.has(CONNECT) ?? false, members };
@@ -228,28 +233,50 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
   }
 
   /**
-   * Fechar nega `Connect` para `@everyone` (cujo id de cargo é o id da guild) e libera cada inscrito;
-   * abrir apaga as duas coisas. Mudar sobrescrita não mexe em quem já está conectado (PE10).
+   * Fechar nega `Connect` para `@everyone` (cujo id de cargo é o id da guild) e libera cada `allow`; abrir tira
+   * a negação do `@everyone`. Em qualquer caso, tira a liberação do bot de cada `clear`. Lê o canal fresco
+   * (força), então o que já está liberado ou negado é o do Discord e não o de uma leitura antiga.
    */
-  async setChannelConnectLock(channelId: string, locked: boolean, allowDiscordIds: readonly string[], reason: string): Promise<ConnectLockResult> {
+  async setChannelConnectLock(channelId: string, locked: boolean, allowDiscordIds: readonly string[], clearDiscordIds: readonly string[], reason: string): Promise<ConnectLockResult> {
     const channel = await this.voiceChannel(channelId);
-    const overwrites = channel.permissionOverwrites;
-    if (!overwrites) throw Object.assign(new Error("Canal do evento sem sobrescritas de permissão"), { code: EVENT_VOICE_CHANNEL_INVALID });
+    const overwrites = this.overwritesOf(channel);
     // O `@everyone` é a porta: se ele falhar, nada aconteceu e o chamador precisa saber.
     if (locked) await overwrites.edit(this.guildId, { Connect: false }, { reason, type: OverwriteType.Role });
-    else await overwrites.delete(this.guildId, reason);
-    // Um inscrito por vez, e falha de um não aborta os outros (mesma regra de `moveAll`): abortar no
-    // primeiro erro deixaria a porta fechada e metade dos inscritos sem liberação, trancados de fora.
+    else await this.openEveryone(overwrites, reason);
+    // Um inscrito por vez, e falha de um não aborta os outros: abortar no primeiro erro deixaria metade
+    // dos inscritos trancada de fora (ou liberada sem querer).
     let failed = 0;
     for (const discordId of allowDiscordIds) {
       try {
-        if (locked) await overwrites.edit(discordId, { Connect: true }, { reason, type: OverwriteType.Member });
-        else await overwrites.delete(discordId, reason);
+        await overwrites.edit(discordId, { Connect: true }, { reason, type: OverwriteType.Member });
+      } catch {
+        failed++;
+      }
+    }
+    for (const discordId of clearDiscordIds) {
+      try {
+        await this.removeBotGrant(overwrites, discordId, reason);
       } catch {
         failed++;
       }
     }
     return { failed };
+  }
+
+  /** Tira a negação de `Connect` do `@everyone` só se ela existe; com outras permissões, zera só o bit. */
+  private async openEveryone(overwrites: PermissionOverwritesLike, reason: string): Promise<void> {
+    const everyone = overwrites.cache.get(this.guildId);
+    if (!everyone?.deny.has(CONNECT)) return;
+    if (hasOtherBits(everyone)) await overwrites.edit(this.guildId, { Connect: null }, { reason, type: OverwriteType.Role });
+    else await overwrites.delete(this.guildId, reason);
+  }
+
+  /** Só a liberação que o bot põe (Connect permitido, sem negação): as outras permissões ficam. */
+  private async removeBotGrant(overwrites: PermissionOverwritesLike, discordId: string, reason: string): Promise<void> {
+    const o = overwrites.cache.get(discordId);
+    if (!o || !o.allow.has(CONNECT) || o.deny.has(CONNECT)) return;
+    if (hasOtherBits(o)) await overwrites.edit(discordId, { Connect: null }, { reason, type: OverwriteType.Member });
+    else await overwrites.delete(discordId, reason);
   }
 
   private overwritesOf(channel: VoiceChannelLike): PermissionOverwritesLike {
