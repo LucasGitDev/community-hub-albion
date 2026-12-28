@@ -1,9 +1,11 @@
 ---
 id: TASK-091
 title: Mudar o número de vagas de uma role com o evento já criado
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28 13:25'
+updated_date: '2026-12-28 15:05'
 labels: []
 milestone: m-12
 dependencies: []
@@ -50,3 +52,13 @@ Escolher quem da espera entra com o evento em andamento é da task de gestão de
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. packages/db: mudança de vagas numa transação que trava o evento (mesma trava das inscrições), recusa abaixo dos confirmados e promove a espera em ordem quando o evento está aberto ou fechado.
+2. Serviço único em apps/server: timeline com antes e depois, quem foi promovido, e embed refeito pelo onEventEdited.
+3. PATCH /api/events/:id/roles/:slotId/slots, para o caller do evento e a staff.
+4. Central de eventos: controle de vagas por role no roster.
+5. O teto de pessoas do template não limita o evento já criado (ME1); vale só o limite técnico por role.
+<!-- SECTION:PLAN:END -->

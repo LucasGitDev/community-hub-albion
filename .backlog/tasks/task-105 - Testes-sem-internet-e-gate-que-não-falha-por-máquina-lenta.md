@@ -4,6 +4,7 @@ title: Testes sem internet e gate que não falha por máquina lenta
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:50'
+updated_date: '2026-12-28 15:05'
 labels: []
 milestone: m-12
 dependencies: []
@@ -43,3 +44,9 @@ Trazido da albion-tesouraria (scripts/vitest-block-network.mjs, scripts/quality-
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Visto na TASK-102: uma rodada do gate reprovou por um 404 pontual em version.controller.test.ts, sem relação com a mudança, e não se repetiu. Investigar se é corrida na subida do app de teste.
+<!-- SECTION:NOTES:END -->

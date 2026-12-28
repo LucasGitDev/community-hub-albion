@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-28 13:50'
-updated_date: '2026-12-28 14:48'
+updated_date: '2026-12-28 15:05'
 labels: []
 milestone: m-12
 dependencies: []
@@ -32,8 +32,8 @@ Ficam fora: a espera curta que agrupa entradas atrasadas na call e o ritmo de en
 - [ ] #2 Uma passada demorada não se sobrepõe à seguinte
 - [ ] #3 Erro numa passada vai para o log e não impede a próxima
 - [ ] #4 Os intervalos e a presença medida continuam iguais aos de hoje
-- [ ] #5 Testes e e2e não disparam rotina sozinhos, e o servidor encerra sem timer pendente
-- [ ] #6 A limpeza diária roda às 4h de Brasília, qualquer que seja o fuso do servidor; subir o servidor não dispara limpeza, e um processo suspenso no horário roda ao acordar, como hoje
+- [ ] #5 A limpeza diária roda às 4h de Brasília, qualquer que seja o fuso do servidor; subir o servidor não dispara limpeza, e um processo suspenso no horário roda ao acordar, como hoje
+- [ ] #6 Com o bot desligado só a rotina de fechar inscrições é registrada, como hoje; limpeza e batimento não iniciam; e o servidor encerra sem timer pendente
 <!-- AC:END -->
 
 ## Definition of Done
@@ -62,4 +62,6 @@ Ficam fora: a espera curta que agrupa entradas atrasadas na call e o ritmo de en
 
 <!-- SECTION:NOTES:BEGIN -->
 O critério sobre a limpeza foi corrigido em 2026-12-28: o texto anterior dizia que ela roda ao subir se perdeu o horário, mas o código e o comentário de guild-cleanup.scheduler.ts dizem o contrário, de propósito. O horário de hoje usa a hora local do processo, e o repositório não define TZ para o contêiner.
+
+Critério 5 reescrito em 2026-12-28: o texto anterior pedia que testes e e2e não disparassem rotina nenhuma, mas o e2e sobe o servidor como em produção, onde fechar inscrição no horário é parte do comportamento. O comportamento não mudou em relação a antes da task.
 <!-- SECTION:NOTES:END -->
