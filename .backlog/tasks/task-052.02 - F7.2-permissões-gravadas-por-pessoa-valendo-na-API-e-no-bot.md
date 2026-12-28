@@ -4,7 +4,7 @@ title: 'F7.2: permissões gravadas por pessoa, valendo na API e no bot'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:33'
-updated_date: '2026-12-28 15:42'
+updated_date: '2026-12-28 23:56'
 labels: []
 milestone: m-7
 dependencies:
@@ -72,4 +72,6 @@ Origem dos quatro últimos critérios: security-review da TASK-052.01 em 2026-12
 Da revisão da TASK-098: a prévia do estorno da leva (GET splits/:id/reversal-preview) mostra o saldo das pessoas e hoje pede só manage em LootSplit. Com os papéis atuais quem tem isso também vê carteiras. Com permissão por pessoa, splits:manage sem wallets:view passaria a ver saldo alheio: exigir as duas, ou esconder o saldo.
 
 Da revisão da TASK-099: o extrato da guilda (GET /api/admin/ledger e .csv) aceita quem lê qualquer carteira. A capacidade withdrawals:open concede read Wallet sem condição, para mostrar o saldo de quem vai sacar, e por isso abriria o extrato inteiro. Hoje nenhum papel tem uma sem a outra. Com permissão por pessoa, o extrato da guilda deve exigir wallets:view.
+
+Da revisão da TASK-114.01: a resposta de banir traz o que aconteceu na blacklist (nomes de entradas, em leftOut). Hoje quem bane também vê a blacklist. Com permissão por pessoa, bans:manage sem blacklist:manage receberia esses nomes: esconder essa parte da resposta de quem não lê a blacklist.
 <!-- SECTION:NOTES:END -->
