@@ -39,7 +39,11 @@ export class GuildCleanupService implements MaintenanceCleanup {
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
   ) {}
 
-  /** Uma passada. Nunca lança: erro esperado vira log e contador `aborted`, como manda o contrato do token. */
+  /**
+   * Uma passada. Falha de leitura do Discord vira log e contador `aborted`, como manda o contrato do token.
+   * Falha de banco no meio da passada **propaga**: o agendador (pela `Routine`) registra e segue, e a rota de
+   * manutenção devolve o erro ao chamador.
+   */
   async run(): Promise<MaintenanceCleanupResult> {
     this.inFlight ??= this.sweep().finally(() => {
       this.inFlight = null;
