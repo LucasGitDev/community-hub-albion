@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { findUserIdByDiscordId, listEventFreeRoleSlots, listRoles, type DbHandle } from "@albion-hub/db";
-import { asSubject, defineAbilityFor } from "@albion-hub/shared";
+import { findUserIdByDiscordId, listEventFreeRoleSlots, type DbHandle } from "@albion-hub/db";
+import { asSubject } from "@albion-hub/shared";
 import { MessageFlags } from "discord.js";
 import { Button, ComponentParam, Context } from "necord";
+import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import type { EmbedView } from "../domain/embed-view.js";
 import {
@@ -96,13 +97,15 @@ export class EventLateSignupInteractions {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       deferred = true;
 
-      const actorUserId = await findUserIdByDiscordId(this.handle.db, interaction.user.id);
-      if (!actorUserId) return void (await interaction.editReply({ content: EVENT_LATE_REPLIES.notRegistered }));
+      // TASK-112: banido (inclusive o que mudou de estado depois de abrir a pergunta) não decide nada.
+      const actor = await loadBotActor(this.handle.db, { discordId: interaction.user.id });
+      if (actor.status === "unregistered") return void (await interaction.editReply({ content: EVENT_LATE_REPLIES.notRegistered }));
+      if (actor.status === "banned") return void (await interaction.editReply({ content: BOT_BANNED_REPLY }));
+      const { userId: actorUserId, ability } = actor;
       const event = await this.events.get(ticket.eventId);
       if (!event) return void (await interaction.editReply({ content: EVENT_LATE_REPLIES.notFound }));
 
       // PE11: caller do evento (owner) ou staff, pela mesma regra CASL da API.
-      const ability = defineAbilityFor({ id: actorUserId, roles: await listRoles(this.handle.db, actorUserId) });
       if (!ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }))) {
         return void (await interaction.editReply({ content: EVENT_LATE_REPLIES.denied }));
       }

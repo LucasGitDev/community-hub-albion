@@ -1,7 +1,10 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
+import type { DbHandle } from "@albion-hub/db";
 import { MessageFlags } from "discord.js";
 import { Context, Options, SlashCommand, StringOption, UserOption } from "necord";
 import { buildReferralReply, REFERRAL_COMMAND } from "@albion-hub/shared";
+import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
+import { DB_HANDLE } from "../db/db.module.js";
 import { buildRegisterReply, isConfiguredGuild, REGISTER_COMMAND, REGISTER_REPLIES } from "../domain/register-nick.js";
 import { ReferralService } from "../members/referral.service.js";
 import { NickRegistrationService, toRegisterOutcome } from "../members/nick-registration.service.js";
@@ -46,6 +49,7 @@ export class RegisterNickCommand {
   constructor(
     private readonly registration: NickRegistrationService,
     private readonly referrals: ReferralService,
+    @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(DISCORD_GUILD_ID) private readonly guildId: string,
   ) {}
 
@@ -61,6 +65,11 @@ export class RegisterNickCommand {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       deferred = true;
       const { user } = interaction;
+      // TASK-112: banido não troca nick nem declara indicação. Quem não tem conta segue e a conta nasce aqui.
+      if ((await loadBotActor(this.handle.db, { discordId: user.id })).status === "banned") {
+        await interaction.editReply({ content: BOT_BANNED_REPLY });
+        return;
+      }
       const { result, userId } = await this.registration.registerFromDiscord(
         { discordId: user.id, discordUsername: user.username, displayName: user.globalName, avatar: user.avatar },
         nick,

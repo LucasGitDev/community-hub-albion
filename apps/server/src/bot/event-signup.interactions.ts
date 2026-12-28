@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { findEventRoleSlot, findUserIdByDiscordId, getBanStatusByDiscordId, listRoles, type DbHandle } from "@albion-hub/db";
-import { bannedSignupReply, defineAbilityFor, EVENT_JOIN_BUTTON, EVENT_LEAVE_BUTTON, isUuid } from "@albion-hub/shared";
+import { findEventRoleSlot, type DbHandle } from "@albion-hub/db";
+import { bannedSignupReply, EVENT_JOIN_BUTTON, EVENT_LEAVE_BUTTON, isUuid } from "@albion-hub/shared";
 import { MessageFlags } from "discord.js";
 import { Button, ComponentParam, Context } from "necord";
+import { loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { EVENT_BUTTON_REPLIES } from "../domain/event-embed.js";
 import { EventSignupsService } from "../events/event-signups.service.js";
@@ -74,31 +75,28 @@ export class EventSignupInteractions {
   }
 
   /**
-   * Discord id → usuário do painel → papéis → CASL (mesma regra da API: `join Event`).
-   * Sem conta, cria na hora com a mesma lógica do /registrar (TASK-037): inscrever-se não exige nick
-   * aprovado; o nick só passa a valer quando entra a prata (F5). Banido não passa daqui (TASK-050).
+   * Discord id → permissão pelo `loadBotActor` (mesma regra da API: `join Event`). Sem conta, cria na hora
+   * com a mesma lógica do /registrar (TASK-037): inscrever-se não exige nick aprovado; o nick só passa a
+   * valer quando entra a prata (F5). Banido não passa daqui (TASK-050, TASK-112), e a conta nova sai da
+   * mesma porta, então a conferência de banimento roda de novo depois de criar.
    */
   async authorize(user: EventButtonInteraction["user"]): Promise<{ ok: true; userId: string; accountCreated: boolean } | { ok: false; message: string }> {
-    // Banimento primeiro, pelo snowflake (TASK-050): quem está banido não pode virar uma conta nova só
-    // por clicar no botão, então esta checagem vem antes de `ensureFromDiscord`, não depois.
-    const ban = await getBanStatusByDiscordId(this.handle.db, user.id);
-    if (ban) return { ok: false, message: bannedSignupReply(ban.banReason) };
-    const existingId = await findUserIdByDiscordId(this.handle.db, user.id);
-    let userId = existingId;
+    let actor = await loadBotActor(this.handle.db, { discordId: user.id });
+    if (actor.status === "banned") return { ok: false, message: bannedSignupReply(actor.banReason) };
     let accountCreated = false;
-    if (!userId) {
+    if (actor.status === "unregistered") {
       const ensured = await this.accounts.ensureFromDiscord({
         discordId: user.id,
         discordUsername: user.username,
         displayName: user.globalName ?? null,
         avatar: user.avatar ?? null,
       });
-      userId = ensured.user.id;
       accountCreated = ensured.created;
+      actor = await loadBotActor(this.handle.db, { userId: ensured.user.id });
+      if (actor.status === "banned") return { ok: false, message: bannedSignupReply(actor.banReason) };
     }
-    const roles = await listRoles(this.handle.db, userId);
-    if (!defineAbilityFor({ id: userId, roles }).can("join", "Event")) return { ok: false, message: EVENT_BUTTON_REPLIES.notMember };
-    return { ok: true, userId, accountCreated };
+    if (actor.status !== "ok" || !actor.ability.can("join", "Event")) return { ok: false, message: EVENT_BUTTON_REPLIES.notMember };
+    return { ok: true, userId: actor.userId, accountCreated };
   }
 
   /** Valida o id do botão e a permissão antes de qualquer escrita, e responde sempre de forma efêmera. */

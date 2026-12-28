@@ -1,7 +1,10 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
+import type { DbHandle } from "@albion-hub/db";
 import { MessageFlags } from "discord.js";
 import { Context, Options, SlashCommand, UserOption } from "necord";
 import { buildReferralReply, REFERRAL_COMMAND } from "@albion-hub/shared";
+import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
+import { DB_HANDLE } from "../db/db.module.js";
 import { AccountService } from "../members/account.service.js";
 import { ReferralService } from "../members/referral.service.js";
 import { isConfiguredGuild, REGISTER_REPLIES } from "../domain/register-nick.js";
@@ -38,6 +41,7 @@ export class ReferralCommand {
   constructor(
     private readonly referrals: ReferralService,
     private readonly accounts: AccountService,
+    @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(DISCORD_GUILD_ID) private readonly guildId: string,
   ) {}
 
@@ -52,6 +56,11 @@ export class ReferralCommand {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       deferred = true;
       const { user } = interaction;
+      // TASK-112: banido não declara indicação, nem com a conta já existente nem criando uma.
+      if ((await loadBotActor(this.handle.db, { discordId: user.id })).status === "banned") {
+        await interaction.editReply({ content: BOT_BANNED_REPLY });
+        return;
+      }
       // Mesma porta de sempre: a conta nasce da identidade da interação, com os papéis do login OAuth.
       const { user: account } = await this.accounts.ensureFromDiscord({
         discordId: user.id,

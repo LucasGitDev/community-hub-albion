@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { findUserIdByDiscordId, getNickRequestEmbedData, listRoles, type DbHandle } from "@albion-hub/db";
-import { defineAbilityFor, validateRejectionNote } from "@albion-hub/shared";
+import { getNickRequestEmbedData, type DbHandle } from "@albion-hub/db";
+import { validateRejectionNote } from "@albion-hub/shared";
 import { ComponentType, MessageFlags, TextInputStyle } from "discord.js";
 import { Button, ComponentParam, Context, Modal, ModalParam } from "necord";
+import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import {
   buildRejectModal,
@@ -108,13 +109,13 @@ export class NickEmbedInteractions {
     });
   }
 
-  /** Discord id → usuário do painel → papéis → CASL (mesma regra do painel: approve MemberRequest). */
+  /** Discord id → `loadBotActor` (banido recusa, TASK-112) → CASL approve MemberRequest, a regra do painel. */
   async authorize(discordId: string): Promise<{ ok: true; userId: string } | { ok: false; message: string }> {
-    const userId = await findUserIdByDiscordId(this.handle.db, discordId);
-    if (!userId) return { ok: false, message: NICK_BUTTON_REPLIES.notRegistered };
-    const roles = await listRoles(this.handle.db, userId);
-    if (!defineAbilityFor({ id: userId, roles }).can("approve", "MemberRequest")) return { ok: false, message: NICK_BUTTON_REPLIES.notStaff };
-    return { ok: true, userId };
+    const actor = await loadBotActor(this.handle.db, { discordId });
+    if (actor.status === "unregistered") return { ok: false, message: NICK_BUTTON_REPLIES.notRegistered };
+    if (actor.status === "banned") return { ok: false, message: BOT_BANNED_REPLY };
+    if (!actor.ability.can("approve", "MemberRequest")) return { ok: false, message: NICK_BUTTON_REPLIES.notStaff };
+    return { ok: true, userId: actor.userId };
   }
 
   /** Valida id e permissão (recusa efêmera antes de qualquer escrita) e responde com o resultado da decisão. */

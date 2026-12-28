@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { findUserIdByDiscordId, listRoles, type DbHandle } from "@albion-hub/db";
-import { defineAbilityFor } from "@albion-hub/shared";
+import type { DbHandle } from "@albion-hub/db";
 import { MessageFlags } from "discord.js";
 import { Context, SlashCommand } from "necord";
+import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { buildImportSummaryReply, IMPORT_MEMBERS_COMMAND, IMPORT_MEMBERS_REPLIES, isMissingMembersIntent } from "../domain/member-import.js";
 import { isConfiguredGuild } from "../domain/register-nick.js";
@@ -44,7 +44,13 @@ export class ImportMembersCommand {
     }
     let deferred = false;
     try {
-      if (!(await this.isAdmin(interaction.user.id))) {
+      // TASK-112: banido recusa mesmo com o papel admin ainda gravado; só `manage all` de conta ativa passa.
+      const actor = await loadBotActor(this.handle.db, { discordId: interaction.user.id });
+      if (actor.status === "banned") {
+        await this.respond(interaction, BOT_BANNED_REPLY, false);
+        return;
+      }
+      if (actor.status !== "ok" || !actor.ability.can("manage", "all")) {
         await this.respond(interaction, IMPORT_MEMBERS_REPLIES.notAdmin, false);
         return;
       }
@@ -57,12 +63,6 @@ export class ImportMembersCommand {
       this.logger.error(`/${IMPORT_MEMBERS_COMMAND.name} de ${interaction.user.id} falhou: ${String(error)}`);
       await this.respond(interaction, isMissingMembersIntent(error) ? IMPORT_MEMBERS_REPLIES.forbidden : IMPORT_MEMBERS_REPLIES.failed, deferred);
     }
-  }
-
-  private async isAdmin(discordId: string): Promise<boolean> {
-    const userId = await findUserIdByDiscordId(this.handle.db, discordId);
-    if (!userId) return false;
-    return defineAbilityFor({ id: userId, roles: await listRoles(this.handle.db, userId) }).can("manage", "all");
   }
 
   private async respond(interaction: ImportMembersInteraction, content: string, deferred: boolean): Promise<void> {
