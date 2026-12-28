@@ -1,7 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Res, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Query, Res, UseGuards } from "@nestjs/common";
 import {
   asSubject,
   eventJoinSchema,
+  eventSignupCandidatesQuerySchema,
   eventSignupLateSchema,
   eventSignupMoveSchema,
   eventStatusLabel,
@@ -11,6 +12,7 @@ import {
   isUuid,
   type EventDto,
   type EventMemberDto,
+  type EventSignupCandidateDto,
   type EventSignupDto,
   type EventSignupListItemDto,
 } from "@albion-hub/shared";
@@ -173,6 +175,29 @@ export class EventSignupsController {
     if (result.reason === "role_full") throw new ConflictException(SIGNUP_ERRORS.roleFullRunning);
     if (result.reason === "insufficient_funds") throw new ConflictException(SIGNUP_ERRORS.insufficientFunds(result.fee));
     throw new NotFoundException("Evento não encontrado.");
+  }
+
+  /**
+   * Busca de quem o dono ou a staff pode aceitar agora (TASK-093). Ordem: dono/staff primeiro (403 para os
+   * outros, sem dizer nada sobre o evento), depois `q`, depois o estado. Só com o evento em andamento.
+   * A resposta traz só { userId, name, chargeOnAdd } por pessoa. Não é a busca de membros da staff: o caller
+   * não tem `members:view`, e esta rota existe para ele.
+   */
+  @Get(":id/signups/candidates")
+  @Authorize()
+  async candidates(
+    @Param("id") id: string,
+    @Query("q") q: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentAuth() auth: Auth,
+  ): Promise<{ candidates: EventSignupCandidateDto[] }> {
+    const event = await this.load(id);
+    if (!this.canEdit(event, auth)) throw new ForbiddenException(SIGNUP_ERRORS.onlyOwnerOrStaff);
+    const parsed = eventSignupCandidatesQuerySchema.safeParse({ q });
+    if (!parsed.success) throw new BadRequestException(firstIssue(parsed.error));
+    if (event.status !== "running") throw new ConflictException(SIGNUP_ERRORS.addNotRunning(eventStatusLabel(event.status)));
+    res.setHeader("Cache-Control", "no-store");
+    return { candidates: await this.signups.addCandidates(event.id, parsed.data.q) };
   }
 
   /**

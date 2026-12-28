@@ -1,9 +1,9 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { banUser, createDb, createSession, getLedgerBalance, grantRole, insertLedgerEntry, runMigrations, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { banUser, createDb, createSession, getLedgerBalance, grantRole, insertLedgerEntry, runMigrations, schema, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import type { EventDto, EventSignupDto, Role } from "@albion-hub/shared";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AppModule, configureApp } from "../app.module.js";
@@ -126,7 +126,7 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
     const discordId = `93900000000000${String(++seq).padStart(4, "0")}`;
     const cookie = await login(discordId, ["member"]);
     const id = await userId(discordId);
-    await giveBuffunfa(id, buffunfa);
+    if (buffunfa > 0n) await giveBuffunfa(id, buffunfa);
     return { cookie, id };
   }
   const giveBuffunfa = (id: string, amount: bigint) => insertLedgerEntry(handle.db, { userId: id, currency: "buffunfa", amount, kind: "adjustment", memo: "saldo do teste" });
@@ -380,6 +380,111 @@ describe.skipIf(!baseUrl)("inscrição com o evento em andamento HTTP (TASK-093)
       expect(asMember).not.toHaveProperty("chargeOnAccept");
       const confirmed = (await list(caller, event.id)).find((s) => s.userId === membroId)!;
       expect(confirmed).not.toHaveProperty("chargeOnAccept");
+    });
+  });
+
+  describe("busca de quem adicionar (GET /signups/candidates, TASK-093)", () => {
+    const search = (cookie: string | null, eventId: string, q: string | undefined) => {
+      const req = http().get(`/api/events/${eventId}/signups/candidates`);
+      if (cookie) req.set("Cookie", cookie);
+      return q === undefined ? req : req.query({ q });
+    };
+
+    /** Membro com o nome do Discord escolhido, para a busca achar pelo que o teste decidiu. */
+    async function namedMember(name: string, buffunfa: bigint, nick: string | null = null) {
+      const m = await freshMember(buffunfa);
+      await handle.db.update(schema.users).set({ discordUsername: name, gameNick: nick }).where(eq(schema.users.id, m.id));
+      return m;
+    }
+
+    it("só o dono e a staff buscam; membro, outro caller e sem sessão recebem recusa antes de qualquer estado", async () => {
+      const { event } = await openPaidEvent("Busca autorização");
+      // Evento ainda aberto: se a permissão viesse depois do estado, o dono levaria 409 e os outros também.
+      for (const cookie of [membro, outroCaller]) {
+        const res = await search(cookie, event.id, "hcand");
+        expect(res.status).toBe(403);
+        expect(res.text).not.toContain("Busca autorização");
+      }
+      expect((await search(null, event.id, "hcand")).status).toBe(401);
+      expect((await search(caller, event.id, "hcand")).status).toBe(409);
+      expect((await search(staff, event.id, "hcand")).status).toBe(409);
+    });
+
+    it("com o evento em andamento, o dono e a staff recebem a lista", async () => {
+      const { event } = await runningWithHolder("Busca dono e staff");
+      await namedMember("hcand93dono", 100n);
+      expect((await search(caller, event.id, "hcand93dono")).status).toBe(200);
+      expect((await search(staff, event.id, "hcand93dono")).status).toBe(200);
+    });
+
+    it("q precisa de 2 a 64 caracteres depois do trim", async () => {
+      const { event } = await runningWithHolder("Busca q");
+      for (const q of ["", "a", "   a   ", "x".repeat(65)]) expect((await search(caller, event.id, q)).status).toBe(400);
+      expect((await search(caller, event.id, undefined)).status).toBe(400);
+      expect((await search(caller, event.id, "  ab  ")).status).toBe(200);
+    });
+
+    it("sem banidos e sem quem já está inscrito neste evento; quem foi tirado volta a aparecer", async () => {
+      const { event, healer } = await openPaidEvent("Busca exclusões");
+      const ativo = await namedMember("hex93ativo", 100n);
+      const banido = await namedMember("hex93banido", 100n);
+      const tirado = await namedMember("hex93tirado", 100n);
+      expect((await send("post", `/api/events/${event.id}/signups`, ativo.cookie, { slotId: healer.id })).status).toBe(200);
+      expect((await send("post", `/api/events/${event.id}/signups`, tirado.cookie, { slotId: healer.id })).status).toBe(200);
+      await banUser(handle.db, { userId: banido.id, actorId: callerId, reason: "teste" });
+      expect((await send("post", `/api/events/${event.id}/transitions/start`, caller)).status).toBe(200);
+      expect((await send("delete", `/api/events/${event.id}/signups/${tirado.id}`, caller)).status).toBe(200);
+      const achados = (await search(caller, event.id, "hex93")).body.candidates.map((c: { userId: string }) => c.userId);
+      expect(achados).toEqual([tirado.id]);
+    });
+
+    it("o termo casa com o nick aprovado e com o nome do Discord, e % e _ são texto", async () => {
+      const { event } = await runningWithHolder("Busca curinga");
+      const nick = await namedMember("zz93conta", 0n, "Hcand93Nick");
+      await namedMember("hcand93wild%x", 0n);
+      await namedMember("hcand93wildYx", 0n);
+      const porNick = (await search(caller, event.id, "hcand93nick")).body.candidates.map((c: { userId: string }) => c.userId);
+      expect(porNick).toEqual([nick.id]);
+      // `%` é texto: "%x" acha o nome que contém "%x" de verdade, e não tudo que termina em x.
+      const pct = (await search(caller, event.id, "%x")).body.candidates.map((c: { name: string }) => c.name);
+      expect(pct).toEqual(["hcand93wild%x"]);
+      const lit = (await search(caller, event.id, "wild%")).body.candidates.map((c: { name: string }) => c.name);
+      expect(lit).toEqual(["hcand93wild%x"]);
+      expect((await search(caller, event.id, "%%")).body.candidates).toEqual([]);
+    });
+
+    it("chargeOnAdd: quem nunca pagou ou teve a taxa estornada paga de novo; quem foi tirado com taxa aberta não", async () => {
+      const { event, healer } = await openPaidEvent("Busca cobrança");
+      const novo = await namedMember("hchg93novo", 100n);
+      const tirado = await namedMember("hchg93pagou", 100n);
+      const saiu = await namedMember("hchg93saiu", 100n);
+      expect((await send("post", `/api/events/${event.id}/signups`, tirado.cookie, { slotId: healer.id })).status).toBe(200);
+      expect((await send("post", `/api/events/${event.id}/signups`, saiu.cookie, { slotId: healer.id })).status).toBe(200);
+      expect((await send("delete", `/api/events/${event.id}/signups/me`, saiu.cookie)).status).toBe(200);
+      expect((await send("post", `/api/events/${event.id}/transitions/start`, caller)).status).toBe(200);
+      expect((await send("delete", `/api/events/${event.id}/signups/${tirado.id}`, caller)).status).toBe(200);
+      const porId = Object.fromEntries((await search(caller, event.id, "hchg93")).body.candidates.map((c: { userId: string; chargeOnAdd: boolean }) => [c.userId, c.chargeOnAdd]));
+      expect(porId).toEqual({ [novo.id]: true, [tirado.id]: false, [saiu.id]: true });
+    });
+
+    it("chaves exatas: topo { candidates } e item { userId, name, chargeOnAdd }, sem saldo nem papel nem id do Discord", async () => {
+      const { event } = await runningWithHolder("Busca chaves");
+      const m = await namedMember("hcand93chaves", 42n, "Hcand93Chaves");
+      const res = await search(caller, event.id, "hcand93chaves");
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body).sort()).toEqual(["candidates"]);
+      expect(res.body.candidates).toEqual([{ userId: m.id, name: "Hcand93Chaves", chargeOnAdd: true }]);
+      expect(Object.keys(res.body.candidates[0]).sort()).toEqual(["chargeOnAdd", "name", "userId"]);
+      expect(res.text).not.toMatch(/balance|saldo|discord|roles|role|930000000/i);
+      expect(res.headers["cache-control"]).toBe("no-store");
+    });
+
+    it("limite de 10 e ordem pelo nome", async () => {
+      const { event } = await runningWithHolder("Busca limite");
+      for (let i = 12; i >= 1; i--) await namedMember(`hcand93lote${String(i).padStart(2, "0")}`, 0n);
+      const nomes = (await search(caller, event.id, "hcand93lote")).body.candidates.map((c: { name: string }) => c.name);
+      expect(nomes).toHaveLength(10);
+      expect(nomes[0]).toBe("hcand93lote01");
     });
   });
 });
