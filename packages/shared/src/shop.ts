@@ -129,9 +129,8 @@ export type ShopOrderCancelInput = z.output<typeof shopOrderCancelSchema>;
 export const SHOP_ORDER_OWNER_CANCEL_NOTE = "Cancelado pelo próprio comprador antes da entrega.";
 
 /**
- * As capacidades da loja com os nomes já registrados para a F7 (F6-25). Hoje as duas moram no bloco
- * `staff` e o que decide de verdade é o CASL — este mapa é a **lista pronta** que a F7 vai transformar em
- * permissão atribuível uma a uma, e o teste que prova que os nomes batem com as regras de hoje.
+ * As capacidades da loja com os nomes registrados para a F7 (F6-25). É a fonte das regras que o
+ * catálogo (`capabilities.ts`) concede em `shop:manage` e `shop:fulfill`.
  */
 export const SHOP_CAPABILITIES = {
   /** Publicar item, definir preço, editar e despublicar. */

@@ -2,6 +2,7 @@ export * from "./auth-errors.js";
 export * from "./roles.js";
 export * from "./currency.js";
 export * from "./permissions.js";
+export * from "./capabilities.js";
 export * from "./nick.js";
 export * from "./albion.js";
 export * from "./discord-nickname.js";
