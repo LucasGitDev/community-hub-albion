@@ -1,10 +1,10 @@
 ---
 id: TASK-110
 title: 'Página própria do evento, com botão no Discord'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:51'
-updated_date: '2026-12-29 20:31'
+updated_date: '2026-12-29 20:54'
 labels: []
 milestone: m-12
 dependencies: []
@@ -44,3 +44,9 @@ Nenhum evento tem endereço próprio: o link só leva à lista.
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Página /eventos/:id com as mesmas ações da lista. 2. Botão de link na mensagem do Discord. 3. Login volta para o evento. 4. Recusa única para inexistente e sem acesso.
+<!-- SECTION:PLAN:END -->
