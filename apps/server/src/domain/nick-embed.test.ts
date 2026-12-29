@@ -38,6 +38,11 @@ describe("nick embed: quem indicou (TASK-123, AC#4)", () => {
     expect(value).toContain("Confirme com o membro quem o indicou antes de aprovar");
   });
 
+  it("membro que troca de nick não gera alerta, e pedido já decidido não manda confirmar antes de aprovar", () => {
+    expect(field(buildNickEmbed({ ...base, currentNick: "Antigo", referrer: null }), "Indicado por")).toBe("Sem registro: já era membro.");
+    expect(field(buildNickEmbed({ ...base, status: "rejected", decidedAt: new Date(), decisionNote: "x", referrer: null }), "Indicado por")).toBe("Não informou");
+  });
+
   it("sem o dado (chamada antiga), o campo também aparece como não informado", () => {
     expect(field(buildNickEmbed(base), "Indicado por")).toContain("Não informou");
   });

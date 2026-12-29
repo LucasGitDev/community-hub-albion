@@ -65,9 +65,15 @@ export interface NickEmbedView {
 }
 
 const mention = (discordId: string | null) => (discordId ? `<@${discordId}>` : "staff");
-/** Sem indicação, o texto diz o que fazer: o campo não pode passar batido na aprovação (TASK-123, AC#4). */
-const referrerValue = (referrer: NickEmbedInput["referrer"]) =>
-  referrer ? (referrer.gameNick ? `<@${referrer.discordId}> (${referrer.gameNick})` : `<@${referrer.discordId}>`) : "**Não informou**. Confirme com o membro quem o indicou antes de aprovar.";
+/**
+ * Sem indicação, o texto diz o que fazer: não pode passar batido na aprovação (TASK-123, AC#4). O aviso é só do
+ * primeiro nick ainda pendente: quem já é membro e troca de nick não precisa de indicação.
+ */
+function referrerValue({ referrer, status, currentNick }: NickEmbedInput): string {
+  if (referrer) return referrer.gameNick ? `<@${referrer.discordId}> (${referrer.gameNick})` : `<@${referrer.discordId}>`;
+  if (status === "pending") return currentNick ? "Sem registro: já era membro." : "**Não informou**. Confirme com o membro quem o indicou antes de aprovar.";
+  return "Não informou";
+}
 const when = (date: Date) => `<t:${Math.floor(date.getTime() / 1000)}:f>`;
 
 export function buildNickEmbed(input: NickEmbedInput): NickEmbedView {
@@ -77,7 +83,7 @@ export function buildNickEmbed(input: NickEmbedInput): NickEmbedView {
   } else {
     fields.push({ name: "Nick pedido", value: input.nick, inline: true });
   }
-  fields.push({ name: "Indicado por", value: referrerValue(input.referrer) });
+  fields.push({ name: "Indicado por", value: referrerValue(input) });
   fields.push({ name: "Pedido em", value: when(input.createdAt) });
   if (input.lookup) fields.push({ name: "Albion", value: input.lookup.summary });
 
