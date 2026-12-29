@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { configureApp } from "../app.module.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { HealthController } from "../health/health.controller.js";
+import { listenLocal } from "../testing/listen-local.js";
 
 /** Rotas de propósito. A do callback tem o mesmo caminho do OAuth, mas não é o AuthController. */
 @Controller("teste-log")
@@ -51,7 +52,7 @@ async function buildApp(webDistDir?: string): Promise<INestApplication> {
     providers: [{ provide: DB_HANDLE, useValue: fakeHandle }],
   }).compile();
   const app = configureApp(moduleRef.createNestApplication({ logger: false }), { webDistDir });
-  await app.init();
+  await listenLocal(app);
   return app;
 }
 

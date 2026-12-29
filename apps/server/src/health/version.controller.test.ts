@@ -4,6 +4,7 @@ import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { VersionController } from "./version.controller.js";
+import { listenLocal } from "../testing/listen-local.js";
 
 const KEYS = ["APP_VERSION", "APP_COMMIT", "APP_BUILT_AT"] as const;
 
@@ -15,7 +16,7 @@ describe("GET /api/version (TASK-100)", () => {
     const moduleRef = await Test.createTestingModule({ controllers: [VersionController] }).compile();
     app = moduleRef.createNestApplication({ logger: false });
     app.setGlobalPrefix("api");
-    await app.init();
+    await listenLocal(app);
   });
 
   afterEach(() => {
