@@ -114,6 +114,25 @@ export const userRoles = pgTable(
 );
 
 /**
+ * Capacidades gravadas por pessoa (TASK-052.02, PF1 a PF6). Uma linha = uma capacidade concedida a uma
+ * pessoa, com quem concedeu e quando. `capability` é o nome `dominio:acao` do catálogo (`CAPABILITIES`),
+ * SEM CHECK: nome desconhecido no banco não concede nada (PF6), e a leitura ignora o que não está no catálogo.
+ * `user_roles` continua existindo para o papel; `caller` e `staff` aqui são só marcas para a tela Papéis.
+ */
+export const userCapabilities = pgTable(
+  "user_capabilities",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    capability: text("capability").notNull(),
+    grantedBy: uuid("granted_by").references(() => users.id, { onDelete: "set null" }),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.capability] })],
+);
+
+/**
  * Sessões do painel. O token do cookie nunca é persistido: só `token_hash` (sha256 hex).
  * Sem IP/user-agent por minimização de dados pessoais.
  */
