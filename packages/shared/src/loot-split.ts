@@ -111,10 +111,21 @@ export function measuredPresenceBp(presenceMs: number, windowMs: number): number
  * (PE6): ele aparece na lista para o caller ver que esteve lá, e incluí-lo na divisão é gesto
  * explícito — digitar a presença dele. Editado é editado: um zero digitado para um inscrito é zero de
  * verdade, e não volta para a medição.
+ *
+ * Quem ficou **na espera** e nunca foi aceito (ME9) também nasce em zero, quando o evento usa a regra
+ * nova (`waitlistZeroes`). Evento finalizado antes da TASK-115 não zera: a espera continua contando a
+ * medição, como sempre contou, para não mudar rascunho nem recibo já criados. Edição do caller vence
+ * nos dois casos.
  */
-export function effectivePresenceBp(person: { presenceMs: number; signedUp: boolean }, windowMs: number, override: number | null | undefined): number {
+export function effectivePresenceBp(
+  person: { presenceMs: number; signedUp: boolean; waitlisted: boolean },
+  windowMs: number,
+  override: number | null | undefined,
+  waitlistZeroes: boolean,
+): number {
   if (override !== null && override !== undefined) return clampPresenceBp(override);
   if (!person.signedUp) return 0;
+  if (person.waitlisted && waitlistZeroes) return 0;
   return measuredPresenceBp(person.presenceMs, windowMs);
 }
 
@@ -161,6 +172,12 @@ export interface SplitPresence {
   presenceMs: number;
   /** Tinha inscrição ativa no evento. Não inscrito nasce com presença 0 (PE6). */
   signedUp: boolean;
+  /**
+   * Está na lista de espera no fim do evento, ou seja, nunca foi aceito (ME9). Quem foi aceito no meio
+   * vira confirmado e chega aqui como `false`. Continua `true` mesmo em evento antigo, em que não zera:
+   * o motivo mostrado precisa ser verdadeiro, e o zero só vale quando a regra do evento manda.
+   */
+  waitlisted: boolean;
   /**
    * Presença que vale (0 a 10000), já resolvida: o que o caller editou, ou a medição (PE3). É **ela**
    * que pesa na divisão — os milissegundos ficam do lado para explicar de onde o número veio.
@@ -345,6 +362,8 @@ export interface SplitPresenceDto {
   userId: string | null;
   nick: string | null;
   signedUp: boolean;
+  /** Ficou na lista de espera e nunca foi aceito (ME9). A tela mostra o motivo; o zero depende da regra do evento. */
+  waitlisted: boolean;
   roleName: string | null;
   presenceMs: number;
   /** Presença que vale agora: o que o caller editou, ou a medição (PE3). É o peso da divisão (PE2). */

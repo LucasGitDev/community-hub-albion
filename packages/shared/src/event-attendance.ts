@@ -41,12 +41,13 @@ export function meetsAttendance(presenceBp: number): boolean {
 }
 
 /** Por que uma pessoa que esteve no evento não recebe. Um motivo por linha, sempre o primeiro que bate. */
-export type AttendanceSkipReason = "no_channel" | "not_signed_up" | "no_account" | "below_presence" | "zero_value";
+export type AttendanceSkipReason = "no_channel" | "not_signed_up" | "waitlisted" | "no_account" | "below_presence" | "zero_value";
 
 /** Frase curta do motivo, para a tabela do fechamento. */
 export const ATTENDANCE_SKIP_LABELS: Record<AttendanceSkipReason, string> = {
   no_channel: "evento sem canal medido",
   not_signed_up: "não estava inscrito",
+  waitlisted: "ficou na espera",
   no_account: "sem conta no painel",
   below_presence: "presença abaixo de 90%",
   zero_value: "role sem valor definido",
@@ -75,6 +76,11 @@ export interface AttendanceInput {
   measured: boolean;
   /** Valor vigente por nome de role, no fechamento (F6-9). */
   valueByRole: ReadonlyMap<string, bigint>;
+  /**
+   * Quem ficou na espera sem ser aceito conta 0% (ME9)? `false` = evento antigo, com a regra antiga:
+   * a espera conta a presença medida e o motivo "ficou na espera" não aparece para ele.
+   */
+  waitlistZeroes: boolean;
 }
 
 const nickOf = (nick: string | null, discordUserId: string): string => nick ?? `Discord ${discordUserId.slice(-4)}`;
@@ -89,17 +95,21 @@ export function attendanceRows(present: readonly SplitPresenceDto[], input: Atte
     const roleValue = (p.roleName && input.valueByRole.get(p.roleName)) || 0n;
     // PE5: a presença que conta é a do fechamento — a medida, ou a que o caller editou por cima.
     const presenceBp = p.presenceBp;
+    // Motivo verdadeiro, na ordem: quem ficou na espera e não chegou a 90% é dito assim, e não como
+    // "presença baixa". Quem o caller subiu para 90% ou mais passa direto e recebe (ME9).
     const skip: AttendanceSkipReason | null = !input.measured
       ? "no_channel"
       : !p.signedUp || !p.roleName
         ? "not_signed_up"
-        : p.userId === null
-          ? "no_account"
-          : !meetsAttendance(presenceBp)
-            ? "below_presence"
-            : roleValue <= 0n
-              ? "zero_value"
-              : null;
+        : p.waitlisted && input.waitlistZeroes && !meetsAttendance(presenceBp)
+          ? "waitlisted"
+          : p.userId === null
+            ? "no_account"
+            : !meetsAttendance(presenceBp)
+              ? "below_presence"
+              : roleValue <= 0n
+                ? "zero_value"
+                : null;
     return {
       key: p.discordUserId,
       userId: p.userId,

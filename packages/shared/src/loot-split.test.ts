@@ -36,9 +36,9 @@ const CALL = 120 * MIN;
  * Uma pessoa da call, com a presença já resolvida como o repo a resolve (PE3): a medida sobre a janela
  * da call, e **zero** para quem não estava inscrito (PE6), por mais tempo que tenha ficado.
  */
-const present = (discordUserId: string, minutes: number, signedUp = true): SplitPresence => {
-  const base = { discordUserId, presenceMs: minutes * MIN, signedUp };
-  return { ...base, presenceBp: effectivePresenceBp(base, CALL, null) };
+const present = (discordUserId: string, minutes: number, signedUp = true, waitlisted = false): SplitPresence => {
+  const base = { discordUserId, presenceMs: minutes * MIN, signedUp, waitlisted };
+  return { ...base, presenceBp: effectivePresenceBp(base, CALL, null, true) };
 };
 
 /** A mesma pessoa com a presença que o caller digitou por cima (PE1). */
@@ -134,6 +134,38 @@ describe("rateio do rascunho de loot split (TASK-027, TASK-084)", () => {
     it("inscrito que nunca entrou na voz também fica com 0%", () => {
       const { lines } = calculateSplitDraft([present("a", 60), present("ausente", 0)], 1_000n);
       expect(lines.find((l) => l.discordUserId === "ausente")!.shareBp).toBe(0);
+      expect(lines.find((l) => l.discordUserId === "a")!.shareBp).toBe(SHARE_SCALE);
+    });
+  });
+
+  describe("quem ficou na espera e nunca foi aceito conta 0% (ME9)", () => {
+    const WAIT = { presenceMs: 60 * MIN, signedUp: true, waitlisted: true };
+    const ACCEPTED = { presenceMs: 60 * MIN, signedUp: true, waitlisted: false };
+
+    it("regra nova: quem está na espera nasce em zero, mesmo tendo ficado a call inteira", () => {
+      expect(effectivePresenceBp(WAIT, CALL, null, true)).toBe(0);
+    });
+
+    it("confirmado e aceito no meio seguem a medição (60 de 120 min = 50%)", () => {
+      expect(effectivePresenceBp(ACCEPTED, CALL, null, true)).toBe(5000);
+      expect(effectivePresenceBp({ ...ACCEPTED, presenceMs: 120 * MIN }, CALL, null, true)).toBe(SHARE_SCALE);
+    });
+
+    it("evento antigo (regra antiga) mantém a espera contando a medição", () => {
+      expect(effectivePresenceBp(WAIT, CALL, null, false)).toBe(5000);
+    });
+
+    it("a edição do caller vence nos dois sentidos: sobe e zera", () => {
+      expect(effectivePresenceBp(WAIT, CALL, 9500, true)).toBe(9500);
+      expect(effectivePresenceBp(ACCEPTED, CALL, 0, true)).toBe(0);
+    });
+
+    it("no rateio, quem está na espera fica com 0% e o tempo continua visível", () => {
+      const { lines } = calculateSplitDraft([present("a", 60), present("espera", 60, true, true)], 1_000_000n);
+      const linha = lines.find((l) => l.discordUserId === "espera")!;
+      expect(linha.presenceMs).toBe(60 * MIN);
+      expect(linha.shareBp).toBe(0);
+      expect(linha.amount).toBe(0n);
       expect(lines.find((l) => l.discordUserId === "a")!.shareBp).toBe(SHARE_SCALE);
     });
   });
