@@ -93,6 +93,25 @@ export async function capabilitiesKeptByOtherMarks(tx: BlacklistTx, userId: stri
   return kept;
 }
 
+/**
+ * A marca `caller` ou `staff` fica presente só quando a pessoa tem o conjunto inteiro (TASK-052.03). Ela é
+ * exibição: quem decide acesso é a capacidade. Sem o conjunto completo, a marca sai, para o painel não dizer
+ * "Staff" de quem tirou uma caixa. Na mesma transação do PUT, e sem publicar nada à parte.
+ */
+async function syncCapabilityMarks(tx: BlacklistTx, input: ReplaceCapabilitiesInput, wanted: ReadonlySet<string>, now: Date): Promise<void> {
+  for (const role of CAPABILITY_ROLES) {
+    const complete = capabilitySetOf(role).every((name) => wanted.has(name));
+    if (complete) {
+      await tx
+        .insert(userRoles)
+        .values({ userId: input.userId, role, grantedBy: input.actorId, grantedAt: now })
+        .onConflictDoNothing();
+    } else {
+      await tx.delete(userRoles).where(and(eq(userRoles.userId, input.userId), eq(userRoles.role, role)));
+    }
+  }
+}
+
 export interface ReplaceCapabilitiesInput {
   userId: string;
   actorId: string;
@@ -132,6 +151,7 @@ export async function replaceCapabilities(db: Database, input: ReplaceCapabiliti
     if (added.length > 0) {
       await tx.insert(userCapabilities).values(added.map((capability) => ({ userId: input.userId, capability, grantedBy: input.actorId, grantedAt: now })));
     }
+    if (added.length > 0 || removed.length > 0) await syncCapabilityMarks(tx, input, wanted, now);
     return { ok: true, added, removed };
   });
 }

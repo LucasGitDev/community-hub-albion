@@ -65,11 +65,12 @@ describe.skipIf(!baseUrl)("permissões por pessoa (TASK-052.02, Postgres real)",
   it("conceder staff dá o conjunto inteiro; repetir não devolve o que o admin tirou", async () => {
     const pessoa = await user();
     expect(await grantRoleDetailed(handle.db, pessoa.id, "staff")).toMatchObject({ granted: true, capabilitiesAdded: STAFF });
-    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: STAFF.filter((c) => c !== "bans:manage") });
+    // Com a marca presente, repetir a concessão não devolve nada (o que o admin tirou não volta sozinho).
     expect(await grantRoleDetailed(handle.db, pessoa.id, "staff")).toEqual({ granted: false, capabilitiesAdded: [], capabilitiesRemoved: [] });
-    expect(await capsOf(pessoa.id)).not.toContain("bans:manage");
+    // Ajustar tira a marca (TASK-052.03): a partir daí a concessão é de papel de novo e devolve o conjunto que falta.
+    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: STAFF.filter((c) => c !== "bans:manage") });
+    expect(await grantRoleDetailed(handle.db, pessoa.id, "staff")).toMatchObject({ granted: true, capabilitiesAdded: ["bans:manage"] });
     expect(await grantRole(handle.db, pessoa.id, "staff")).toBe(false);
-    expect(await capsOf(pessoa.id)).not.toContain("bans:manage");
   });
 
   it("login (member) não espera trava de ninguém: sem transação nem trava para o papel base", async () => {
@@ -242,5 +243,40 @@ describe.skipIf(!baseUrl)("permissões por pessoa (TASK-052.02, Postgres real)",
     await runGuildCleanup(handle.db, { presentDiscordIds: [...presentes, saiu.discordId], now: NOW });
     expect(await capsOf(saiu.id)).toEqual([]);
     expect((await handle.db.select().from(schema.userRoles).where(eq(schema.userRoles.userId, saiu.id))).length).toBe(0);
+  });
+
+  const marksOf = async (userId: string) => (await loadAccess(handle.db, userId)).roles.filter((r) => r === "caller" || r === "staff").sort();
+
+  it("marca staff segue o conjunto: presente com o conjunto inteiro, e sai ao tirar qualquer caixa (TASK-052.03)", async () => {
+    const pessoa = await user();
+    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: STAFF });
+    expect(await marksOf(pessoa.id)).toEqual(["staff"]);
+    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: STAFF.filter((c) => c !== "withdrawals:pay") });
+    expect(await marksOf(pessoa.id)).toEqual([]);
+    expect(await capsOf(pessoa.id)).not.toContain("withdrawals:pay");
+    expect((await loadAccess(handle.db, pessoa.id)).roles).toEqual(["member"]);
+  });
+
+  it("marca caller vale só com o par inteiro; com uma capacidade só ela não aparece (TASK-052.03)", async () => {
+    const pessoa = await user();
+    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: ["events:run"] });
+    expect(await marksOf(pessoa.id)).toEqual([]);
+    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: CALLER });
+    expect(await marksOf(pessoa.id)).toEqual(["caller"]);
+  });
+
+  it("marca é só exibição: a concessão repetida no login não devolve nada, e não mexe no conjunto ajustado (TASK-052.03)", async () => {
+    const pessoa = await user();
+    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: [...STAFF, "events:run"] });
+    // Com events:run a mais, o par do caller também fica inteiro: as duas marcas, e nenhuma muda o conjunto.
+    expect(await marksOf(pessoa.id)).toEqual(["caller", "staff"]);
+    expect(await grantRoleDetailed(handle.db, pessoa.id, "staff")).toEqual({ granted: false, capabilitiesAdded: [], capabilitiesRemoved: [] });
+    expect(await capsOf(pessoa.id)).toContain("events:run");
+  });
+
+  it("PUT nunca mexe no papel admin: admin continua admin com o conjunto gravado (TASK-052.03)", async () => {
+    const pessoa = await user(["member", "admin"]);
+    await replaceCapabilities(handle.db, { userId: pessoa.id, actorId: pessoa.id, capabilities: STAFF });
+    expect((await loadAccess(handle.db, pessoa.id)).roles).toEqual(["member", "staff", "admin"]);
   });
 });
