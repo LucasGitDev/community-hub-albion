@@ -3,9 +3,10 @@ id: TASK-090
 title: >-
   Prêmio em Buffunfa por role visível no embed e editável no painel desde o
   rascunho
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:25'
+updated_date: '2026-12-29 03:01'
 labels: []
 milestone: m-12
 dependencies: []
@@ -52,3 +53,9 @@ O servidor já aceita mudar o valor em qualquer estado até a Buffunfa ser paga 
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Servidor devolve o valor anterior, publica timeline e avisa o embed quando o prêmio muda. Embed mostra o prêmio junto do nome da role e a condição de 90%. Painel edita na Central em qualquer estado até pagar, e a lista de eventos mostra o prêmio a todo membro. Sem migration.
+<!-- SECTION:PLAN:END -->
