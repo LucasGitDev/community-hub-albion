@@ -49,7 +49,7 @@ export function DmNoticesPanel() {
               aria-disabled={state.saving || undefined}
               onClick={() => void toggle(state.enabled, state.saving)}
               className={cn(
-                "press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+                "press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border after:absolute after:-inset-2.5 after:content-[''] transition-colors duration-150 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
                 state.saving && "cursor-wait opacity-60",
                 state.enabled ? "border-primary bg-primary" : "border-input bg-muted",
               )}

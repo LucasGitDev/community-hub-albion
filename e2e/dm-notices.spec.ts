@@ -6,7 +6,6 @@ import { login } from "./session";
  * e se o servidor recusar volta ao que estava com a mensagem. As capturas saem em 1440 e 390. O app é só escuro
  * (index.html traz class="dark"), então não há captura clara.
  */
-const SHOTS = "/private/tmp/claude-501/s/421502596490/scratchpad/109/shots";
 
 test("membro desliga e liga os avisos, e a escolha sobrevive a recarregar (AC#2)", async ({ page }) => {
   await login(page, "301", "avisado", { gameNick: "Avisado" });
@@ -41,7 +40,7 @@ test("falha ao salvar volta a chave ao estado anterior e avisa na caixa (AC#2)",
   await page.unrouteAll();
 });
 
-test("capturas da caixa em 1440 e 390", async ({ page }) => {
+test("capturas da caixa em 1440 e 390", async ({ page }, testInfo) => {
   await login(page, "303", "avisadothree", { gameNick: "AvisadoTres" });
   for (const [width, label] of [
     [1440, "desktop"],
@@ -52,6 +51,6 @@ test("capturas da caixa em 1440 e 390", async ({ page }) => {
     const box = page.getByRole("region", { name: "Avisos no privado" });
     await expect(box).toBeVisible();
     await box.scrollIntoViewIfNeeded();
-    await box.screenshot({ path: `${SHOTS}/avisos-${label}.png` });
+    await box.screenshot({ path: testInfo.outputPath(`avisos-${label}.png`) });
   }
 });
