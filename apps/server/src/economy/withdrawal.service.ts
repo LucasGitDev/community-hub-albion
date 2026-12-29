@@ -20,6 +20,7 @@ import {
 import type { WithdrawalBalanceDto, WithdrawalDto, WithdrawalListQuery } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelinePublisher } from "../domain/timeline.js";
+import { MEMBER_NOTIFIER, type MemberNotice, type MemberNotifier } from "../domain/member-notice.js";
 import { loadTimelinePeople, publishAfterCommit, TIMELINE_LOGGER } from "../timeline/timeline-people.js";
 
 /**
@@ -51,6 +52,7 @@ export class WithdrawalService {
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
+    @Inject(MEMBER_NOTIFIER) private readonly notifier: MemberNotifier,
   ) {}
 
   /** Saldo, reserva e disponível do membro: a conta única do sistema (AC#2). */
@@ -88,6 +90,13 @@ export class WithdrawalService {
     if (result.ok) {
       const action = result.withdrawal.status === "settled" ? "economy.withdrawal_opened_paid_in_game" : "economy.withdrawal_opened_by_staff";
       await this.publish(action, result.withdrawal, input.actorUserId, input.reason.trim());
+      this.notifyOwner(input.actorUserId, result.withdrawal, () => ({
+        kind: "withdrawal_opened",
+        userId: result.withdrawal.userId,
+        amount: BigInt(result.withdrawal.amount),
+        paid: result.withdrawal.status === "settled",
+        reason: input.reason.trim(),
+      }));
     }
     return result;
   }
@@ -101,21 +110,35 @@ export class WithdrawalService {
    */
   async approve(id: string, options: DecideWithdrawalOptions): Promise<DecideSilverResult> {
     const result = await approveWithdrawal(this.handle.db, id, options);
-    if (result.ok) await this.publish("economy.withdrawal_approved", result.withdrawal, options.actorUserId, result.withdrawal.decisionNote);
+    if (result.ok) {
+      await this.publish("economy.withdrawal_approved", result.withdrawal, options.actorUserId, result.withdrawal.decisionNote);
+      this.notifyOwner(options.actorUserId, result.withdrawal, () => ({ kind: "withdrawal_approved", userId: result.withdrawal.userId, amount: BigInt(result.withdrawal.amount) }));
+    }
     return result;
   }
 
   /** Libera a reserva sem lançamento; motivo obrigatório (AC#3). */
   async reject(id: string, options: DecideWithdrawalOptions): Promise<WithdrawalDecisionResult> {
     const result = await rejectWithdrawal(this.handle.db, id, options);
-    if (result.ok) await this.publish("economy.withdrawal_rejected", result.withdrawal, options.actorUserId, result.withdrawal.decisionNote);
+    if (result.ok) {
+      await this.publish("economy.withdrawal_rejected", result.withdrawal, options.actorUserId, result.withdrawal.decisionNote);
+      this.notifyOwner(options.actorUserId, result.withdrawal, () => ({
+        kind: "withdrawal_rejected",
+        userId: result.withdrawal.userId,
+        amount: BigInt(result.withdrawal.amount),
+        reason: result.withdrawal.decisionNote,
+      }));
+    }
     return result;
   }
 
   /** Registra o pagamento in-game: exige `settled_by` + nota (AC#4, Q11). */
   async settle(id: string, options: DecideWithdrawalOptions): Promise<WithdrawalDecisionResult> {
     const result = await settleWithdrawal(this.handle.db, id, options);
-    if (result.ok) await this.publish("economy.withdrawal_settled", result.withdrawal, options.actorUserId, result.withdrawal.settlementNote);
+    if (result.ok) {
+      await this.publish("economy.withdrawal_settled", result.withdrawal, options.actorUserId, result.withdrawal.settlementNote);
+      this.notifyOwner(options.actorUserId, result.withdrawal, () => ({ kind: "withdrawal_settled", userId: result.withdrawal.userId, amount: BigInt(result.withdrawal.amount) }));
+    }
     return result;
   }
 
@@ -137,6 +160,19 @@ export class WithdrawalService {
         ...(note ? { details: [{ name: action === "economy.withdrawal_rejected" || action.startsWith("economy.withdrawal_opened") ? "Motivo" : "Nota", value: note }] } : {}),
       };
     });
+  }
+
+  /**
+   * Aviso no privado ao dono (TASK-109), só depois do commit (`ok`). Quem age sobre o próprio saque não recebe.
+   * O `notify` nunca lança e nunca espera o Discord; o `try` só cobre um notificador trocado por teste.
+   */
+  private notifyOwner(actorUserId: string, withdrawal: WithdrawalDto, build: () => MemberNotice): void {
+    if (withdrawal.userId === actorUserId) return;
+    try {
+      this.notifier.notify(build());
+    } catch {
+      // aviso nunca derruba a operação
+    }
   }
 
   get(id: string): Promise<WithdrawalDto | null> {

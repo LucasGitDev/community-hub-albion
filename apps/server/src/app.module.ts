@@ -22,6 +22,8 @@ import { TemplatesModule } from "./templates/templates.module.js";
 import type { TimelinePublisher } from "./domain/timeline.js";
 import type { DiscordGuildGateway } from "./bot/discord-guild.gateway.js";
 import { TimelineModule } from "./timeline/timeline.module.js";
+import type { MemberNotifier } from "./domain/member-notice.js";
+import { MemberNotifierModule } from "./notifications/member-notifier.module.js";
 import { AllExceptionsFilter } from "./observability/all-exceptions.filter.js";
 import { requestLogging } from "./observability/request-logging.middleware.js";
 import { serveSpa } from "./web/spa.js";
@@ -38,6 +40,8 @@ export interface AppModuleOptions {
   summoner?: EventSummoner;
   /** Dublê da timeline (TASK-076): testes de integração passam um `FakeTimelinePublisher` para afirmar o que foi publicado. */
   timeline?: TimelinePublisher;
+  /** Dublê do aviso no privado (TASK-109): testes de saque e loja afirmam o aviso sem Discord. */
+  memberNotifier?: MemberNotifier;
   /** Dublê do Discord para a remoção de cargos do banimento (TASK-113): sem ele, o banimento responde "bot desligado". */
   discordGuild?: DiscordGuildGateway;
   /** Dublê da leitura das permissões do bot no portal (TASK-120): teste com o bot ligado passa um para não ir à rede. */
@@ -49,7 +53,7 @@ export class AppModule {
   static register(env: Env, options: AppModuleOptions = { bot: true }): DynamicModule {
     return {
       module: AppModule,
-      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), BlacklistModule, ...(options.bot ? [] : [BlacklistMuralOffModule]), EconomyModule.register(env), AuthModule.register(env, options.memberImporter, options.discordGuild), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env, { readApplicationFlags: options.readApplicationFlags }), CleanupModule.register(), NickRecheckModule.register()] : []), ...maintenance(env)],
+      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), MemberNotifierModule.register({ bot: options.bot, publicUrl: env.PUBLIC_URL ?? null, notifier: options.memberNotifier }), BlacklistModule, ...(options.bot ? [] : [BlacklistMuralOffModule]), EconomyModule.register(env), AuthModule.register(env, options.memberImporter, options.discordGuild), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env, { readApplicationFlags: options.readApplicationFlags }), CleanupModule.register(), NickRecheckModule.register()] : []), ...maintenance(env)],
       controllers: [HealthController, VersionController],
     };
   }
