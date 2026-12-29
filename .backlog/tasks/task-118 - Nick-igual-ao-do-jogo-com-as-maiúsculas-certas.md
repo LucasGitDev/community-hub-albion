@@ -1,9 +1,10 @@
 ---
 id: TASK-118
 title: 'Nick igual ao do jogo, com as maiúsculas certas'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29 03:12'
+updated_date: '2026-12-29 03:12'
 labels: []
 dependencies: []
 documentation:

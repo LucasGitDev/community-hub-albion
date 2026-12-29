@@ -1,9 +1,10 @@
 ---
 id: TASK-120
 title: Boas-vindas no privado com botão para registrar o nick
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29 03:12'
+updated_date: '2026-12-29 03:12'
 labels: []
 dependencies: []
 documentation:
