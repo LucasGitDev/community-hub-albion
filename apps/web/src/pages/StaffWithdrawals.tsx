@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Hourglass, Inbox, PackageCheck, Plus, Truck } from "lucide-react";
+import { Check, Hourglass, Inbox, Lock, PackageCheck, Plus, Truck } from "lucide-react";
 import { formatAmount, type WithdrawalDto, type WithdrawalViewStatus } from "@albion-hub/shared";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -240,7 +240,8 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
       {w.status === "pending" && (
         <div className="space-y-2 lg:w-72">
           {approveBlock && (
-            <p id={approveHintId} className="border-l-2 border-warning pl-3 text-sm">
+            <p id={approveHintId} className="flex items-start gap-2 text-sm">
+              <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
               {approveBlock}
             </p>
           )}
@@ -261,10 +262,16 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
                 <Button variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
                   Recusar
                 </Button>
+                {/* Travado por aria-disabled, não disabled: segue focável e o motivo chega ao teclado. O onClick barra de novo. */}
                 <Button
-                  disabled={busy || !!approveBlock}
+                  disabled={busy}
+                  aria-disabled={approveBlock ? true : undefined}
                   aria-describedby={approveBlock ? approveHintId : undefined}
-                  onClick={() => run(() => approveWithdrawal(w.id), { title: "Saque aprovado", description: `${formatAmount(w.amount, "silver")} debitados de ${nick}.` })}
+                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  onClick={() => {
+                    if (approveBlock) return;
+                    void run(() => approveWithdrawal(w.id), { title: "Saque aprovado", description: `${formatAmount(w.amount, "silver")} debitados de ${nick}.` });
+                  }}
                 >
                   <Check />
                   Aprovar saque
@@ -291,7 +298,8 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
       {w.status === "approved" && (
         <div className="space-y-2 lg:w-80">
           {settleBlock && (
-            <p id={settleHintId} className="border-l-2 border-warning pl-3 text-sm">
+            <p id={settleHintId} className="flex items-start gap-2 text-sm">
+              <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
               {settleBlock}
             </p>
           )}
@@ -299,7 +307,7 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
             <Input
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              disabled={!!settleBlock}
+              readOnly={!!settleBlock}
               aria-describedby={settleBlock ? settleHintId : undefined}
               placeholder="Como pagou (ex: banco de Martlock)"
               aria-label={`Nota da entrega do saque de ${nick}`}
@@ -307,9 +315,15 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
             />
             <Button
               variant="outline"
-              disabled={busy || !note.trim() || !!settleBlock}
+              // Sem nota ainda, o botão fica desligado como antes; com o bloqueio do próprio saque ele segue focável.
+              disabled={busy || (!note.trim() && !settleBlock)}
+              aria-disabled={settleBlock ? true : undefined}
               aria-describedby={settleBlock ? settleHintId : undefined}
-              onClick={() => run(() => settleWithdrawal(w.id, note.trim()), { title: "Marcado como entregue", description: `${formatAmount(w.amount, "silver")} entregues a ${nick}.` })}
+              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              onClick={() => {
+                if (settleBlock) return;
+                void run(() => settleWithdrawal(w.id, note.trim()), { title: "Marcado como entregue", description: `${formatAmount(w.amount, "silver")} entregues a ${nick}.` });
+              }}
             >
               Marcar como entregue
             </Button>
