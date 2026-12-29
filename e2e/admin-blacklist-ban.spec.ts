@@ -67,7 +67,9 @@ test("banir sem texto do mural: o diálogo diz que a pessoa entrou na blacklist,
   await search(page, alvo);
   const row = rowOf(page, alvo);
   await expect(row.getByText("Veio de banimento")).toBeVisible();
-  await expect(row.getByText("Sem texto no mural")).toBeVisible();
+  // Sem mural, o campo some em vez de reservar uma coluna com "Sem texto".
+  await expect(row.getByText("Sem texto no mural")).toHaveCount(0);
+  await expect(row.getByText("Texto do mural", { exact: true })).toHaveCount(0);
   await expect(row.getByText("saiu do split sem devolver a prata")).toBeVisible();
 });
 
@@ -139,8 +141,9 @@ test("banido não sai da blacklist: tirar é recusado, e o diálogo leva ao memb
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Tirar da blacklist" }).click();
 
-  await expect(dialog.getByRole("alert")).toContainText("Essa pessoa ainda está banida.");
-  await expect(dialog.getByText(/Desbana .+ antes\./)).toBeVisible();
+  // Banida: o bloco de recusa diz para desbanir e leva ao membro, num bloco só.
+  await expect(dialog.getByRole("alert")).toContainText(/Desbana .+ antes\./);
+  await expect(dialog.getByRole("link", { name: /^Abrir .+ em Membros$/ })).toBeVisible();
   // A entrada continua na lista: nada saiu.
   await dialog.getByRole("link", { name: /^Abrir .+ em Membros$/ }).click();
   await expect(page).toHaveURL(/\/admin\/membros\?busca=/);
