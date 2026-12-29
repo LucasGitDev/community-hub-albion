@@ -140,9 +140,12 @@ function SettingLine({
   const itemsForRow = isRegion ? null : items;
   const currentName = row.value ? (items?.find((i) => i.id === row.value)?.name ?? row.value) : null;
 
-  useEffect(() => {
+  // Valor gravado (ou vindo de outra aba) substitui o rascunho, ajustado durante o render, sem efeito.
+  const [seenValue, setSeenValue] = useState(row.value);
+  if (seenValue !== row.value) {
+    setSeenValue(row.value);
     setDraft(row.value ?? "");
-  }, [row.value]);
+  }
 
   async function save(value: string | null) {
     setBusy(value === null ? "clear" : "save");
@@ -272,7 +275,6 @@ export function AdminSettings() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    setError(null);
     Promise.all([listSettings(), listSettingsOptions()])
       .then(([list, opts]) => {
         setRows(list.settings);
