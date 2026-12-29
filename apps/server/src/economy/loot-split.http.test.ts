@@ -602,6 +602,18 @@ describe.skipIf(!baseUrl)("loot split HTTP (TASK-027)", () => {
     });
 
     describe("presença do evento (TASK-084, PE1 a PE6)", () => {
+      it("quem ficou na espera vem com waitlisted e 0% no HTTP, e o caller sobe na mão (ME9)", async () => {
+        const event = await finishedEvent();
+        // Só o membro estava inscrito: vira espera (position > 0, como a constraint exige). Nunca foi aceito.
+        await handle.db.update(schema.eventSignups).set({ status: "waitlist", position: 1 }).where(eq(schema.eventSignups.eventId, event.id));
+        const zerado = await presence(caller, event.id, { entries: [{ discordUserId: membroDiscordId, presenceBp: 0 }] });
+        expect(zerado.status).toBe(200);
+        expect(zerado.body.present[0]).toMatchObject({ discordUserId: membroDiscordId, signedUp: true, waitlisted: true, presenceBp: 0, measuredPresenceBp: 10_000 });
+        const subiu = await presence(caller, event.id, { entries: [{ discordUserId: membroDiscordId, presenceBp: 9000 }] });
+        expect(subiu.status).toBe(200);
+        expect(subiu.body.present[0]).toMatchObject({ waitlisted: true, presenceBp: 9000 });
+      });
+
       it("edita a presença de 0 a 100% por pessoa e recalcula o rascunho aberto (AC#1, AC#2)", async () => {
         const { event, split } = await drafted("1000000");
         expect(split.lines[0]).toMatchObject({ presenceBp: 10_000, shareBp: 10_000 });
