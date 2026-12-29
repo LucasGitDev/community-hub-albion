@@ -4,6 +4,8 @@ import { banUser, createDb, requestNick, runMigrations, schema, setGameNick, ups
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB_HANDLE } from "../db/db.module.js";
+import { ALBION_PLAYER_LOOKUP } from "../members/albion-lookup.token.js";
+import { OfficialNickService } from "../members/official-nick.service.js";
 import { NickDecisionService } from "../members/nick-decision.service.js";
 import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "./discord-guild.gateway.js";
 import { DISCORD_MEMBER_ROLE_ID, DiscordMemberSync } from "./discord-member-sync.service.js";
@@ -41,9 +43,11 @@ describe.skipIf(!baseUrl)("DiscordMemberSync (TASK-014, Postgres real + gateway 
     const moduleRef = await Test.createTestingModule({
       providers: [
         NickDecisionService,
+        OfficialNickService,
         DiscordNickSync,
         DiscordMemberSync,
         { provide: DB_HANDLE, useValue: handle },
+        { provide: ALBION_PLAYER_LOOKUP, useValue: { lookup: async () => ({ status: "disabled" }) } },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },
         { provide: DISCORD_GUILD_GATEWAY, useValue: gateway },
         { provide: DISCORD_MEMBER_ROLE_ID, useValue: ROLE },

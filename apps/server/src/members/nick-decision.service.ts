@@ -1,9 +1,11 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { decideNickRequest, type DbHandle, type NickDecision, type NickRequest } from "@albion-hub/db";
+import { decideNickRequest, getNickRequest, type DbHandle, type NickDecision, type NickRequest } from "@albion-hub/db";
+import { officialNick } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { loadTimelinePeople, publishAfterCommit } from "../timeline/timeline-people.js";
 import { ListenerSet } from "./listener-set.js";
+import { OfficialNickService } from "./official-nick.service.js";
 
 /** Evento emitido depois que a decisão foi gravada (TASK-014 aplica apelido/cargo no Discord). */
 export interface NickDecidedEvent {
@@ -30,6 +32,7 @@ export class NickDecisionService {
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
+    @Inject(OfficialNickService) private readonly official: OfficialNickService,
   ) {}
 
   /** Registra um listener (ex.: módulo do bot no onModuleInit). Retorna função pra remover. */
@@ -47,8 +50,22 @@ export class NickDecisionService {
     return this.decide(requestId, "rejected", deciderUserId, note.trim());
   }
 
+  /**
+   * Grafia do jogo para o pedido, consultada **antes** da transação (TASK-118, NJ1): a transação só a aceita se o
+   * pedido travado ainda tiver o mesmo nick. null = nada a trocar (recusa, pedido sumiu ou a consulta não confirmou).
+   */
+  private async officialCandidate(requestId: string, decision: NickDecision): Promise<string | null> {
+    if (decision !== "approved") return null;
+    const request = await getNickRequest(this.handle.db, requestId);
+    if (!request || request.status !== "pending") return null;
+    const result = await this.official.lookupWithin(request.nick);
+    if (!result) return null;
+    const official = officialNick(request.nick, result);
+    return official === request.nick ? null : official;
+  }
+
   private async decide(requestId: string, decision: NickDecision, deciderUserId: string, note: string | null): Promise<NickDecisionResult> {
-    const result = await decideNickRequest(this.handle.db, { requestId, decision, deciderUserId, note });
+    const result = await decideNickRequest(this.handle.db, { requestId, decision, deciderUserId, note, officialNick: await this.officialCandidate(requestId, decision) });
     if (!result.ok) return result;
     const { request } = result;
     await publishAfterCommit(this.timeline, this.logger, async () => {

@@ -7,6 +7,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB_HANDLE } from "../db/db.module.js";
 import { NICK_BUTTON_REPLIES, NICK_EMBED_COLORS, type NickEmbedView } from "../domain/nick-embed.js";
+import { OfficialNickService } from "../members/official-nick.service.js";
 import { NickDecisionService, type NickDecidedEvent } from "../members/nick-decision.service.js";
 import { NickRequestService } from "../members/nick-request.service.js";
 import { ALBION_PLAYER_LOOKUP } from "../members/albion-lookup.token.js";
@@ -62,6 +63,7 @@ describe.skipIf(!baseUrl)("embed de pedido de nick com botões (TASK-015, Postgr
       providers: [
         NickRequestService,
         NickDecisionService,
+        OfficialNickService,
         NickStaffEmbedService,
         NickEmbedInteractions,
         { provide: DB_HANDLE, useValue: handle },

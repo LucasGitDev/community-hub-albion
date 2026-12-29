@@ -11,6 +11,7 @@ import { AlbionCheckService } from "./albion-check.service.js";
 import { NickDecisionService } from "./nick-decision.service.js";
 import { NickRegistrationService } from "./nick-registration.service.js";
 import { NickRequestService } from "./nick-request.service.js";
+import { OfficialNickService } from "./official-nick.service.js";
 import { ReferralService } from "./referral.service.js";
 import { StaffNickRequestsController } from "./staff-nick-requests.controller.js";
 import { StaffNickSyncController } from "./staff-nick-sync.controller.js";
@@ -29,13 +30,14 @@ export class MembersModule {
         NickDecisionService,
         NickRequestService,
         NickRegistrationService,
+        OfficialNickService,
         ReferralService,
         { provide: ALBION_PLAYER_LOOKUP, useFactory: () => new FetchAlbionPlayerLookup({
             region: env.ALBION_REGION,
             onUnavailable: (reason) => new Logger("AlbionPlayerLookup").warn(`API do Albion indisponível: ${reason}`),
           }) },
       ],
-      exports: [AccountService, AlbionCheckService, NickDecisionService, NickRequestService, NickRegistrationService, ReferralService, ALBION_PLAYER_LOOKUP],
+      exports: [AccountService, AlbionCheckService, NickDecisionService, NickRequestService, NickRegistrationService, OfficialNickService, ReferralService, ALBION_PLAYER_LOOKUP],
     };
   }
 }

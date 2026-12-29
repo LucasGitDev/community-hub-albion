@@ -5,6 +5,8 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER } from "../domain/timeline.js";
+import { ALBION_PLAYER_LOOKUP } from "../members/albion-lookup.token.js";
+import { OfficialNickService } from "../members/official-nick.service.js";
 import { NickDecisionService } from "../members/nick-decision.service.js";
 import { BAN_ROLE_BUDGET_MS, DISCORD_CALL_TIMEOUT_MS } from "../members/ban-role-removal.service.js";
 import { NickSyncRetryService } from "./nick-sync-retry.service.js";
@@ -52,10 +54,12 @@ describe.skipIf(!baseUrl)("falha de nick no Discord: apelido e cargo (TASK-106)"
     const moduleRef = await Test.createTestingModule({
       providers: [
         NickDecisionService,
+        OfficialNickService,
         DiscordNickSync,
         DiscordMemberSync,
         NickSyncRetryService,
         { provide: DB_HANDLE, useValue: handle },
+        { provide: ALBION_PLAYER_LOOKUP, useValue: { lookup: async () => ({ status: "disabled" }) } },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },
         { provide: DISCORD_GUILD_GATEWAY, useValue: gateway },
         { provide: DISCORD_MEMBER_ROLE_ID, useValue: ROLE },
