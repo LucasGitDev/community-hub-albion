@@ -1,8 +1,9 @@
 import type { Role } from "@albion-hub/shared";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "./client.js";
+import { capabilitiesKeptByOtherMarks, capabilitySetOf, isCapabilityRole } from "./capabilities-repo.js";
 import { lockUsersForModeration } from "./bans-repo.js";
-import { roleEnum, userRoles, users } from "./schema.js";
+import { roleEnum, userCapabilities, userRoles, users } from "./schema.js";
 
 export interface UserWithRoles {
   id: string;
@@ -39,25 +40,68 @@ export async function listUsersWithRoles(db: Database): Promise<UserWithRoles[]>
 
 export type RevokeRoleResult = "revoked" | "not_granted" | "last_admin";
 
+/** O que um papel de conjunto mudou nas capacidades da pessoa (TASK-052.02, AC10). Nomes do catálogo. */
+export interface RoleCapabilityChange {
+  granted: boolean;
+  capabilitiesAdded: string[];
+  capabilitiesRemoved: string[];
+}
+
+/**
+ * Concede papel (marca) e, **só se a marca é nova**, as capacidades do conjunto (PF3). Login repetido não
+ * devolve o que o admin tirou: quem já tinha a marca não ganha nada de novo. Numa transação, com as linhas
+ * de `users` travadas pela trava de moderação (quem concede e quem recebe).
+ */
+export async function grantRoleWithCapabilities(db: Database, userId: string, role: Role, grantedBy: string | null = null): Promise<RoleCapabilityChange> {
+  return db.transaction(async (tx) => {
+    await lockUsersForModeration(tx, grantedBy ? [grantedBy, userId] : [userId]);
+    const marked = await tx.insert(userRoles).values({ userId, role, grantedBy }).onConflictDoNothing().returning({ role: userRoles.role });
+    if (marked.length === 0 || !isCapabilityRole(role)) return { granted: marked.length > 0, capabilitiesAdded: [], capabilitiesRemoved: [] };
+    const added = await tx
+      .insert(userCapabilities)
+      .values(capabilitySetOf(role).map((capability) => ({ userId, capability, grantedBy })))
+      .onConflictDoNothing()
+      .returning({ capability: userCapabilities.capability });
+    return { granted: true, capabilitiesAdded: added.map((r) => r.capability).sort(), capabilitiesRemoved: [] };
+  });
+}
+
 /**
  * Remove papel sem nunca deixar a comunidade sem admin **ativo** (não banido). Tirar papel de admin trava
  * ele e todos os admins com `lockUsersForModeration`, a mesma trava do banimento: banir e tirar papel se
  * enxergam, e a contagem é lida depois de travar. Admin banido pode perder o papel, desde que reste um ativo.
+ *
+ * Caller e staff tiram a marca **e** as capacidades do conjunto, menos as que o outro conjunto marcado ainda dá (AC9).
  */
-export async function revokeRoleGuarded(db: Database, userId: string, role: Role): Promise<RevokeRoleResult> {
+export async function revokeRoleDetailed(db: Database, userId: string, role: Role): Promise<RoleCapabilityChange & { result: RevokeRoleResult }> {
+  const none = { capabilitiesAdded: [], capabilitiesRemoved: [] };
   return db.transaction(async (tx) => {
     if (role === "admin") {
       const { rows, adminIds } = await lockUsersForModeration(tx, [userId]);
-      if (!adminIds.has(userId)) return "not_granted";
+      if (!adminIds.has(userId)) return { result: "not_granted", granted: false, ...none };
       const remainingActive = [...adminIds].filter((id) => id !== userId && rows.get(id)?.bannedAt === null);
-      if (remainingActive.length === 0) return "last_admin";
+      if (remainingActive.length === 0) return { result: "last_admin", granted: false, ...none };
+    } else {
+      await lockUsersForModeration(tx, [userId]);
     }
-    const deleted = await tx
-      .delete(userRoles)
-      .where(and(eq(userRoles.userId, userId), eq(userRoles.role, role)))
-      .returning({ role: userRoles.role });
-    return deleted.length > 0 ? "revoked" : "not_granted";
+    const deleted = await tx.delete(userRoles).where(and(eq(userRoles.userId, userId), eq(userRoles.role, role))).returning({ role: userRoles.role });
+    if (deleted.length === 0) return { result: "not_granted", granted: false, ...none };
+    if (!isCapabilityRole(role)) return { result: "revoked", granted: true, ...none };
+    const kept = await capabilitiesKeptByOtherMarks(tx, userId, role);
+    const toRemove = capabilitySetOf(role).filter((name) => !kept.has(name));
+    const removed = toRemove.length
+      ? await tx
+          .delete(userCapabilities)
+          .where(and(eq(userCapabilities.userId, userId), inArray(userCapabilities.capability, toRemove)))
+          .returning({ capability: userCapabilities.capability })
+      : [];
+    return { result: "revoked", granted: true, capabilitiesAdded: [], capabilitiesRemoved: removed.map((r) => r.capability).sort() };
   });
+}
+
+/** Remove papel e devolve só o resultado (contrato antigo: quem não precisa das capacidades). */
+export async function revokeRoleGuarded(db: Database, userId: string, role: Role): Promise<RevokeRoleResult> {
+  return (await revokeRoleDetailed(db, userId, role)).result;
 }
 
 export async function userExists(db: Database, userId: string): Promise<boolean> {

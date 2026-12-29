@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { applyBanToBlacklist, removeBanEntries, type BanBlacklistOutcome, type BlacklistTx, type EntryRow } from "./blacklist-repo.js";
+import { isProtectedTarget } from "./capabilities-repo.js";
 import { sessions, userRoles, users } from "./schema.js";
 
 /**
@@ -54,14 +55,10 @@ export async function banUser(db: Database, input: BanUserInput): Promise<BanUse
     if (activeAdmins.includes(userId) && activeAdmins.length <= 1) return { ok: false, reason: "last_admin" };
 
     /**
-     * Hierarquia: staff bane membro e caller, mas não bane staff nem admin — só admin faz isso.
-     * Sem esta trava, uma conta de staff comprometida derrubaria toda a linha de comando da
-     * comunidade (cada banimento já corta o acesso e bloqueia o login de quem poderia reagir).
+     * Hierarquia (PF9): quem não é admin não bane admin nem quem tem capacidade fora do conjunto Caller. Sem
+     * esta trava, uma conta com permissão de staff comprometida derrubaria a linha de comando da comunidade.
      */
-    if (!adminIds.has(actorId)) {
-      const targetRoles = await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId));
-      if (targetRoles.some((r) => r.role === "staff" || r.role === "admin")) return { ok: false, reason: "protected_target" };
-    }
+    if (!adminIds.has(actorId) && (await isProtectedTarget(tx, userId))) return { ok: false, reason: "protected_target" };
 
     // Um instante só: é o `banned_at` gravado e também a chave dos cargos guardados desse banimento (TASK-113).
     const bannedAt = new Date();
@@ -82,7 +79,7 @@ export async function banUser(db: Database, input: BanUserInput): Promise<BanUse
 
 export type UnbanUserResult =
   | { ok: true; discordId: string; removedBlacklistEntries: EntryRow[] }
-  | { ok: false; reason: "not_found" | "not_banned" };
+  | { ok: false; reason: "not_found" | "not_banned" | "protected_target" };
 
 /**
  * Único caminho de volta. Não recria sessão: o desbanido entra de novo pelo login normal, e assim
@@ -91,10 +88,12 @@ export type UnbanUserResult =
  */
 export async function unbanUser(db: Database, userId: string, actorId: string | null = null): Promise<UnbanUserResult> {
   return db.transaction(async (tx) => {
-    const { rows } = await lockUsersForModeration(tx, actorId ? [actorId, userId] : [userId]);
+    const { rows, adminIds } = await lockUsersForModeration(tx, actorId ? [actorId, userId] : [userId]);
     const target = rows.get(userId);
     if (!target) return { ok: false, reason: "not_found" };
     if (!target.bannedAt) return { ok: false, reason: "not_banned" };
+    // Desbanir segue a hierarquia de banir (TASK-052.02, AC13). Sem ator (chamada interna), não há hierarquia a aplicar.
+    if (actorId && !adminIds.has(actorId) && (await isProtectedTarget(tx, userId))) return { ok: false, reason: "protected_target" };
     await tx.update(users).set({ bannedAt: null, bannedBy: null, banReason: null, updatedAt: new Date() }).where(and(eq(users.id, userId), isNotNull(users.bannedAt)));
     const removedBlacklistEntries = await removeBanEntries(tx, { userId, actorId, bannedAt: target.bannedAt });
     return { ok: true, discordId: target.discordId, removedBlacklistEntries };
@@ -128,8 +127,7 @@ export async function getBanStatusByDiscordId(db: Database, discordId: string): 
 export async function isBanTargetProtected(db: Database, actorId: string, targetId: string): Promise<boolean> {
   const [actorIsAdmin] = await db.select({ userId: userRoles.userId }).from(userRoles).where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "admin")));
   if (actorIsAdmin) return false;
-  const targetRoles = await db.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, targetId));
-  return targetRoles.some((r) => r.role === "staff" || r.role === "admin");
+  return isProtectedTarget(db, targetId);
 }
 
 /** Só para teste/diagnóstico: quantos admins ativos existem além de um dado usuário. */

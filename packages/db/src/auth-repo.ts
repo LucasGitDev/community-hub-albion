@@ -1,7 +1,7 @@
 import type { Role } from "@albion-hub/shared";
 import { and, eq, gt, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
-import { revokeRoleGuarded } from "./admin-roles-repo.js";
+import { grantRoleWithCapabilities, revokeRoleGuarded } from "./admin-roles-repo.js";
 import { roleEnum, sessions, userRoles, users } from "./schema.js";
 import { generateSessionToken, hashSessionToken } from "./session-token.js";
 
@@ -48,12 +48,15 @@ export async function findUserIdByDiscordId(db: Database, discordId: string): Pr
 
 /**
  * Concede papel; idempotente (papel já existente não altera nada). Retorna true só quando o papel é novo:
- * a timeline (TASK-077) publica a concessão que de fato aconteceu, não o clique repetido.
+ * a timeline (TASK-077) publica a concessão que de fato aconteceu, não o clique repetido. Para caller e staff,
+ * as capacidades do conjunto entram junto (TASK-052.02); `grantRoleDetailed` diz quais.
  */
 export async function grantRole(db: Database, userId: string, role: Role, grantedBy: string | null = null): Promise<boolean> {
-  const rows = await db.insert(userRoles).values({ userId, role, grantedBy }).onConflictDoNothing().returning({ role: userRoles.role });
-  return rows.length > 0;
+  return (await grantRoleWithCapabilities(db, userId, role, grantedBy)).granted;
 }
+
+/** `grantRole` com o que entrou nas capacidades, para a timeline listar (TASK-052.02, AC10). */
+export const grantRoleDetailed = grantRoleWithCapabilities;
 
 /**
  * Remove papel; retorna true se havia o papel. Passa pela mesma guarda do último admin ativo: não há caminho
