@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CAPABILITIES, CAPABILITY_AREAS, CAPABILITY_SETS, capabilityRequirementErrors, type CapabilityName } from "./capabilities.js";
-import { asSubject, canMarkPaidInGame, canReadAnyWithdrawal, defineAbilityFor, type Action, type AppAbility, type SubjectType } from "./permissions.js";
+import { asSubject, canMarkPaidInGame, canOpenEventCentral, canReadAnyWithdrawal, canSeeWithdrawalQueue, defineAbilityFor, type Action, type AppAbility, type SubjectType } from "./permissions.js";
 import { SHOP_CAPABILITIES } from "./shop.js";
 
 const ME = "u-me";
@@ -244,4 +244,27 @@ describe("capacidades que dependem de outra (requires, TASK-052.02 item 4)", () 
     expect(capabilityRequirementErrors(["bans:manage", "members:view"])).toEqual([]);
   });
 
+});
+
+describe("quem chega à fila de saques e à Central, uma capacidade de cada vez (AC7, TASK-052.03)", () => {
+  it.each(["withdrawals:approve", "withdrawals:reject", "withdrawals:pay"])("%s sozinha abre a fila", (name) => {
+    expect(canSeeWithdrawalQueue(holding(name))).toBe(true);
+  });
+
+  it("nenhuma capacidade de saque, nem a de abrir um saque por outro, não abre a fila", () => {
+    expect(canSeeWithdrawalQueue(holding("withdrawals:open", "members:view", "wallets:view"))).toBe(false);
+    expect(canSeeWithdrawalQueue(member)).toBe(false);
+  });
+
+  it("quem só divide (splits:manage) abre a Central sem poder criar evento", () => {
+    const ability = holding("splits:manage");
+    expect(canOpenEventCentral(ability)).toBe(true);
+    expect(ability.can("create", "Event")).toBe(false);
+  });
+
+  it("quem conduz os próprios eventos abre a Central, e quem não conduz nem divide não abre", () => {
+    expect(canOpenEventCentral(holding("events:run"))).toBe(true);
+    expect(canOpenEventCentral(holding("splits:paid-in-game"))).toBe(false);
+    expect(canOpenEventCentral(member)).toBe(false);
+  });
 });

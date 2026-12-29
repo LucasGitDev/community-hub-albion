@@ -93,6 +93,8 @@ const TRANSITION_META: Record<EventTransition, { label: string; icon: typeof Pla
  */
 export function StaffEvents() {
   const { user, ability } = useCurrentUser();
+  // Criar evento é `create Event` (AC7, TASK-052.03): quem só divide chega à Central e não vê o botão.
+  const canCreate = ability.can("create", "Event");
   const load = useCallback(() => api.fetchEventBoard(), []);
   const { data, error, updatedAt, loading, refresh } = usePoll<EventBoard>(load, "Erro ao carregar os eventos");
   // `?evento=<id>` abre o evento pedido (link do extrato da guilda e do Acerto, TASK-099). Sem a param, nada muda.
@@ -161,10 +163,12 @@ export function StaffEvents() {
         action={
           <div className="flex flex-wrap items-center gap-3">
             <Freshness updatedAt={updatedAt} error={error} />
-            <Button onClick={() => setCreating(true)}>
-              <CalendarPlus />
-              Criar evento
-            </Button>
+            {canCreate && (
+              <Button onClick={() => setCreating(true)}>
+                <CalendarPlus />
+                Criar evento
+              </Button>
+            )}
           </div>
         }
       />
@@ -204,10 +208,12 @@ export function StaffEvents() {
                     title="Nenhum evento ainda."
                     description="Crie o primeiro a partir de um template: as roles e vagas já vêm prontas."
                     action={
-                      <Button onClick={() => setCreating(true)}>
-                        <CalendarPlus />
-                        Criar evento
-                      </Button>
+                      canCreate ? (
+                        <Button onClick={() => setCreating(true)}>
+                          <CalendarPlus />
+                          Criar evento
+                        </Button>
+                      ) : undefined
                     }
                   />
                 </div>

@@ -5,8 +5,9 @@ import { Toaster } from "sonner";
 import "@fontsource-variable/geist";
 import "./index.css";
 import { AuthProvider } from "./auth/AuthProvider";
-import { RequireAnyWalletReader, RequireAuth, RequirePermission } from "./auth/guards";
+import { RequireAbility, RequireAnyWalletReader, RequireAuth, RequirePermission } from "./auth/guards";
 import { AppShell } from "./components/AppShell";
+import { canOpenEventCentral, canSeeWithdrawalQueue } from "@albion-hub/shared";
 import { AdminBlacklist } from "./pages/AdminBlacklist";
 import { AdminMembers } from "./pages/AdminMembers";
 import { AdminRoles } from "./pages/AdminRoles";
@@ -61,12 +62,13 @@ createRoot(document.getElementById("root")!).render(
             {/* Eventos: qualquer membro vê e se inscreve (TASK-023). */}
             <Route path="/eventos" element={<Events />} />
             {/* Gate de UI com as mesmas regras CASL da API; a API é a autoridade (TASK-009). */}
+            {/* Quem aprova, recusa ou paga vê a fila (AC7, TASK-052.03); cada botão confere a própria ação. */}
             <Route
               path="/staff/saques"
               element={
-                <RequirePermission action="approve" subject="Withdrawal">
+                <RequireAbility check={canSeeWithdrawalQueue}>
                   <StaffWithdrawals />
-                </RequirePermission>
+                </RequireAbility>
               }
             />
             {/* Fila de pedidos da loja (TASK-060): `shop:fulfill`, hoje no bloco staff (F6-25). */}
@@ -87,12 +89,13 @@ createRoot(document.getElementById("root")!).render(
                 </RequireAnyWalletReader>
               }
             />
+            {/* Quem cria, ou divide o evento de qualquer pessoa, chega à Central (AC7): o botão de criar confere `create`. */}
             <Route
               path="/staff/eventos"
               element={
-                <RequirePermission action="create" subject="Event">
+                <RequireAbility check={canOpenEventCentral}>
                   <StaffEvents />
-                </RequirePermission>
+                </RequireAbility>
               }
             />
             <Route

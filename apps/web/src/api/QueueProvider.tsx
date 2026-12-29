@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import type { WithdrawalDto } from "@albion-hub/shared";
+import { canSeeWithdrawalQueue, type WithdrawalDto } from "@albion-hub/shared";
 import { useCurrentUser } from "@/auth/AuthProvider";
 import { fetchWithdrawalQueue, type QueueItem } from "./withdrawals-queue";
 import { usePoll } from "./use-poll";
@@ -29,7 +29,8 @@ const none = (): Promise<QueueItem[]> => Promise.resolve(EMPTY);
 
 export function QueueProvider({ children }: { children: ReactNode }) {
   const { ability } = useCurrentUser();
-  const allowed = ability.can("approve", "Withdrawal");
+  // Quem aprova, recusa ou paga vê a fila (AC7): sem nenhuma das três, não busca nada.
+  const allowed = canSeeWithdrawalQueue(ability);
   const load = useCallback(() => (allowed ? fetchWithdrawalQueue() : none()), [allowed]);
   const poll = usePoll<QueueItem[]>(load, "Não foi possível carregar a fila de saques.");
   // `base` guarda contra qual resposta do polling este patch foi aplicado: quando o polling traz outra,
