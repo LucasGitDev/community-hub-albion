@@ -211,4 +211,20 @@ describe.skipIf(!baseUrl)("blacklist de pessoas pela API (TASK-114.01)", () => {
     expect((await remove(staffOther.cookie, id)).status).toBe(403);
     expect((await edit(admin.cookie, id, { internalNote: "nota do admin" })).status).toBe(200);
   });
+
+  it("situação do mural: staff e admin leem; member e caller recebem 403; com o bot desligado sai off com o motivo, e não cai em :id", async () => {
+    const member = await session("800000000000000011", "bl-mural-member");
+    const caller = await session("800000000000000012", "bl-mural-caller", ["caller"]);
+    const staff = await session("800000000000000013", "bl-mural-staff", ["staff"]);
+    const admin = await session("800000000000000014", "bl-mural-admin", ["admin"]);
+    expect((await http().get("/api/admin/blacklist/mural")).status).toBe(401);
+    for (const who of [member, caller]) {
+      expect((await http().get("/api/admin/blacklist/mural").set("Cookie", who.cookie)).status).toBe(403);
+    }
+    for (const who of [staff, admin]) {
+      const res = await http().get("/api/admin/blacklist/mural").set("Cookie", who.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body.mural).toMatchObject({ state: "off", reason: expect.stringContaining("bot") });
+    }
+  });
 });
