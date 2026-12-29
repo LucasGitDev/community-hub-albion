@@ -102,6 +102,31 @@ depurar e auditar, **não** para a guilda: mostra valores de prata e Buffunfa po
   serviço, ou `AppModule.register(env, { bot: false, timeline: fake })` em teste de integração. Toda operação
   nova que muda estado precisa de teste provando o que publicou (T14, DoD).
 
+## Mural da blacklist no Discord (TASK-114.03)
+
+Canal que mostra a blacklist ativa: uma mensagem por pessoa, com nome, texto do mural, identificadores **do jogo** e a
+data em que entrou. Serve para a staff ver quem está na lista, não para o público do servidor.
+
+- Criar: no Discord, canal de texto (ou de anúncios) `#blacklist` → Editar canal → Permissões. Em `@everyone`, negar
+  **Ver canal**; liberar **Ver canal** só para o cargo de admin/staff que deve ver o mural.
+- Permissões do bot (cargo do bot ou membro do bot no canal): **Ver canal**, **Enviar mensagens**, **Inserir links**
+  (embeds) e **Ver histórico de mensagens** (o bot lê as próprias mensagens para reconciliar).
+- Ligar: `DISCORD_BLACKLIST_CHANNEL_ID=<id do canal>` no env, com o bot ligado, e reiniciar. **Opcional**: vazia ou
+  ausente = mural desligado e a aplicação sobe normal. Com `DISCORD_BOT_ENABLED=false` também fica desligado.
+- O canal é a fonte do que está publicado. Cada passada lê o banco e o canal inteiro (páginas de 100) e corrige a
+  diferença: publica o que falta, edita o que mudou, apaga o que saiu e as duplicatas. Só toca mensagens do próprio
+  bot com a marca do rodapé. Roda ao bot ficar pronto, depois de cada mudança da blacklist e a cada 10 minutos.
+  Mensagem apagada à mão volta; reiniciar não duplica. Mais de 2000 mensagens no canal, ou leitura falhando em
+  qualquer página, para a passada sem escrever nada.
+- Situação na tela da blacklist e em `GET /api/admin/blacklist/mural` (staff e admin): desligado com o motivo,
+  pendente, ligado (com a hora e a quantidade) ou erro em frase, com a última tentativa e a última que deu certo.
+- O que aparece no canal: nome, texto do mural (se houver), nick do jogo, apelido, id no Albion e a data em que entrou.
+  Entrada sem texto aparece mesmo assim.
+- O que nunca aparece: nota interna, id do Discord, @ do Discord e quem cadastrou. Nenhuma mensagem do mural menciona
+  ou notifica alguém (`allowedMentions` vazio, e os textos digitados são escapados).
+- Trocar `DISCORD_BLACKLIST_CHANNEL_ID` para outro canal **não apaga** as mensagens do canal anterior: apague-as à mão
+  nele, senão ficam lá sem serem mais atualizadas.
+
 ## Uso automático de skills
 Invocar skill via Skill tool sem o usuário pedir sempre que o gatilho do doc "Skills" (backlog) bater.
 Resumo:
