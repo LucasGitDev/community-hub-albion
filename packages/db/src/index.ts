@@ -319,7 +319,8 @@ export {
   type EventAttendancePreview,
   type EventRoleBuffunfa,
   type PayEventAttendanceResult,
-  type SetEventRoleBuffunfaResult,
+  type RoleBuffunfaChange,
+type SetEventRoleBuffunfaResult,
 } from "./event-attendance-repo.js";
 export {
   declareReferral,

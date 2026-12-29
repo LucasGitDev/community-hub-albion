@@ -102,7 +102,7 @@ export class EventAttendanceController {
     this.assertCan(auth, "distribute", event);
     const parsed = eventRoleBuffunfaSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(firstIssue(parsed.error));
-    const result = await this.attendance.setRoleValue(event, slotId, parsed.data.value);
+    const result = await this.attendance.setRoleValue(event, slotId, parsed.data.value, auth.user.id);
     if (!result.ok) {
       if (result.reason === "not_found") throw new NotFoundException("Role do evento não encontrada.");
       throw new ConflictException(attendanceValueError(result));

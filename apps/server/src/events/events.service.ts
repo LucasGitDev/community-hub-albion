@@ -101,6 +101,18 @@ export interface EventRoleSlotsChangedEvent {
 
 export type EventRoleSlotsChangedListener = (event: EventRoleSlotsChangedEvent) => void | Promise<void>;
 
+/**
+ * Evento emitido depois do commit quando o prêmio em Buffunfa de uma role muda de verdade (TASK-090). Só
+ * sai com ao menos uma role de valor diferente: valor igual não emite. Quem escuta refaz o embed uma vez.
+ */
+export interface EventRoleBuffunfaChangedEvent {
+  event: EventDto;
+  changes: { slotId: string; name: string; before: bigint; after: bigint }[];
+  actorUserId: string;
+}
+
+export type EventRoleBuffunfaChangedListener = (event: EventRoleBuffunfaChangedEvent) => void | Promise<void>;
+
 /** Ação e rótulo da timeline de cada campo editado (ME8: um registro por campo, com antes e depois). */
 const EDIT_FIELDS: Record<keyof EventEditableFields, { action: TimelineAction; label: string }> = {
   name: { action: "event.name_changed", label: "Nome" },
@@ -122,6 +134,7 @@ export class EventsService {
   private readonly listeners = new ListenerSet<EventTransitionEvent>(this.logger, "Listener de transição de evento");
   private readonly editListeners = new ListenerSet<EventEditedEvent>(this.logger, "Listener de edição de evento");
   private readonly roleSlotsListeners = new ListenerSet<EventRoleSlotsChangedEvent>(this.logger, "Listener de vagas de evento");
+  private readonly roleBuffunfaListeners = new ListenerSet<EventRoleBuffunfaChangedEvent>(this.logger, "Listener de prêmio por role");
 
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
@@ -141,6 +154,19 @@ export class EventsService {
   /** Listener de mudança de vagas de role (TASK-091). Retorna função pra remover. */
   onRoleSlotsChanged(listener: EventRoleSlotsChangedListener): () => void {
     return this.roleSlotsListeners.add(listener);
+  }
+
+  /** Listener de prêmio por role (TASK-090). Retorna função pra remover. */
+  onRoleBuffunfaChanged(listener: EventRoleBuffunfaChangedListener): () => void {
+    return this.roleBuffunfaListeners.add(listener);
+  }
+
+  /**
+   * Avisa que o prêmio de uma ou mais roles mudou. Quem chama já gravou e já conferiu que houve mudança
+   * (`changes` não vazio): o serviço de Buffunfa por presença faz isso, depois do commit (TASK-090).
+   */
+  async notifyRoleBuffunfaChanged(input: EventRoleBuffunfaChangedEvent): Promise<void> {
+    await this.roleBuffunfaListeners.emit(input, `evento ${input.event.id}`);
   }
 
   /**
