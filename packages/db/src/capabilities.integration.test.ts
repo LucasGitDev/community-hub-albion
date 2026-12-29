@@ -153,6 +153,25 @@ describe.skipIf(!baseUrl)("permissões por pessoa (TASK-052.02, Postgres real)",
     }
   });
 
+  it("loadAccess roda em uma consulta só (roda em toda requisição, PF7)", async () => {
+    const pessoa = await user(["member", "staff"]);
+    let chamadas = 0;
+    const contado = {
+      select: (...args: Parameters<typeof handle.db.select>) => {
+        chamadas++;
+        return handle.db.select(...args);
+      },
+      execute: (...args: Parameters<typeof handle.db.execute>) => {
+        chamadas++;
+        return handle.db.execute(...args);
+      },
+    } as never;
+    const access = await loadAccess(contado, pessoa.id);
+    expect(chamadas).toBe(1);
+    expect(access.roles).toEqual(["member", "staff"]);
+    expect(access.capabilities).toEqual(STAFF);
+  });
+
   it("nome desconhecido no banco não concede nada, nem aparece como permissão", async () => {
     const pessoa = await user(["member"]);
     await handle.db.insert(schema.userCapabilities).values({ userId: pessoa.id, capability: "inventado:tudo" });
