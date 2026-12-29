@@ -35,6 +35,14 @@ describe("texto do /blacklist (TASK-114.04, BL8)", () => {
     expect(text).toContain("Nota interna: nenhuma");
   });
 
+  it("entrada com todos os textos no máximo aparece cortada, nunca some da resposta", () => {
+    const text = formatConsultaReply([entry({ displayName: "Longa", publicText: "*".repeat(500), internalNote: "😀_".repeat(1000) })]);
+    expect(text).toContain("**Longa**");
+    expect(text).toContain("Nota interna: 😀");
+    expect(text).not.toContain("não couberam");
+    expect(Array.from(text).length).toBeLessThanOrEqual(2000);
+  });
+
   it("resposta longa corta por bloco e diz quantas ficaram de fora", () => {
     const many = Array.from({ length: 40 }, (_, i) => entry({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, displayName: `Pessoa ${i} ${"x".repeat(80)}` }));
     const text = formatConsultaReply(many);

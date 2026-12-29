@@ -1,5 +1,5 @@
 import type { BlacklistEntryView, BlacklistIdentifierKind } from "@albion-hub/shared";
-import { escapeMural } from "./blacklist-mural.js";
+import { fitMural } from "./blacklist-mural.js";
 
 /**
  * Textos e formatação do `/blacklist` (TASK-114.04, BL8). Funções puras: sem discord.js e sem banco. O comando chama o
@@ -49,6 +49,12 @@ export const IDENTIFIER_LABEL: Record<BlacklistIdentifierKind, string> = {
 /** Limite de uma resposta do Discord, com folga para a mensagem não ser recusada. */
 const REPLY_LIMIT = 1900;
 
+/** Tetos por campo: somados cabem no limite da resposta, então a primeira entrada sempre aparece, mesmo com nota longa. */
+const NAME_MAX = 150;
+const IDENTIFIERS_MAX = 500;
+const MURAL_MAX = 400;
+const NOTE_MAX = 700;
+
 /**
  * Resposta da consulta. Efêmera e só para quem gerencia, então a nota interna aparece (BL7). Corta se passar do limite
  * do Discord, dizendo quantas entradas ficaram de fora.
@@ -57,20 +63,20 @@ export function formatConsultaReply(entries: readonly BlacklistEntryView[]): str
   const blocks = entries.map((entry) => {
     const identifiers = entry.identifiers
       .filter((i) => i.active)
-      .map((i) => `${IDENTIFIER_LABEL[i.kind]}: ${escapeMural(i.value)}`)
+      .map((i) => `${IDENTIFIER_LABEL[i.kind]}: ${i.value}`)
       .join("; ");
     return [
-      `**${escapeMural(entry.displayName)}**`,
-      `Identificadores: ${identifiers || "nenhum"}`,
-      `Mural: ${entry.publicText ? escapeMural(entry.publicText) : "nenhum"}`,
-      `Nota interna: ${entry.internalNote ? escapeMural(entry.internalNote) : "nenhuma"}`,
+      `**${fitMural(entry.displayName, NAME_MAX)}**`,
+      `Identificadores: ${identifiers ? fitMural(identifiers, IDENTIFIERS_MAX) : "nenhum"}`,
+      `Mural: ${entry.publicText ? fitMural(entry.publicText, MURAL_MAX) : "nenhum"}`,
+      `Nota interna: ${entry.internalNote ? fitMural(entry.internalNote, NOTE_MAX) : "nenhuma"}`,
     ].join("\n");
   });
   const kept: string[] = [];
   let size = 0;
   for (const block of blocks) {
     const next = size + block.length + (kept.length > 0 ? 2 : 0);
-    if (next > REPLY_LIMIT) break;
+    if (kept.length > 0 && next > REPLY_LIMIT) break;
     kept.push(block);
     size = next;
   }
