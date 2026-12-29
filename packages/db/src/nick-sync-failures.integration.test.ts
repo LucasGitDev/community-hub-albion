@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   banUser,
@@ -7,7 +7,9 @@ import {
   createDb,
   listNickSyncFailures,
   listNickSyncFailuresOfUser,
+  markLeftGuildForDev,
   recordNickSyncFailure,
+  schema,
   requestNick,
   runMigrations,
   setGameNick,
@@ -87,5 +89,24 @@ describe.skipIf(!baseUrl)("falha de sincronização do nick no banco (TASK-106)"
     expect(ids).not.toContain(banido.user.id);
     expect(rows.find((r) => r.userId === vivo.user.id)).toMatchObject({ gameNick: "Caio", action: "member_role", reason: "other" });
     expect(await listNickSyncFailuresOfUser(handle.db, banido.user.id)).toHaveLength(1);
+  });
+
+  it("quem saiu do servidor some da lista e volta quando volta; includeHidden mostra os dois casos (ajuste 2)", async () => {
+    const { user, request } = await pessoaComPedido("Eva");
+    await recordNickSyncFailure(handle.db, { userId: user.id, action: "member_role", requestId: request.id, reason: "not_in_guild" });
+    await markLeftGuildForDev(handle.db, user.id);
+    expect((await listNickSyncFailures(handle.db)).map((r) => r.userId)).not.toContain(user.id);
+    expect(await listNickSyncFailures(handle.db, { userId: user.id, includeHidden: true })).toHaveLength(1);
+    await handle.db.update(schema.users).set({ leftGuildAt: null }).where(eq(schema.users.id, user.id));
+    expect((await listNickSyncFailures(handle.db)).map((r) => r.userId)).toContain(user.id);
+  });
+
+  it("banido aparece só com includeHidden, e a linha continua no banco (ajuste 2)", async () => {
+    const { user, request } = await pessoaComPedido("Fabi");
+    const staff = await upsertUserByDiscordId(handle.db, { discordId: "9488888888888888888", discordUsername: "chefe2" });
+    await recordNickSyncFailure(handle.db, { userId: user.id, action: "member_role", requestId: request.id, reason: "other" });
+    await banUser(handle.db, { userId: user.id, actorId: staff.id, reason: "motivo do teste" });
+    expect((await listNickSyncFailures(handle.db)).map((r) => r.userId)).not.toContain(user.id);
+    expect(await listNickSyncFailures(handle.db, { userId: user.id, includeHidden: true })).toHaveLength(1);
   });
 });
