@@ -3,7 +3,7 @@ id: doc-005
 title: Decisões v1
 type: specification
 created_date: '2026-09-15 03:22'
-updated_date: '2026-12-28 16:31'
+updated_date: '2026-12-29 00:04'
 ---
 Resultado do grill (R1–R3, 2026-09-15). Referência pra specs e tasks.
 
@@ -284,6 +284,7 @@ um teria que pedir saque de uma prata que já recebeu.
 | SP4 | Marcar como pago existe **só no ato da confirmação**, junto do crédito. Depois de confirmado, o que sobrou é saldo normal e sai pela fila de saques com aprovação da staff. Impede que alguém marque como "pago" depois, sozinho, uma prata que a pessoa diz não ter recebido. |
 | SP5 | Quem pode: **caller e staff** por enquanto (a permissão `distribute` do split). Vira **permissão própria** quando a F7 separar permissões de papéis — registrada para a F7. |
 | SP6 | O saque automático aparece na **timeline** como "saque pago no jogo", com quem marcou: é prata saindo sem passar pela aprovação da staff, exatamente o que o canal de auditoria existe para mostrar. |
+| SP7 | Quem recebeu pode desfazer o próprio "pago no jogo" se tem a permissão de desfazer: só devolve a prata ao saldo e a timeline registra quem desfez (decisão do usuário, 2026-12-28). |
 
 ## Grelha de 2026-09-20 — Saque aberto pela staff
 
@@ -297,6 +298,7 @@ O membro pede no Discord ou no jogo e não usa o painel; a staff precisa abrir o
 | SS4 | **Motivo obrigatório**, gravado no pedido e publicado na timeline: saque que o próprio dono não pediu precisa dizer por que existe. |
 | SS5 | Entra em **dois lugares**: na fila de saques e na lista de jogadores. |
 | SS6 | **Convenção de UI, daqui pra frente:** ação nova de linha entra em **menu de ações** (popup), não em mais um botão solto. Vale para a lista de jogadores e para as próximas telas. |
+| SS7 | **Ninguém aprova nem paga o próprio saque**: outra pessoa da staff faz. Admin é a exceção. Vale também para abrir o próprio saque já como pago no jogo. Pedir, ver e recusar o próprio continua livre (decisão do usuário, 2026-12-28; TASK-116). |
 
 ## Grelha de 2026-09-21 — Presença como peso, e gestão da call pelo Discord
 
@@ -342,6 +344,8 @@ Pedido do usuário: servidores parecidos fazem tudo na mão, por mensagem e tóp
 | ME6 | Roles podem ser adicionadas, renomeadas e removidas só naquele evento, sem tocar no template. Remover exige que não haja inscrição ativa na role e **não apaga** o histórico de inscrições canceladas. |
 | ME7 | Horário de início e de fechamento são editáveis até o evento começar, e inscrição fechada pode ser **reaberta** antes do início. |
 | ME8 | Toda mudança manual atualiza o embed e publica na timeline o valor anterior e o novo. |
+| ME9 | **Presença da espera**: quem ficou na lista de espera e nunca foi aceito entra no acerto com 0%, mesmo tendo ficado na call, e o caller sobe na mão. Split já criado não muda (decisão do usuário, 2026-12-28; TASK-115). |
+| ME10 | **Adicionar no meio quem não está na call** é só da staff; o caller adiciona quem está na call (decisão do usuário, 2026-12-28; já é assim desde a TASK-093). |
 
 ## Permissões por pessoa — F7 (2026-12-28)
 

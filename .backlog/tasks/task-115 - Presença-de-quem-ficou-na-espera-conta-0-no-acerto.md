@@ -4,6 +4,7 @@ title: Presença de quem ficou na espera conta 0% no acerto
 status: To Do
 assignee: []
 created_date: '2026-12-28 19:34'
+updated_date: '2026-12-29 00:04'
 labels: []
 dependencies:
   - TASK-093
@@ -35,3 +36,9 @@ Hoje quem estava na lista de espera quando o evento começou e ficou na call con
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Usuário confirmou em 2026-12-28: executar. Decisão registrada no doc-005 (ME9).
+<!-- SECTION:NOTES:END -->
