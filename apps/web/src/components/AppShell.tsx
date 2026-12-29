@@ -1,6 +1,6 @@
 import { accessSummary, canOpenEventCentral, canReadGuildLedger, canSeeWithdrawalQueue, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
 import { NavLink, Outlet, useLocation } from "react-router";
-import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, Newspaper, PackageCheck, ReceiptText, ScrollText, Shield, ShieldBan, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
+import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, Newspaper, PackageCheck, ReceiptText, ScrollText, Settings, Shield, ShieldBan, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -76,6 +76,8 @@ export function AppShell() {
       { to: "/admin/blacklist", label: "Blacklist", icon: <ShieldBan />, can: ["read", "Blacklist"] },
       // TASK-052.03: Acessos troca Papéis. Só admin lê `UserRole`, então só admin vê o item.
       { to: "/admin/acessos", label: "Acessos", icon: <KeyRound />, can: ["read", "UserRole"] },
+      // TASK-122: canais, cargos e região. Só admin (`read` em `Settings`, que nenhuma capacidade concede).
+      { to: "/admin/configuracoes", label: "Configurações", icon: <Settings />, can: ["read", "Settings"] },
     ] satisfies NavItem[]
   ).filter(allowed);
   const current = [...personal, ...management].find((i) => pathname.startsWith(i.to));
