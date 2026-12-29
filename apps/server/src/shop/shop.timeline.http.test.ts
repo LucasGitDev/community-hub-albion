@@ -10,6 +10,7 @@ import { AppModule, configureApp } from "../app.module.js";
 import { parseEnv } from "../config/env.js";
 import { ShopService } from "./shop.service.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
+import { FakeMemberNotifier } from "../notifications/fake-member-notifier.js";
 
 const baseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: testes da timeline da loja não podem ser pulados");
@@ -204,7 +205,7 @@ describe.skipIf(!baseUrl)("timeline da loja (TASK-079)", () => {
       publish() {
         throw new Error("Discord fora");
       },
-    });
+    }, new FakeMemberNotifier());
     const created = await broken.create(shopItemCreateSchema.parse({ name: "Item resiliente", price: "10" }), staff.id);
     expect(created.name).toBe("Item resiliente");
     const comprador = await member(["member"], 100n);

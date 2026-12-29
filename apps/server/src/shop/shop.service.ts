@@ -25,6 +25,7 @@ import {
 import type { ShopBalanceDto, ShopItemCreateInput, ShopItemDto, ShopItemUpdateInput, ShopOrderDto, ShopOrderListQuery } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineActor, type TimelineDetail, type TimelinePublisher, type TimelineTarget } from "../domain/timeline.js";
+import { MEMBER_NOTIFIER, type MemberNotice, type MemberNotifier } from "../domain/member-notice.js";
 
 type Person = { id: string; name: string; discordId: string | null };
 type OrderTransition = "claimed" | "released" | "delivered" | "cancelled" | "rejected" | "refunded";
@@ -59,6 +60,7 @@ export class ShopService {
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
+    @Inject(MEMBER_NOTIFIER) private readonly notifier: MemberNotifier,
   ) {}
 
   /**
@@ -120,10 +122,30 @@ export class ShopService {
     });
   }
 
-  /** Publica a transição só quando ela aconteceu: recusa não vai para a timeline (T5). */
-  private async transition(transition: OrderTransition, result: ShopOrderActionResult, options: ShopOrderActionOptions, extra: TimelineDetail[] = []): Promise<ShopOrderActionResult> {
-    if (result.ok) await this.safely(`shop.order_${transition}`, () => this.publishOrder(transition, result.order, options.actorUserId, extra));
+  /** Publica a transição só quando ela aconteceu: recusa não vai para a timeline (T5). O aviso ao comprador sai depois do commit (TASK-109). */
+  private async transition(
+    transition: OrderTransition,
+    result: ShopOrderActionResult,
+    options: ShopOrderActionOptions,
+    extra: TimelineDetail[] = [],
+    notice?: (order: ShopOrderDto) => MemberNotice | null,
+  ): Promise<ShopOrderActionResult> {
+    if (result.ok) {
+      await this.safely(`shop.order_${transition}`, () => this.publishOrder(transition, result.order, options.actorUserId, extra));
+      this.notifyBuyer(result.order, options.actorUserId, notice);
+    }
     return result;
+  }
+
+  /** Aviso no privado ao comprador (TASK-109). Quem age sobre o próprio pedido não recebe. Nunca lança. */
+  private notifyBuyer(order: ShopOrderDto, actorUserId: string, notice?: (order: ShopOrderDto) => MemberNotice | null): void {
+    if (!notice || order.userId === actorUserId) return;
+    try {
+      const built = notice(order);
+      if (built) this.notifier.notify(built);
+    } catch {
+      // aviso nunca derruba a operação
+    }
   }
 
   /** Catálogo. `includeUnpublished` só para quem tem `shop:manage`; o membro vê o publicado. */
@@ -188,7 +210,7 @@ export class ShopService {
    * `actorUserId` e `isStaff` vêm do controller, da sessão e do CASL — nunca do corpo da requisição.
    */
   async claim(id: string, options: ShopOrderActionOptions): Promise<ShopOrderActionResult> {
-    return this.transition("claimed", await claimShopOrder(this.handle.db, id, options), options);
+    return this.transition("claimed", await claimShopOrder(this.handle.db, id, options), options, [], (o) => ({ kind: "shop_claimed", userId: o.userId, itemName: o.itemName, price: BigInt(o.price) }));
   }
 
   /** Devolve o pedido à fila (F6-22): quem pegou desistiu. */
@@ -198,26 +220,35 @@ export class ShopService {
 
   /** Entrega: lança o débito de Buffunfa e amarra o lançamento ao pedido, na mesma transação (AC#5). */
   async deliver(id: string, options: ShopOrderActionOptions): Promise<ShopOrderActionResult> {
-    return this.transition("delivered", await deliverShopOrder(this.handle.db, id, options), options);
+    return this.transition("delivered", await deliverShopOrder(this.handle.db, id, options), options, [], (o) => ({ kind: "shop_delivered", userId: o.userId, itemName: o.itemName, price: BigInt(o.price) }));
   }
 
   /** Cancelamento. O comprador só antes de `claimed`; depois disso, só a staff (AC#6, F6-24). */
   async cancel(id: string, options: ShopOrderActionOptions): Promise<ShopOrderActionResult> {
     const result = await cancelShopOrder(this.handle.db, id, options);
     const by = result.ok && result.order.userId === options.actorUserId && !options.isStaff ? "comprador" : "staff";
-    return this.transition("cancelled", result, options, [{ name: "Cancelado por", value: by }]);
+    // Só o cancelamento da staff avisa: o comprador que desistiu sabe que desistiu.
+    return this.transition("cancelled", result, options, [{ name: "Cancelado por", value: by }], (o) =>
+      by === "staff" ? { kind: "shop_cancelled", userId: o.userId, itemName: o.itemName, price: BigInt(o.price), reason: o.note } : null,
+    );
   }
 
   /** Recusa da staff: devolve Buffunfa e estoque na mesma transação (AC#7). */
   async reject(id: string, options: ShopOrderActionOptions): Promise<ShopOrderActionResult> {
-    return this.transition("rejected", await rejectShopOrder(this.handle.db, id, options), options);
+    return this.transition("rejected", await rejectShopOrder(this.handle.db, id, options), options, [], (o) => ({ kind: "shop_rejected", userId: o.userId, itemName: o.itemName, price: BigInt(o.price), reason: o.note }));
   }
 
   /** Estorno de pedido entregue: estorno no ledger + estoque de volta, juntos (AC#7, F6-19). */
   async refund(id: string, options: ShopOrderActionOptions): Promise<ShopOrderActionResult> {
     // A nota do pedido acumula a da entrega; o motivo do estorno vai à parte para ser lido de relance.
     const reason = options.note?.trim();
-    return this.transition("refunded", await refundShopOrder(this.handle.db, id, options), options, reason ? [{ name: "Motivo do estorno", value: reason }] : []);
+    return this.transition("refunded", await refundShopOrder(this.handle.db, id, options), options, reason ? [{ name: "Motivo do estorno", value: reason }] : [], (o) => ({
+      kind: "shop_refunded",
+      userId: o.userId,
+      itemName: o.itemName,
+      price: BigInt(o.price),
+      reason: reason || null,
+    }));
   }
 }
 
