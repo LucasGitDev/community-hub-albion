@@ -34,6 +34,7 @@ test("membro novo registra nick pela carteira e corrige a pendente (AC#1, AC#2)"
   await page.getByLabel("Quem te indicou").fill("NinguemAqui");
   await page.getByRole("button", { name: "Enviar para aprovação" }).click();
   await expect(page.getByText("Não achei um membro ativo com esse nick")).toBeVisible();
+  await expect(page.getByLabel("Nick de quem te indicou")).toBeFocused();
   await snap(page, "perfil-indicacao-recusada");
   await expect(input).toHaveValue("NovatoUm");
   await expect(page.getByLabel("Quem te indicou")).toHaveValue("NinguemAqui");
