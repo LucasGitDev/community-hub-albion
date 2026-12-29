@@ -104,7 +104,7 @@ export function AdminMembers() {
    */
   const canReadReferrals = ability.can("read", "Referral");
   const canReverseReferral = ability.can("reverse", "Referral");
-  // Staff bane quem está abaixo dela; banir staff ou admin é coisa de admin (a API recusa igual).
+  // Quem não é admin não bane alvo protegido (admin ou com capacidade fora do Caller): a API recusa igual.
   const isAdmin = user.roles.includes("admin");
   /**
    * O que a tela já sabe e o servidor ainda não repetiu: conferir o nick ou editar o membro troca só a linha,
@@ -289,7 +289,7 @@ export function AdminMembers() {
                   member={m}
                   isSelf={m.id === user.id}
                   canManage={canManage}
-                  canBan={canBan && (isAdmin || !m.roles.some((r) => r === "staff" || r === "admin"))}
+                  canBan={canBan && (isAdmin || !m.protected)}
                   canReadLedger={canReadLedger(m.id)}
                   canReadReferrals={canReadReferrals}
                   onChecked={(albion, gameNick) => patch(m.id, { albion, ...(gameNick ? { gameNick } : {}) })}

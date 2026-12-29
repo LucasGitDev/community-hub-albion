@@ -1,3 +1,4 @@
+import { CAPABILITY_SETS } from "@albion-hub/shared";
 import { describe, expect, it } from "vitest";
 import { defineAbilityFor, type EventDto, type LootSplitDto, type SplitPresenceDto } from "@albion-hub/shared";
 import {
@@ -15,6 +16,9 @@ import {
   withShares,
   type SettlementRow,
 } from "./settlement";
+
+/** Capacidades que os conjuntos caller e staff davam antes (TASK-052.02): o teste monta a pessoa com elas. */
+const capsOf = (roles: readonly string[]): string[] => roles.flatMap((r) => (r === "caller" || r === "staff" ? [...CAPABILITY_SETS[r]] : []));
 
 /** Regras da tela de acerto (TASK-029). O que importa é a conta fechar e a frase dizer a verdade. */
 
@@ -166,10 +170,10 @@ describe("confirmar só quando pode (AC#5, AC#8)", () => {
 
 describe("quem vê o acerto (AC#12)", () => {
   it("dono do evento e staff acertam; membro e caller de outro evento não", () => {
-    const owner = defineAbilityFor({ id: OWNER, roles: ["caller"] });
-    const stranger = defineAbilityFor({ id: OTHER, roles: ["caller"] });
-    const member = defineAbilityFor({ id: OTHER, roles: ["member"] });
-    const staff = defineAbilityFor({ id: OTHER, roles: ["staff"] });
+    const owner = defineAbilityFor({ id: OWNER, roles: ["caller"], capabilities: capsOf(["caller"]) });
+    const stranger = defineAbilityFor({ id: OTHER, roles: ["caller"], capabilities: capsOf(["caller"]) });
+    const member = defineAbilityFor({ id: OTHER, roles: ["member"], capabilities: capsOf(["member"]) });
+    const staff = defineAbilityFor({ id: OTHER, roles: ["staff"], capabilities: capsOf(["staff"]) });
     expect(canSettle(event(), owner)).toBe(true);
     expect(canSettle(event(), staff)).toBe(true);
     expect(canSettle(event(), stranger)).toBe(false);
@@ -177,7 +181,7 @@ describe("quem vê o acerto (AC#12)", () => {
   });
 
   it("a fila 'a acertar' traz só o finalizado que quem olha conduz", () => {
-    const owner = defineAbilityFor({ id: OWNER, roles: ["caller"] });
+    const owner = defineAbilityFor({ id: OWNER, roles: ["caller"], capabilities: capsOf(["caller"]) });
     const list = [event(), event({ id: "e2", status: "archived" }), event({ id: "e3", status: "running" }), event({ id: "e4", ownerUserId: OTHER })];
     expect(toSettle(list, owner).map((e) => e.id)).toEqual(["e1"]);
   });

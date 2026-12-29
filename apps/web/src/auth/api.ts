@@ -3,6 +3,8 @@ import type { Role } from "@albion-hub/shared";
 export interface Me {
   user: { id: string; discordId: string; username: string; displayName: string | null; avatar: string | null };
   roles: Role[];
+  /** Capacidades gravadas da pessoa (TASK-052.02). */
+  capabilities: string[];
 }
 
 /** Sessão atual via cookie httpOnly. 401 = deslogado. */
