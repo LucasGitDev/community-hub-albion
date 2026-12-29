@@ -10,6 +10,8 @@ export interface UserWithRoles {
   discordId: string;
   discordUsername: string;
   displayName: string | null;
+  /** Nick aprovado no jogo (TASK-052.03): a busca da tela Acessos acha a pessoa por ele. */
+  gameNick: string | null;
   avatar: string | null;
   roles: Role[];
   /** Capacidades gravadas (TASK-052.03): a tela Acessos e o resumo de acesso leem daqui. Ordem estável. */
@@ -24,6 +26,7 @@ export async function listUsersWithRoles(db: Database): Promise<UserWithRoles[]>
       discordId: users.discordId,
       discordUsername: users.discordUsername,
       displayName: users.displayName,
+      gameNick: users.gameNick,
       avatar: users.avatar,
       role: userRoles.role,
     })
