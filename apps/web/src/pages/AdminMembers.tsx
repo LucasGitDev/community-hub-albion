@@ -292,7 +292,7 @@ export function AdminMembers() {
                   canBan={canBan && (isAdmin || !m.roles.some((r) => r === "staff" || r === "admin"))}
                   canReadLedger={canReadLedger(m.id)}
                   canReadReferrals={canReadReferrals}
-                  onChecked={(albion) => patch(m.id, { albion })}
+                  onChecked={(albion, gameNick) => patch(m.id, { albion, ...(gameNick ? { gameNick } : {}) })}
                   onManage={() => setManaging(m.id)}
                   onBan={() => setBanning(m.id)}
                   onStatement={() => setStatement(m.id)}
@@ -415,7 +415,7 @@ interface RowActions {
   canBan: boolean;
   canReadLedger: boolean;
   canReadReferrals: boolean;
-  onChecked: (albion: AdminMember["albion"]) => void;
+  onChecked: (albion: AdminMember["albion"], gameNick: string | null) => void;
   onManage: () => void;
   onBan: () => void;
   onStatement: () => void;
@@ -518,8 +518,8 @@ function MemberActions({
   async function check() {
     setChecking(true);
     try {
-      const { albion } = await checkMemberAlbion(member.id);
-      onChecked(albion);
+      const { albion, gameNick } = await checkMemberAlbion(member.id);
+      onChecked(albion, gameNick);
       const message =
         albion.status === "found"
           ? `${name} encontrado no Albion`

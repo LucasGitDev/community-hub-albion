@@ -55,9 +55,9 @@ export interface UserNote {
   author: { id: string; name: string } | null;
 }
 
-/** Confere o nick na API do Albion agora e devolve o bloco atualizado da linha. */
-export const checkMemberAlbion = (userId: string): Promise<{ albion: AlbionCheck }> =>
-  api<{ albion: AlbionCheck }>(`/api/admin/members/${userId}/albion-check`, { method: "POST" });
+/** Confere o nick na API do Albion agora e devolve o bloco atualizado da linha, mais o nick vigente (TASK-118: pode ter ganho a grafia do jogo). */
+export const checkMemberAlbion = (userId: string): Promise<{ albion: AlbionCheck; gameNick: string | null }> =>
+  api<{ albion: AlbionCheck; gameNick: string | null }>(`/api/admin/members/${userId}/albion-check`, { method: "POST" });
 
 export const updateMember = (userId: string, body: { nick: string; guildTag: string }): Promise<{ nick: string; guildTag: string | null; note: UserNote | null }> =>
   api(`/api/admin/members/${userId}`, { method: "PATCH", body: JSON.stringify(body) });
