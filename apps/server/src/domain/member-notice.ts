@@ -3,7 +3,7 @@ import type { EmbedView } from "./embed-view.js";
 import { escapeMarkdown } from "./timeline.js";
 
 /**
- * Avisos no privado ao dono de um saque ou pedido da loja (TASK-109, decisões 1 e 2 do doc-005 da task).
+ * Avisos no privado ao dono de um saque ou pedido da loja (TASK-109).
  *
  * `MEMBER_NOTIFIER` é a porta: os serviços chamam `notify` **depois do commit** e seguem. O envio, a fila e
  * a checagem de destinatário (banido, fora da guilda, preferência desligada) moram no serviço de avisos. Aqui
