@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { alias } from "drizzle-orm/pg-core";
 import { nickRequests, users } from "./schema.js";
@@ -159,4 +159,49 @@ export async function getNickRequestEmbedData(db: Database, requestId: string): 
     .where(eq(nickRequests.id, requestId));
   if (!row) return null;
   return { request: row.request, requester: row.requester, decider: row.deciderDiscordId ? { discordId: row.deciderDiscordId } : null };
+}
+
+export interface GameNickCorrection {
+  /** Nick guardado antes (null = nunca teve). */
+  before: string | null;
+  /** Nick guardado depois da conferência (igual ao `before` quando nada mudou). */
+  after: string | null;
+  changed: boolean;
+}
+
+/**
+ * Grava a grafia oficial de quem já tem nick (TASK-118, item 5). Só troca quando o guardado é o mesmo nick sem caixa
+ * e o texto é diferente: letras diferentes nunca passam por aqui. A linha do usuário fica travada no SELECT, então duas
+ * conferências simultâneas não confundem o "antes". null = usuário não existe.
+ */
+export async function correctGameNick(db: Database, userId: string, official: string): Promise<GameNickCorrection | null> {
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select({ gameNick: users.gameNick }).from(users).where(eq(users.id, userId)).for("update");
+    if (!user) return null;
+    const before = user.gameNick;
+    const unchanged = { before, after: before, changed: false };
+    if (!before || before === official || before.toLowerCase() !== official.toLowerCase()) return unchanged;
+    const [row] = await tx
+      .update(users)
+      .set({ gameNick: official, updatedAt: sql`now()` })
+      .where(and(eq(users.id, userId), sql`lower(${users.gameNick}) = lower(${official})`, sql`${users.gameNick} <> ${official}`))
+      .returning({ gameNick: users.gameNick });
+    return row ? { before, after: row.gameNick, changed: true } : unchanged;
+  });
+}
+
+/** Quem tem nick e ainda está na guild, para a passada diária de conferência (TASK-118, item 6). Banido entra: o banco é corrigido. */
+export async function listGameNicksToCheck(db: Database): Promise<{ userId: string; gameNick: string }[]> {
+  const rows = await db
+    .select({ userId: users.id, gameNick: users.gameNick })
+    .from(users)
+    .where(and(isNotNull(users.gameNick), ne(users.gameNick, ""), isNull(users.leftGuildAt)))
+    .orderBy(asc(users.createdAt));
+  return rows.map((r) => ({ userId: r.userId, gameNick: r.gameNick! }));
+}
+
+/** Pedido mais recente do usuário, se houver: a falha de apelido da correção precisa de um pedido (FK de nick_sync_failures). */
+export async function latestNickRequestId(db: Database, userId: string): Promise<string | null> {
+  const [row] = await db.select({ id: nickRequests.id }).from(nickRequests).where(eq(nickRequests.userId, userId)).orderBy(desc(nickRequests.createdAt)).limit(1);
+  return row?.id ?? null;
 }
