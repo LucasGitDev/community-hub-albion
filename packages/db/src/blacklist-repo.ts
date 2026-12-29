@@ -254,11 +254,6 @@ export type RemoveEntryResult =
   | { ok: false; reason: "not_found" | "already_removed" | "protected_target" | "still_banned" };
 
 /**
- * Tira a entrada (BL8). Não apaga: `active = false`, com quem tirou e quando. Recusas, nesta ordem:
- * - entrada de banimento de alguém da staff ou admin, por quem não é admin: `protected_target` (BL3, hierarquia);
- * - entrada de banimento com a pessoa ainda banida: `still_banned` (é preciso desbanir antes).
- */
-/**
  * Hierarquia da blacklist (TASK-114.01): entrada vinculada a alguém da staff ou admin só é mexida por admin.
  * Vale para qualquer origem, e é lida depois de travar a entrada. Sem vínculo, não há proteção.
  */
@@ -270,6 +265,11 @@ async function protectedFromActor(tx: BlacklistTx, actorId: string, linkedUserId
   return targetRoles.some((r) => r.role === "staff" || r.role === "admin");
 }
 
+/**
+ * Tira a entrada (BL8). Não apaga: `active = false`, com quem tirou e quando. Recusas, nesta ordem:
+ * - entrada vinculada a alguém da staff ou admin, por quem não é admin: `protected_target` (BL3, hierarquia);
+ * - entrada vinculada a alguém ainda banido: `still_banned` (é preciso desbanir antes).
+ */
 export async function removeEntry(db: Database, input: { entryId: string; actorId: string }): Promise<RemoveEntryResult> {
   return db.transaction(async (tx): Promise<RemoveEntryResult> => {
     await lockActorUser(tx, input.actorId);
