@@ -4,7 +4,7 @@ title: Presença de quem ficou na espera conta 0% no acerto
 status: In Progress
 assignee: []
 created_date: '2026-12-28 19:34'
-updated_date: '2026-12-29 00:34'
+updated_date: '2026-12-29 00:35'
 labels: []
 dependencies:
   - TASK-093
@@ -47,4 +47,6 @@ Na prévia do acerto, quem está na espera e nunca foi aceito nasce com 0% e edi
 
 <!-- SECTION:NOTES:BEGIN -->
 Usuário confirmou em 2026-12-28: executar. Decisão registrada no doc-005 (ME9).
+
+Desenho (2026-12-28): o recibo de Buffunfa e o rascunho do split recalculam a presença a cada leitura, então a regra nova não pode valer para trás. Coluna em events marca os eventos já finalizados na migration, que seguem a regra antiga. Efeito esperado: quem ficou na espera também não recebe a Buffunfa de comparecimento, porque ela usa a mesma presença (PE5); o caller pode subir na mão.
 <!-- SECTION:NOTES:END -->
