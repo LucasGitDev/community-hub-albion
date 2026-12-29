@@ -209,7 +209,7 @@ export function NickSyncFailures() {
                       else buttons.current.delete(p.userId);
                     }}
                     variant="outline"
-                    className="min-h-11 w-full aria-disabled:cursor-progress aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:hover:text-foreground lg:min-h-9 lg:w-auto"
+                    className="min-h-11 w-full aria-disabled:cursor-progress aria-disabled:opacity-60 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground dark:aria-disabled:hover:bg-input/30 lg:min-h-9 lg:w-auto"
                     aria-disabled={isBusy || undefined}
                     aria-busy={isBusy || undefined}
                     aria-describedby={descritoPor}
