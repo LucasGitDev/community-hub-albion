@@ -167,7 +167,7 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     m.botReady();
     await m.settled();
     gateway.writes.length = 0;
-    m.request();
+    void m.request();
     await m.settled();
     expect(gateway.writes).toEqual([]);
   });
@@ -188,7 +188,7 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
 
     // Sem nova passada nada acontece: a próxima é o timer (ou um pedido). Aqui, o pedido.
     gateway.recover();
-    m.request();
+    void m.request();
     await m.settled();
     expect(titled(gateway, "Mural Queda")).toHaveLength(1);
     expect(m.status()).toMatchObject({ state: "ok" });
@@ -204,7 +204,7 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     gateway.deleteByHand(titled(gateway, "Mural Apagada")[0]!.id);
     expect(titled(gateway, "Mural Apagada")).toHaveLength(0);
 
-    m.request();
+    void m.request();
     await m.settled();
     expect(titled(gateway, "Mural Apagada")).toHaveLength(1);
     const reiniciado = mural(gateway);
@@ -224,9 +224,9 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     await until(() => gateway.calls.readPage === 1);
     expect(gateway.calls.readPage).toBe(1);
 
-    m.request();
-    m.request();
-    m.request();
+    void m.request();
+    void m.request();
+    void m.request();
     liberar();
     await m.settled();
     expect(gateway.calls.readPage).toBe(2);
@@ -266,7 +266,7 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     expect(m.status()).toEqual({ state: "ok", syncedAt: clock().toISOString(), count: ativas });
 
     gateway.failAlways("readPage", discordError(50013));
-    m.request();
+    void m.request();
     await m.settled();
     const erro = m.status();
     expect(erro).toMatchObject({ state: "error", lastOkAt: clock().toISOString() });
@@ -275,7 +275,7 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     expect(erro.reason).not.toContain("50013");
 
     gateway.recover();
-    m.request();
+    void m.request();
     await m.settled();
     expect(m.status()).toMatchObject({ state: "ok" });
   });

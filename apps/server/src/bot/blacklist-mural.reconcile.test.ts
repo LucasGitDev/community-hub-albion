@@ -15,7 +15,6 @@ import {
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
-const C = "33333333-3333-4333-8333-333333333333";
 const CRIADA = new Date("2026-12-28T12:00:00.000Z");
 
 /** O que deve estar no canal para uma entrada, montado como o serviço monta (mesma função pura). */
