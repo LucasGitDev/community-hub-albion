@@ -57,6 +57,7 @@ export {
   editEntry,
   findBlacklistMatches,
   getBlacklistEntry,
+  listActiveEntriesForMural,
   listBlacklistEntries,
   normalizeInDatabase,
   removeEntry,

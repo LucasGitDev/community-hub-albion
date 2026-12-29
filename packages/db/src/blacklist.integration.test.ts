@@ -10,6 +10,7 @@ import {
   editEntry,
   findBlacklistMatches,
   grantRole,
+  listActiveEntriesForMural,
   listBlacklistEntries,
   normalizeInDatabase,
   removeEntry,
@@ -495,6 +496,34 @@ describe.skipIf(!baseUrl)("blacklist de pessoas (TASK-114.01, Postgres real)", (
     it("admin edita a nota e tira identificador da entrada de staff", async () => {
       const { admin, entryId } = await staffEntryAfterUnban();
       expect(await editEntry(handle.db, { entryId, actorId: admin.id, internalNote: "nota do admin" })).toMatchObject({ ok: true });
+    });
+  });
+
+  describe("lista do mural (TASK-114.03)", () => {
+    it("devolve todas as entradas ativas com os identificadores, sem paginar e sem as tiradas", async () => {
+      const actor = await person({ roles: ["staff"] });
+      const quantidade = 101;
+      for (let i = 0; i < quantidade; i++) {
+        const made = await createManualEntry(handle.db, {
+          actorId: actor.id,
+          displayName: `Mural ${i}`,
+          publicText: null,
+          internalNote: null,
+          identifiers: ids(["game_nick", `MuralNick${i}`]),
+        });
+        if (!made.ok) throw new Error("setup");
+      }
+      const tirada = await createManualEntry(handle.db, { actorId: actor.id, displayName: "Mural tirada", publicText: null, internalNote: null, identifiers: ids(["game_nick", "MuralTirada"]) });
+      if (!tirada.ok) throw new Error("setup");
+      await removeEntry(handle.db, { entryId: tirada.entry.id, actorId: actor.id });
+
+      const ativas = await listActiveEntriesForMural(handle.db);
+      const nomes = ativas.map((e) => e.displayName);
+      expect(nomes.filter((n) => n.startsWith("Mural ") && n !== "Mural tirada")).toHaveLength(quantidade);
+      expect(nomes).not.toContain("Mural tirada");
+      expect(ativas.every((e) => e.active && e.identifiers.every((i) => i.active))).toBe(true);
+      const exemplo = ativas.find((e) => e.displayName === "Mural 7");
+      expect(exemplo?.identifiers.map((i) => i.value)).toEqual(["MuralNick7"]);
     });
   });
 });
