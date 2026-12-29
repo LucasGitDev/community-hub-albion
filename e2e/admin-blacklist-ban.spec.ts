@@ -87,7 +87,7 @@ test("banir com texto do mural guarda o texto público, e o motivo continua só 
   await dialog.getByRole("button", { name: /^Banir / }).click();
 
   await expect(dialog.getByText(`Texto do mural guardado: "${texto}".`)).toBeVisible();
-  await expect(dialog.getByText("O mural ainda não está ligado")).toBeVisible();
+  await expect(dialog.getByText("O mural está desligado: este texto não aparece no Discord até ele ser ligado.")).toBeVisible();
   await dialog.getByRole("button", { name: "Fechar" }).click();
 
   await page.goto("/admin/blacklist");

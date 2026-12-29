@@ -105,7 +105,7 @@ test("filtro separa 'Na lista', 'Fora da lista' e 'Todos', e quem tirou aparece 
   await expect(rowOf(page, nome)).toBeVisible();
 });
 
-test("adicionar de fora grava a entrada com mural e nota separados, e avisa que o mural ainda não está ligado", async ({ page }) => {
+test("adicionar de fora grava a entrada com mural e nota separados, e avisa que o mural está desligado", async ({ page }) => {
   const project = test.info().project.name;
   await login(page, "bl-novo-admin", u("bl-novo-chefe", project), { roles: ["admin"] });
   const nome = u("Pessoa de Fora", project);
@@ -122,7 +122,7 @@ test("adicionar de fora grava a entrada com mural e nota separados, e avisa que 
   await expect(dialog.getByText(discord)).toBeVisible();
 
   // Os dois textos são campos separados, cada um com aviso próprio.
-  await expect(dialog.getByText("Outras pessoas veem este texto no mural do Discord quando ele estiver ligado. Ainda não está ligado: nada foi publicado.")).toBeVisible();
+  await expect(dialog.getByText("O mural está desligado: este texto não aparece no Discord até ele ser ligado.")).toBeVisible();
   await expect(dialog.getByText("Só a staff e os admins veem. Nunca vai ao mural nem à timeline.")).toBeVisible();
   await dialog.getByLabel("Texto do mural (opcional)", { exact: true }).fill("Roubou o split de 12/09");
   await dialog.getByLabel("Nota interna (opcional)", { exact: true }).fill("saiu do evento sem avisar");
@@ -334,4 +334,42 @@ test("ações da linha abrem por teclado com foco no botão de ações e alvo de
   }
   // Nada estoura a largura da tela, nem com nome longo.
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
+
+/** Situação do mural pela rota de leitura (TASK-114.03). Sem bot no e2e, o padrão é desligado; os outros estados vêm de `page.route`. */
+test("situação do mural: desligado diz o motivo; ligado, com erro e sem leitura aparecem na linha e nos diálogos", async ({ page }) => {
+  const project = test.info().project.name;
+  await login(page, "bl-mural-admin", u("bl-mural-chefe", project), { roles: ["admin"] });
+  const iso = "2026-12-28T12:00:00.000Z";
+
+  await openBlacklist(page);
+  await expect(page.getByText("Mural desligado. O bot do Discord está desligado, então o mural não roda.")).toBeVisible();
+
+  await page.route("**/api/admin/blacklist/mural", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mural: { state: "ok", syncedAt: iso, count: 2 } }) }));
+  await page.reload();
+  await expect(page.getByText(/^Mural ligado: 2 pessoas no canal, sincronizado às/)).toBeVisible();
+  await page.getByRole("button", { name: "Adicionar pessoa" }).click();
+  await expect(page.getByRole("dialog").getByText("Quem vê o canal também vê o nome e os nicks do jogo, mesmo sem texto.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.route("**/api/admin/blacklist/mural", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ mural: { state: "error", reason: "O bot não tem permissão no canal do mural.", lastAttemptAt: iso, lastOkAt: null } }),
+    }),
+  );
+  await page.reload();
+  await expect(page.getByText(/^Mural com erro\. O bot não tem permissão no canal do mural\./)).toBeVisible();
+  await expect(page.getByText(/nenhuma sincronização deu certo ainda/)).toBeVisible();
+
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.route("**/api/admin/blacklist/mural", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Falha simulada." }) }));
+  await page.reload();
+  await expect(page.getByText("Situação do mural indisponível agora.")).toBeVisible();
+  await page.getByRole("button", { name: "Adicionar pessoa" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Outras pessoas veem este texto no mural do Discord quando ele estiver ligado.")).toBeVisible();
+  await expect(dialog.getByText(/desligado/)).toHaveCount(0);
 });
