@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Controller, Delete, Get, HttpCode, Inject, Logger, NotFoundException, Param, Put, Body, UseGuards } from "@nestjs/common";
 import { grantRoleDetailed, listUsersWithRoles, readCapabilityNames, replaceCapabilities, revokeRoleDetailed, userExists, type DbHandle, type UserWithRoles } from "@albion-hub/db";
-import { CAPABILITY_BY_NAME, isRole, type Role } from "@albion-hub/shared";
+import { CAPABILITY_BY_NAME, capabilityRequirementErrors, isRole, type Role } from "@albion-hub/shared";
 import { z } from "zod";
 import { Authorize, CurrentAuth } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
@@ -70,6 +70,9 @@ export class AdminUsersController {
     if (!parsed.success) throw new BadRequestException("Envie { capabilities: string[] }.");
     const unknown = parsed.data.capabilities.filter((name) => !CAPABILITY_BY_NAME.has(name));
     if (unknown.length > 0) throw new BadRequestException(`Capacidade desconhecida: ${unknown.join(", ")}.`);
+    // Capacidade que precisa de outra (`requires`) não vai sem ela: a tela não funciona e a leitura não se esconde por trás.
+    const missing = capabilityRequirementErrors(parsed.data.capabilities);
+    if (missing.length > 0) throw new BadRequestException(missing.join(" "));
     const result = await replaceCapabilities(this.handle.db, { userId, actorId: auth.user.id, capabilities: parsed.data.capabilities });
     if (!result.ok) {
       if (result.reason === "not_found") throw new NotFoundException("Usuário não encontrado.");
