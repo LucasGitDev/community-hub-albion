@@ -181,10 +181,32 @@ function RoleValues({ event, open, onChanged }: { event: EventDto; open: boolean
 }
 
 /**
+ * Prêmio por role na Central, antes de finalizar (TASK-090, ME1): o mesmo lote e o mesmo campo por role
+ * do acerto, reaproveitados. Só entra para quem distribui o evento (`canEditRolePrize`), e o acerto
+ * continua sendo o lugar do prêmio depois de finalizado.
+ */
+export function RolePrizeEditor({ event, onChanged }: { event: EventDto; onChanged: () => void }) {
+  return (
+    <div className="space-y-2">
+      <div>
+        <h3 className="text-sm font-medium">Prêmio em Buffunfa por role</h3>
+        <p className="text-xs text-muted-foreground">Vale para quem bater 90% de presença na call. Dá para mudar até a Buffunfa ser paga.</p>
+      </div>
+      {event.roles.length > 1 && <AllRolesField eventId={event.id} roles={event.roles} onChanged={() => onChanged()} />}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {event.roles.map((role) => (
+          <RoleValueField key={`${role.id}:${role.buffunfaValue}`} eventId={event.id} role={role} open onChanged={() => onChanged()} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
  * Ajuste em lote. Nasce vazio, e não com o valor de alguma role, de propósito: preencher sozinho
  * daria a impressão de que já está aplicado a todas, quando o que está na tela é o valor de uma.
  */
-function AllRolesField({ eventId, roles, onChanged }: { eventId: string; roles: readonly EventRoleSlotDto[]; onChanged: (dto: EventAttendanceDto) => void }) {
+export function AllRolesField({ eventId, roles, onChanged }: { eventId: string; roles: readonly EventRoleSlotDto[]; onChanged: (dto: EventAttendanceDto) => void }) {
   const fieldId = useId();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -228,9 +250,9 @@ function AllRolesField({ eventId, roles, onChanged }: { eventId: string; roles: 
           aria-invalid={check ? !check.ok : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className="num w-20 text-right"
+          className="num h-11 w-20 text-right sm:h-9"
         />
-        <Button type="submit" size="sm" disabled={busy || !check?.ok}>
+        <Button type="submit" size="sm" className="h-11 sm:h-9" disabled={busy || !check?.ok}>
           <Check />
           Aplicar a todas
         </Button>
@@ -249,7 +271,7 @@ function AllRolesField({ eventId, roles, onChanged }: { eventId: string; roles: 
  * sistema, inclusive em evento cujo template veio com faixa 0 a 0 (F6-51) — é o caso que antes
  * travava o campo e deixava o evento sem pagar nada (AC#6).
  */
-function RoleValueField({
+export function RoleValueField({
   eventId,
   role,
   open,
@@ -305,9 +327,9 @@ function RoleValueField({
             aria-invalid={!check.ok}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="num w-20 text-right"
+            className="num h-11 w-20 text-right sm:h-9"
           />
-          <Button type="submit" size="sm" variant="outline" disabled={busy || !check.ok || !dirty}>
+          <Button type="submit" size="sm" variant="outline" className="h-11 sm:h-9" disabled={busy || !check.ok || !dirty}>
             <Check />
             Aplicar
           </Button>

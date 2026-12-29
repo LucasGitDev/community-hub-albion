@@ -4,6 +4,7 @@ import {
   EVENT_TRANSITION_ACTIONS,
   entryFeeEditable,
   eventEditBlocked,
+  roleBuffunfaEditable,
   roleSlotsEditable,
   freeSlots,
   scheduleEditable,
@@ -73,6 +74,8 @@ export interface RoleView {
   mine: "confirmed" | "waitlist" | null;
   /** Minha posição na espera desta role (0 quando não estou esperando). */
   myPosition: number;
+  /** Prêmio em Buffunfa da role (TASK-090); zero = não paga. Bigint, como o resto da tela de valores. */
+  buffunfaValue: bigint;
 }
 
 export function roleViews(event: EventDto, occupancy: readonly EventOccupancyDto[], mine: EventSignupDto | null): RoleView[] {
@@ -91,6 +94,7 @@ export function roleViews(event: EventDto, occupancy: readonly EventOccupancyDto
       full: freeSlots({ slots: role.slots, confirmed }) === 0,
       mine: isMine ? (mine.status as "confirmed" | "waitlist") : null,
       myPosition: isMine && mine.status === "waitlist" ? mine.position : 0,
+      buffunfaValue: BigInt(role.buffunfaValue),
     };
   });
 }
@@ -159,6 +163,14 @@ export const canReopenEvent = (event: EventDto, ability: AppAbility): boolean =>
  */
 export const canSetEntryFee = (event: EventDto, ability: AppAbility): boolean =>
   entryFeeEditable(event.status) && ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
+
+/**
+ * Prêmio por role na Central (TASK-090, ME1): quem distribui o evento — caller dono ou staff, o mesmo
+ * `distribute` que a API de Buffunfa exige — muda o valor em qualquer estado aceito, até a Buffunfa ser
+ * paga. Cancelado e arquivado não mudam; a API devolve 409 com a mesma regra.
+ */
+export const canEditRolePrize = (event: EventDto, ability: AppAbility): boolean =>
+  roleBuffunfaEditable(event.status) && event.buffunfaPaidAt === null && ability.can("distribute", asSubject("Event", { ownerId: event.ownerUserId }));
 
 /**
  * Trocar o dono é `manage Event`: só staff (Q21). Vale até o evento ser arquivado: a taxa e as sobras

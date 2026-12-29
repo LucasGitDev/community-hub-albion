@@ -2,6 +2,7 @@ import { defineAbilityFor, type EventDto, type EventOccupancyDto, type EventSign
 import { describe, expect, it } from "vitest";
 import {
   availableTransitions,
+  canEditRolePrize,
   canJoinEvent,
   canManageRoster,
   canTransferOwner,
@@ -133,6 +134,28 @@ describe("roleViews", () => {
   it("ocupação de outro evento não vaza para este", () => {
     const [tank] = roleViews(event("e1", "open"), [{ eventId: "e2", slotId: "tank", confirmed: 5, waitlist: 5 }], null);
     expect(tank.confirmed).toBe(0);
+  });
+});
+
+describe("prêmio por role na tela (TASK-090)", () => {
+  it("a role leva o prêmio como bigint, para o membro e a Central lerem o mesmo número", () => {
+    const [tank, healer] = roleViews(event("e1", "open"), [], null);
+    expect(tank!.buffunfaValue).toBe(10n);
+    expect(healer!.buffunfaValue).toBe(0n);
+  });
+
+  it("o campo de prêmio é de quem distribui o evento, em rascunho até finalizado, e some depois de pago ou cancelado", () => {
+    const caller = ability(["caller"]);
+    for (const status of ["draft", "open", "closed", "running", "finished"] as const) expect(canEditRolePrize(event("e1", status), caller), status).toBe(true);
+    expect(canEditRolePrize(event("e1", "cancelled"), caller)).toBe(false);
+    expect(canEditRolePrize(event("e1", "archived"), caller)).toBe(false);
+    expect(canEditRolePrize({ ...event("e1", "open"), buffunfaPaidAt: "2026-09-16T00:00:00.000Z" }, caller)).toBe(false);
+  });
+
+  it("staff edita qualquer evento; caller de outro evento e membro comum não veem o campo", () => {
+    expect(canEditRolePrize(event("e1", "open", OTHER), ability(["staff"]))).toBe(true);
+    expect(canEditRolePrize(event("e1", "open", OTHER), ability(["caller"]))).toBe(false);
+    expect(canEditRolePrize(event("e1", "open", OTHER), ability(["member"]))).toBe(false);
   });
 });
 
