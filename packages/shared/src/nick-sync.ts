@@ -19,7 +19,7 @@ export const NICK_SYNC_ACTION_LABELS: Record<NickSyncAction, string> = {
 
 export const NICK_SYNC_REASON_MESSAGES: Record<NickSyncReason, string> = {
   bot_permission: "O Discord recusou: o bot não tem permissão, ou o cargo dele está abaixo do cargo Membro ou do membro. Confira Gerenciar Apelidos e Gerenciar Cargos.",
-  guild_owner: "A pessoa é dona do servidor: o Discord não deixa o bot mudar o apelido dela. Mude à mão no Discord.",
+  guild_owner: "A pessoa é dona do servidor: o Discord não deixa o bot mudar o apelido dela. Mude à mão no Discord e clique em Tentar de novo.",
   not_in_guild: "A pessoa não está mais no servidor do Discord.",
   timeout: "O Discord demorou para responder. Tente de novo.",
   other: "O Discord recusou por outro motivo. Tente de novo.",
@@ -46,4 +46,20 @@ export interface NickSyncFailurePerson {
   discordUsername: string;
   gameNick: string | null;
   items: NickSyncFailureItem[];
+}
+
+/** Resultado de uma ação numa nova tentativa. `applied`: aplicado. `banned`: não dado por banimento. `skipped`: nada a aplicar. */
+export type NickSyncOutcome = "applied" | "banned" | "skipped" | NickSyncReason;
+
+export interface NickSyncRetryResult {
+  action: NickSyncAction;
+  outcome: NickSyncOutcome;
+}
+
+/** Frase do resultado de uma ação, em português, para a timeline, a tela e o aviso. Nunca diz "aplicado" por engano. */
+export function nickSyncOutcomeText(outcome: NickSyncOutcome): string {
+  if (outcome === "applied") return "aplicado";
+  if (outcome === "banned") return "não dado: conta banida";
+  if (outcome === "skipped") return "nada a aplicar";
+  return nickSyncReasonMessage(outcome);
 }
