@@ -95,12 +95,12 @@ export function eventPageUrl(publicUrl: string | null | undefined, eventId: stri
 const PAGE_LINK_LABEL = "Abrir no painel";
 
 /**
- * O botão de link entra na frente, se ainda couber nos 25 botões do Discord. Se as roles e o "Sair" já
- * ocupam tudo, ele não entra: quem ainda tem o título (que leva o link sempre) chega à página do mesmo jeito.
+ * O botão de link vai por último, depois das roles e do "Sair", se ainda couber nos 25 botões do Discord.
+ * Se eles já ocupam tudo, o botão não entra: quem ainda tem o título (que leva o link sempre) chega à página do mesmo jeito.
  */
 function withPageLink(buttons: EmbedButton[], pageUrl: string | null | undefined): EmbedButton[] {
   if (!pageUrl || buttons.length >= MAX_MESSAGE_BUTTONS) return buttons;
-  return [{ url: pageUrl, label: PAGE_LINK_LABEL }, ...buttons];
+  return [...buttons, { url: pageUrl, label: PAGE_LINK_LABEL }];
 }
 
 const when = (date: Date) => `<t:${Math.floor(date.getTime() / 1000)}:f>`;
