@@ -3,6 +3,7 @@ import {
   asSubject,
   canReadAnyWithdrawal,
   firstIssue,
+  ownWithdrawalMessage,
   parseWithdrawalListQuery,
   withdrawalApproveSchema,
   withdrawalRefusalMessage,
@@ -39,16 +40,31 @@ function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.output<S> {
   return parsed.data;
 }
 
-/** 404/409 PT-BR para o resultado de uma decisão da staff; `note_required` nunca chega aqui (zod pega antes). */
+/**
+ * 404/409/403 PT-BR para o resultado de uma decisão da staff; `note_required` nunca chega aqui (zod pega antes).
+ * O `switch` é exaustivo: um motivo novo no repo não passa em silêncio, quebra a compilação aqui.
+ */
 function unwrap(result: DecideSilverResult, to: "approved" | "rejected" | "settled"): WithdrawalDto {
   if (result.ok) return result.withdrawal;
-  if (result.reason === "not_found") throw new NotFoundException("Saque não encontrado.");
-  // Saldo de banido é congelado (TASK-050): o pedido continua pendente, com a reserva de pé. Recusar
-  // continua valendo — é o caminho de liberar a reserva sem pagar.
-  if (result.reason === "banned")
-    throw new ConflictException(`Esse membro está banido: o saldo fica congelado e o saque não pode ser aprovado. Motivo do banimento: ${result.banReason}`);
-  if (result.reason === "note_required") throw new BadRequestException("Escreva a nota: ela fica no histórico do saque.");
-  throw new ConflictException(withdrawalTransitionError(result.from, to));
+  switch (result.reason) {
+    case "not_found":
+      throw new NotFoundException("Saque não encontrado.");
+    // Saldo de banido é congelado (TASK-050): o pedido continua pendente, com a reserva de pé. Recusar
+    // continua valendo — é o caminho de liberar a reserva sem pagar.
+    case "banned":
+      throw new ConflictException(`Esse membro está banido: o saldo fica congelado e o saque não pode ser aprovado. Motivo do banimento: ${result.banReason}`);
+    case "note_required":
+      throw new BadRequestException("Escreva a nota: ela fica no histórico do saque.");
+    // SS7 (TASK-116): aprovar e pagar o próprio saque é só para admin. Recusar nunca cai aqui.
+    case "own_withdrawal":
+      throw new ForbiddenException(ownWithdrawalMessage(to === "settled" ? "settle" : "approve"));
+    case "invalid":
+      throw new ConflictException(withdrawalTransitionError(result.from, to));
+    default: {
+      const exhaustive: never = result;
+      throw new Error(`Motivo de decisão sem tratamento: ${JSON.stringify(exhaustive)}`);
+    }
+  }
 }
 
 /**
@@ -192,6 +208,8 @@ export class WithdrawalsController {
       if (result.reason === "unknown_user") throw new NotFoundException("Membro não encontrado.");
       if (result.reason === "banned")
         throw new ConflictException(`Esse membro está banido: o saldo fica congelado e não dá para abrir saque. Motivo do banimento: ${result.banReason}`);
+      // SS7 (TASK-116): só admin registra como pago um saque para si mesmo. Pendente, para si, segue livre.
+      if (result.reason === "own_withdrawal") throw new ForbiddenException(ownWithdrawalMessage("open_paid"));
       throw new ConflictException(staffRefusalMessage(result));
     }
     res.status(201);
