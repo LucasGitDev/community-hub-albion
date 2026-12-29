@@ -63,7 +63,7 @@ const ACTIONS = Object.keys({
 
 const SUBJECTS = Object.keys({
   all: 1, Wallet: 1, Withdrawal: 1, Event: 1, EventTemplate: 1, LootSplit: 1, MemberRequest: 1, UserRole: 1,
-  Ban: 1, MemberProfile: 1, ShopItem: 1, ShopOrder: 1, Referral: 1, InGamePayment: 1, Blacklist: 1, GuildLedger: 1,
+  Ban: 1, MemberProfile: 1, ShopItem: 1, ShopOrder: 1, Referral: 1, InGamePayment: 1, Blacklist: 1, GuildLedger: 1, Settings: 1,
 } satisfies Record<SubjectType, 1>) as SubjectType[];
 
 const ME = "u-me";
