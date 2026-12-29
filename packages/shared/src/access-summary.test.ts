@@ -27,7 +27,7 @@ describe("accessSummary (TASK-052.03, AC9)", () => {
   });
 
   it("sem capacidade nenhuma é só o básico, e uma capacidade solta conta como permissão no singular", () => {
-    expect(accessSummary({ roles: ["member"], capabilities: [] })).toMatchObject({ kind: "basic", label: "Só o básico" });
+    expect(accessSummary({ roles: ["member"], capabilities: [] })).toMatchObject({ kind: "basic", label: "Sem permissões extras" });
     expect(accessSummary({ roles: ["member"], capabilities: ["wallets:view"] })).toMatchObject({ kind: "count", label: "1 permissão" });
   });
 

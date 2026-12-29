@@ -37,6 +37,6 @@ export function accessSummary(input: { roles: readonly Role[]; capabilities: rea
   if (input.roles.includes("caller") && CAPABILITY_SETS.caller.every((n) => known.has(n))) {
     return setOf("caller") ? { kind: "caller", label: "Caller", count } : { kind: "caller_adjusted", label: "Caller, ajustado", count };
   }
-  if (count === 0) return { kind: "basic", label: "Só o básico", count };
+  if (count === 0) return { kind: "basic", label: "Sem permissões extras", count };
   return { kind: "count", label: count === 1 ? "1 permissão" : `${count} permissões`, count };
 }

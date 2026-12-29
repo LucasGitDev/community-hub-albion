@@ -63,10 +63,19 @@ for (const tema of ["claro", "escuro"] as const) {
       await page.getByRole("button", { name: "Aplicar Staff" }).click();
       await expect(caixa(page, /^Pagar saques/)).toBeChecked();
       await caixa(page, /^Pagar saques/).uncheck();
-      await expect(page.getByRole("region", { name: "Mudanças pendentes" })).toContainText("17 entram, 0 saem");
+      await expect(page.getByRole("region", { name: "Mudanças pendentes" })).toContainText("17 permissões entram, 0 saem");
+      // A barra acompanha a rolagem: com a lista de caixas maior que a janela, Salvar segue à vista no topo da página.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(page.getByRole("button", { name: "Salvar" })).toBeInViewport();
       await foto(page, "barra-de-salvar", tema);
       await page.getByRole("button", { name: "Salvar" }).click();
       await expect(page.getByText(`Permissões de ${alvo} salvas`)).toBeVisible();
+      // A tela remonta depois de salvar: o foco volta para o nome da pessoa, não para o início da página.
+      await expect(page.getByRole("heading", { name: alvo, level: 2 })).toBeFocused();
+      // Tirar permissão diz qual sai antes de salvar.
+      await caixa(page, /^Editar membros/).uncheck();
+      await expect(page.getByRole("region", { name: "Mudanças pendentes" })).toContainText("Sai: Editar membros");
+      await page.getByRole("button", { name: "Descartar" }).click();
       // Sem a caixa, o conjunto não está inteiro: a marca Staff sai e o resumo é a contagem (AC9).
       await expect(page.getByText(`@${alvo} · 17 permissões`)).toBeVisible();
 
