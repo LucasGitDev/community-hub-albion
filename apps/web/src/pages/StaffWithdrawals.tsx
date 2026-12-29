@@ -15,6 +15,8 @@ import { formatDateTime } from "@/lib/format";
 import { errorText } from "@/api/http";
 import { useWithdrawalQueue } from "@/api/QueueProvider";
 import { approveWithdrawal, rejectWithdrawal, settleWithdrawal, type QueueItem } from "@/api/withdrawals-queue";
+import { useCurrentUser, type CurrentUser } from "@/auth/AuthProvider";
+import { ownWithdrawalBlock } from "@/lib/withdrawal-own";
 
 /**
  * Fila de saques da staff (TASK-032, Q10/Q11/Q25) contra a API real. Aprovar lança o débito no ledger;
@@ -44,6 +46,7 @@ const sum = (list: QueueItem[]) => list.reduce((s, w) => s + w.amount, 0n);
 
 export function StaffWithdrawals() {
   const { items, loading, error, refresh, apply } = useWithdrawalQueue();
+  const { user } = useCurrentUser();
   const [tab, setTab] = useState<WithdrawalViewStatus>("pending");
   // Abrir saque por um membro (TASK-083, SS5): aqui não existe linha de onde tirar o nome, então o
   // diálogo começa perguntando quem é.
@@ -133,7 +136,7 @@ export function StaffWithdrawals() {
           ) : (
             <ul className="divide-y" aria-label="Pedidos de saque">
               {list.map((w) => (
-                <StaffRow key={w.id} w={w} onDone={apply} onConflict={refresh} />
+                <StaffRow key={w.id} w={w} viewer={user} onDone={apply} onConflict={refresh} />
               ))}
             </ul>
           )}
@@ -145,15 +148,23 @@ export function StaffWithdrawals() {
 
 interface RowProps {
   w: QueueItem;
+  /** Quem está olhando a fila: decide se o pedido é o próprio (SS7, TASK-116). */
+  viewer: Pick<CurrentUser, "id" | "roles">;
   onDone: (w: WithdrawalDto) => void;
   onConflict: () => void;
 }
 
-function StaffRow({ w, onDone, onConflict }: RowProps) {
+function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const nick = w.userNick ?? "Membro";
+  // Motivo visível antes do clique quando o pedido é da própria pessoa e ela não é admin. O servidor recusa
+  // do mesmo jeito; aqui só fica claro por que o botão não responde. Recusar nunca entra aqui.
+  const approveBlock = w.status === "pending" ? ownWithdrawalBlock(w.userId, viewer, "approve") : null;
+  const settleBlock = w.status === "approved" ? ownWithdrawalBlock(w.userId, viewer, "settle") : null;
+  const approveHintId = `own-approve-${w.id}`;
+  const settleHintId = `own-settle-${w.id}`;
 
   /**
    * Toda ação passa por aqui. Erro da API (inclusive o 409 de quem chegou depois) vira toast com a
@@ -228,6 +239,11 @@ function StaffRow({ w, onDone, onConflict }: RowProps) {
 
       {w.status === "pending" && (
         <div className="space-y-2 lg:w-72">
+          {approveBlock && (
+            <p id={approveHintId} className="border-l-2 border-warning pl-3 text-sm">
+              {approveBlock}
+            </p>
+          )}
           {rejecting && (
             <Textarea
               autoFocus
@@ -246,7 +262,8 @@ function StaffRow({ w, onDone, onConflict }: RowProps) {
                   Recusar
                 </Button>
                 <Button
-                  disabled={busy}
+                  disabled={busy || !!approveBlock}
+                  aria-describedby={approveBlock ? approveHintId : undefined}
                   onClick={() => run(() => approveWithdrawal(w.id), { title: "Saque aprovado", description: `${formatAmount(w.amount, "silver")} debitados de ${nick}.` })}
                 >
                   <Check />
@@ -272,21 +289,31 @@ function StaffRow({ w, onDone, onConflict }: RowProps) {
       )}
 
       {w.status === "approved" && (
-        <div className="flex flex-col gap-2 sm:flex-row lg:w-80">
-          <Input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Como pagou (ex: banco de Martlock)"
-            aria-label={`Nota da entrega do saque de ${nick}`}
-            className="sm:flex-1"
-          />
-          <Button
-            variant="outline"
-            disabled={busy || !note.trim()}
-            onClick={() => run(() => settleWithdrawal(w.id, note.trim()), { title: "Marcado como entregue", description: `${formatAmount(w.amount, "silver")} entregues a ${nick}.` })}
-          >
-            Marcar como entregue
-          </Button>
+        <div className="space-y-2 lg:w-80">
+          {settleBlock && (
+            <p id={settleHintId} className="border-l-2 border-warning pl-3 text-sm">
+              {settleBlock}
+            </p>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              disabled={!!settleBlock}
+              aria-describedby={settleBlock ? settleHintId : undefined}
+              placeholder="Como pagou (ex: banco de Martlock)"
+              aria-label={`Nota da entrega do saque de ${nick}`}
+              className="sm:flex-1"
+            />
+            <Button
+              variant="outline"
+              disabled={busy || !note.trim() || !!settleBlock}
+              aria-describedby={settleBlock ? settleHintId : undefined}
+              onClick={() => run(() => settleWithdrawal(w.id, note.trim()), { title: "Marcado como entregue", description: `${formatAmount(w.amount, "silver")} entregues a ${nick}.` })}
+            >
+              Marcar como entregue
+            </Button>
+          </div>
         </div>
       )}
     </li>
