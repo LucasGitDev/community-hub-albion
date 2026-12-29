@@ -14,6 +14,8 @@ import {
   loginErrorPath,
   parseCookies,
   rolesForLogin,
+  RETURN_COOKIE,
+  safeReturnPath,
   SESSION_COOKIE,
   sessionCookieOptions,
   sessionExpiresAt,
@@ -46,11 +48,17 @@ export class AuthController {
     @Inject(AUTH_ENV) private readonly env: Env,
   ) {}
 
-  /** Inicia o login: grava `state` em cookie httpOnly e manda para o Discord. */
+  /**
+   * Inicia o login: grava `state` em cookie httpOnly e manda para o Discord. `voltar` (TASK-110) é o caminho
+   * da página do evento; só `/eventos/<uuid>` vira cookie, qualquer outro valor é ignorado sem erro.
+   */
   @Get("discord")
-  start(@Res() res: Response): void {
+  start(@Req() req: Request, @Res() res: Response): void {
     const state = generateOAuthState();
     res.cookie(STATE_COOKIE, state, stateCookieOptions(this.env.NODE_ENV));
+    const destination = safeReturnPath(single(req.query.voltar));
+    if (destination) res.cookie(RETURN_COOKIE, destination, stateCookieOptions(this.env.NODE_ENV));
+    else res.clearCookie(RETURN_COOKIE, clearCookieOptions(stateCookieOptions(this.env.NODE_ENV)));
     res.setHeader("Cache-Control", "no-store");
     res.redirect(302, buildAuthorizeUrl({ clientId: this.env.DISCORD_CLIENT_ID, redirectUri: buildRedirectUri(this.env.PUBLIC_URL), state }));
   }
@@ -59,12 +67,15 @@ export class AuthController {
   async callback(@Req() req: Request, @Res() res: Response): Promise<void> {
     const cookies = parseCookies(req.headers.cookie);
     res.clearCookie(STATE_COOKIE, clearCookieOptions(stateCookieOptions(this.env.NODE_ENV)));
+    // O destino é apagado sempre, com sucesso ou falha (TASK-110): só vale depois que o state confere.
+    res.clearCookie(RETURN_COOKIE, clearCookieOptions(stateCookieOptions(this.env.NODE_ENV)));
     res.setHeader("Cache-Control", "no-store");
     const fail = (code: Parameters<typeof loginErrorPath>[0]) => res.redirect(302, loginErrorPath(code));
 
     const query = req.query;
     // State primeiro: sem state válido nada da query (nem `error`) é considerado.
     if (!verifyOAuthState(cookies[STATE_COOKIE], query.state)) return fail("oauth");
+    const destination = safeReturnPath(cookies[RETURN_COOKIE]) ?? LOGIN_SUCCESS_PATH;
     if (query.error !== undefined) return fail(callbackErrorCode(query.error));
     const code = single(query.code);
     if (!code) return fail("oauth");
@@ -103,7 +114,7 @@ export class AuthController {
     if (previous) await revokeSession(db, previous);
     const { token } = await createSession(db, user.id, sessionExpiresAt(new Date(), this.env.SESSION_TTL_DAYS));
     res.cookie(SESSION_COOKIE, token, sessionCookieOptions(this.env.NODE_ENV, this.env.SESSION_TTL_DAYS));
-    res.redirect(302, LOGIN_SUCCESS_PATH);
+    res.redirect(302, destination);
   }
 
   @Get("me")

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  safeReturnPath,
   buildAuthorizeUrl,
   buildRedirectUri,
   clearCookieOptions,
@@ -99,5 +100,40 @@ describe("papéis no login (Q13)", () => {
   it("membro recebe member; bootstrap recebe também admin", () => {
     expect(rolesForLogin("111111111111111111", [])).toEqual(["member"]);
     expect(rolesForLogin("111111111111111111", ["111111111111111111"])).toEqual(["member", "admin"]);
+  });
+});
+
+/** Destino depois do login (TASK-110): só `/eventos/<uuid>` exato; o resto vira null, sem erro. */
+describe("safeReturnPath (TASK-110, destino depois do login)", () => {
+  const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+  it("aceita exatamente /eventos/<uuid>", () => {
+    expect(safeReturnPath(`/eventos/${ID}`)).toBe(`/eventos/${ID}`);
+    expect(safeReturnPath(`/eventos/${ID.toUpperCase()}`)).toBe(`/eventos/${ID.toUpperCase()}`);
+  });
+
+  it.each([
+    ["URL absoluta", `https://evil.example/eventos/${ID}`],
+    ["barra dupla (host)", `//evil.example/eventos/${ID}`],
+    ["barra invertida", `/\\evil.example/eventos/${ID}`],
+    ["codificado", `%2F%2Fevil.example/eventos/${ID}`],
+    ["codificado no id", `/eventos/${ID.replace(/-/g, "%2D")}`],
+    ["query", `/eventos/${ID}?x=1`],
+    ["fragmento", `/eventos/${ID}#x`],
+    ["barra final", `/eventos/${ID}/`],
+    ["quebra de linha no fim", `/eventos/${ID}\n`],
+    ["id que não é uuid", "/eventos/nao-e-uuid"],
+    ["outra rota", "/carteira"],
+    ["caminho de admin", `/staff/eventos/${ID}`],
+    ["vazio", ""],
+    ["espaço antes", ` /eventos/${ID}`],
+  ])("recusa %s", (_, value) => {
+    expect(safeReturnPath(value)).toBeNull();
+  });
+
+  it("recusa o que não é texto", () => {
+    expect(safeReturnPath(undefined)).toBeNull();
+    expect(safeReturnPath(["/eventos/" + ID])).toBeNull();
+    expect(safeReturnPath(null)).toBeNull();
   });
 });

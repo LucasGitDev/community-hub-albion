@@ -8,6 +8,13 @@ export const STATE_COOKIE = "ah_oauth_state";
 const STATE_COOKIE_PATH = "/api/auth/discord";
 const STATE_TTL_MS = 10 * 60 * 1000;
 export const LOGIN_SUCCESS_PATH = "/carteira";
+/**
+ * Destino depois do login (TASK-110): a página do evento de onde a pessoa veio. Vive no mesmo prazo e com as
+ * mesmas opções do cookie de state, e só é usado depois que o state confere no callback.
+ */
+export const RETURN_COOKIE = "ah_login_destino";
+/** Única forma aceita de destino: `/eventos/<uuid>`, por expressão exata. Qualquer outra coisa cai no padrão. */
+const RETURN_PATH = /^\/eventos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CALLBACK_PATH = "/api/auth/discord/callback";
 /** `identify` = perfil; `guilds.members.read` = checar membro de GUILD_ID sem listar todas as guilds do usuário. */
 const OAUTH_SCOPES = ["identify", "guilds.members.read"] as const;
@@ -62,6 +69,11 @@ export function sessionCookieOptions(nodeEnv: NodeEnv, ttlDays: number): CookieO
 
 export function stateCookieOptions(nodeEnv: NodeEnv): CookieOptions {
   return { httpOnly: true, secure: nodeEnv === "production", sameSite: "lax", path: STATE_COOKIE_PATH, maxAge: STATE_TTL_MS };
+}
+
+/** Destino do login só se for exatamente `/eventos/<uuid>`; qualquer outro valor vira `null` sem erro. */
+export function safeReturnPath(value: unknown): string | null {
+  return typeof value === "string" && RETURN_PATH.test(value) ? value : null;
 }
 
 /** Mesmos atributos sem `maxAge`: o navegador só apaga cookie com nome, path e flags iguais. */
