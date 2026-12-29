@@ -65,7 +65,7 @@ describe("pontuação do texto composto (TASK-106, ajuste 2)", () => {
 
   it("pendências que sobraram viram frases no mesmo formato, sem parênteses", () => {
     const text = nickSyncPendingText([
-      { action: "nickname", reason: "guild_owner", reasonMessage: nickSyncReasonMessage("guild_owner") },
+      { action: "nickname", reasonMessage: nickSyncReasonMessage("guild_owner") },
     ]);
     expect(text).toBe(
       "Apelido não aplicado. A pessoa é dona do servidor: o Discord não deixa o bot mudar o apelido dela. Mude à mão no Discord e clique em Tentar de novo.",
