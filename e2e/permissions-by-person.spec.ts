@@ -37,7 +37,9 @@ async function largura(page: Page): Promise<void> {
 
 async function foto(page: Page, nome: string, tema: string): Promise<void> {
   const largura = test.info().project.name === "mobile" ? 390 : 1440;
-  await page.screenshot({ path: test.info().outputPath(`${nome}-${tema}-${largura}.png`), fullPage: true });
+  // Foto só com o diálogo parado: no meio da animação ele sai transparente.
+  await expect.poll(() => page.getByRole("dialog").evaluate((node) => node.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+  await page.screenshot({ path: test.info().outputPath(`${nome}-${tema}-${largura}.png`) });
 }
 
 for (const tema of ["claro", "escuro"] as const) {
