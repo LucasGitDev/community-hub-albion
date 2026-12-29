@@ -11,6 +11,8 @@ export interface AdminMember {
   gameNick: string | null;
   guildTag: string | null;
   roles: Role[];
+  /** Capacidades gravadas (TASK-052.03): o resumo de acesso ("Staff, ajustado", "N permissões") sai daqui. */
+  capabilities: string[];
   /** Alvo protegido de banir e desbanir (TASK-052.02): admin ou com capacidade fora do conjunto Caller. */
   protected: boolean;
   createdAt: string;

@@ -10,7 +10,7 @@ import {
   MEMBER_FILTERS_ATTENTION,
   MEMBER_FILTERS_PRIMARY,
   memberPageCount,
-  ROLE_LABELS,
+  accessSummary,
   type AlbionCheckKind,
   type MemberFilter,
 } from "@albion-hub/shared";
@@ -277,7 +277,7 @@ export function AdminMembers() {
               <TableRow>
                 <TableHead>Membro</TableHead>
                 <TableHead className="hidden md:table-cell">Guilda</TableHead>
-                <TableHead className="hidden sm:table-cell">Papéis</TableHead>
+                <TableHead className="hidden sm:table-cell">Acesso</TableHead>
                 <TableHead className="hidden lg:table-cell">Entrou</TableHead>
                 <TableHead>Albion</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
@@ -433,7 +433,8 @@ function MemberRow({ member, ...actions }: { member: AdminMember } & RowActions)
   const name = member.gameNick || member.displayName || member.discordUsername;
   const albion = describeAlbionCheck({ status: member.albion.status, guildName: member.albion.guildName, checkedAt: member.albion.checkedAt });
   const meta = albionMeta[albion.kind];
-  const roles = member.roles.map((r) => ROLE_LABELS[r]).join(", ") || "—";
+  // Papel é só marca: o texto vem do conjunto real, então "Staff, ajustado" aparece para quem tirou uma caixa (AC9).
+  const roles = accessSummary({ roles: member.roles, capabilities: member.capabilities }).label;
 
   return (
     // A linha do banido fica atenuada, mas o selo e o motivo ficam em contraste cheio: o apagado diz

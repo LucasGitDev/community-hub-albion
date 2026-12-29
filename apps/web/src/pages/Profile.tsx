@@ -1,4 +1,4 @@
-import { NICK_MAX_LENGTH, ROLE_LABELS, validateNick, type Role } from "@albion-hub/shared";
+import { accessSummary, NICK_MAX_LENGTH, ROLE_LABELS, validateNick, type Role } from "@albion-hub/shared";
 import { Check, Hourglass, IdCard, ShieldCheck, UserPen, Wallet, X } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -45,7 +45,7 @@ export function Profile() {
         <div className="space-y-4">
           <DiscordAccount user={user} />
           <DmNoticesPanel />
-          <Roles roles={user.roles} />
+          <Roles roles={user.roles} capabilities={user.capabilities} />
         </div>
       </div>
       {/* TASK-100: versão no ar, fim da página no celular (no desktop fica no rodapé da barra lateral). */}
@@ -164,10 +164,16 @@ const ROLE_HINTS: Record<Role, string> = {
   admin: "Administra papéis e configurações do painel.",
 };
 
-function Roles({ roles }: { roles: Role[] }) {
+function Roles({ roles, capabilities }: { roles: Role[]; capabilities: string[] }) {
   const list = roles.length > 0 ? roles : (["member"] as Role[]);
+  // O que o painel libera de fato: o conjunto gravado, com o nome que ele tem (AC9).
+  const access = accessSummary({ roles, capabilities });
   return (
     <Panel title="Seus papéis" titleId="profile-roles">
+      <div className="border-b px-4 py-3">
+        <p className="text-sm font-medium">{access.label}</p>
+        <p className="text-xs text-muted-foreground">{access.kind === "basic" ? "O básico de todo membro: carteira, saque, loja e eventos." : "Além do básico, o que o painel libera pra você."}</p>
+      </div>
       <ul className="divide-y">
         {list.map((role) => (
           <li key={role} className="flex gap-3 px-4 py-3">
