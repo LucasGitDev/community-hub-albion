@@ -1,4 +1,4 @@
-import { NICK_SYNC_ACTION_LABELS, type NickSyncFailureItem, type NickSyncFailurePerson } from "@albion-hub/shared";
+import { NICK_SYNC_ACTION_LABELS, nickSyncOutcomeText, type NickSyncFailureItem, type NickSyncFailurePerson, type NickSyncRetryResult } from "@albion-hub/shared";
 import { CircleAlert, Loader2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -14,9 +14,14 @@ type LoadState = { status: "loading" } | { status: "error"; message: string } | 
 
 const nameOf = (p: NickSyncFailurePerson) => p.displayName || p.discordUsername;
 
-/** "Apelido (motivo); Cargo Membro (motivo)": a frase que o leitor de tela anuncia depois de uma tentativa. */
+/** "Apelido (motivo); Cargo Membro (motivo)": o que ainda falta, dito para leitor de tela. */
 function describeMissing(items: NickSyncFailureItem[]): string {
   return items.map((i) => `${NICK_SYNC_ACTION_LABELS[i.action]} (${i.reasonMessage})`).join("; ");
+}
+
+/** "Apelido: aplicado; Cargo Membro: não dado: conta banida": o que houve em cada ação da passada. */
+function describeResults(results: NickSyncRetryResult[]): string {
+  return results.map((r) => `${NICK_SYNC_ACTION_LABELS[r.action]}: ${nickSyncOutcomeText(r.outcome)}`).join("; ");
 }
 
 /**
@@ -73,21 +78,32 @@ export function NickSyncFailures() {
     const name = nameOf(person);
 
     retryNickSync(person.userId)
-      .then((left) => {
+      .then(({ person: left, results }) => {
         if (left) {
           commit(peopleRef.current.map((p) => (p.userId === person.userId ? left : p)));
           setAnnouncement(`Ainda não aplicado para ${name}: ${describeMissing(left.items)}.`);
           return;
         }
-        // Deu certo: a pessoa sai da lista. O foco vai para a próxima pendência, ou para o cabeçalho da fila.
+        // A pessoa sai da lista. Só diz "aplicado" se a passada inteira foi aplicada; banido e "nada a aplicar" são ditos como são.
+        const allApplied = results.every((r) => r.outcome === "applied");
+        const summary = describeResults(results);
+        // Foco: só se estava neste botão. Quem já foi para outro lugar não é trazido de volta.
+        const hadFocus = document.activeElement === buttons.current.get(person.userId);
         const list = peopleRef.current;
         const index = list.findIndex((p) => p.userId === person.userId);
         const next = list[index + 1] ?? list[index - 1];
         commit(list.filter((p) => p.userId !== person.userId));
-        toast.success("Aplicado no Discord", { description: `${name}: nada mais falta para essa pessoa.` });
-        setAnnouncement(`Aplicado no Discord para ${name}.`);
-        if (next) buttons.current.get(next.userId)?.focus();
-        else document.getElementById(NICK_QUEUE_HEADING_ID)?.focus();
+        if (allApplied) {
+          toast.success("Aplicado no Discord", { description: `${name}: nada mais falta para essa pessoa.` });
+          setAnnouncement(`Aplicado no Discord para ${name}.`);
+        } else {
+          toast("Não aplicado no Discord", { description: `${name}: ${summary}.` });
+          setAnnouncement(`Não aplicado para ${name}: ${summary}.`);
+        }
+        if (hadFocus) {
+          if (next) buttons.current.get(next.userId)?.focus();
+          else document.getElementById(NICK_QUEUE_HEADING_ID)?.focus();
+        }
       })
       .catch((e: unknown) => {
         const message = e instanceof Error ? e.message : "Não foi possível tentar agora. Tente de novo.";
@@ -100,91 +116,107 @@ export function NickSyncFailures() {
       });
   }
 
-  // Leitor de tela ouve o resultado de cada tentativa nesta região, independente de a seção ainda existir.
+  // Uma só região de anúncio, sempre montada na mesma posição (primeiro filho, fora de qualquer ramo): leitor de tela
+  // ouve a mudança porque o elemento é o mesmo antes e depois de a seção sumir.
   const live = (
-    <p role="status" aria-live="polite" className="sr-only">
+    <p role="status" aria-live="polite" data-nick-sync-live className="sr-only">
       {announcement}
     </p>
   );
 
-  if (state.status === "loading") return live;
+  if (state.status === "loading") return <>{live}</>;
 
   if (state.status === "error") {
     return (
-      <section aria-labelledby="nick-sync-titulo" className="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4">
-        <h2 id="nick-sync-titulo" className="text-base font-semibold">
-          Não deu para carregar o que falta no Discord
-        </h2>
-        <p className="mt-1 text-sm">{state.message}</p>
-        <Button variant="outline" className="mt-3 min-h-11 w-full sm:w-auto" onClick={reload}>
-          Carregar de novo
-        </Button>
+      <>
         {live}
-      </section>
+        <section aria-labelledby="nick-sync-titulo" className="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4">
+          <h2 id="nick-sync-titulo" className="text-base font-semibold">
+            Não deu para carregar o que falta no Discord
+          </h2>
+          <p className="mt-1 text-sm">{state.message}</p>
+          <Button variant="outline" className="mt-3 min-h-11 w-full sm:w-auto" onClick={reload}>
+            Carregar de novo
+          </Button>
+        </section>
+      </>
     );
   }
 
   const { people } = state;
-  if (people.length === 0) return live;
+  if (people.length === 0) return <>{live}</>;
 
   return (
-    <section aria-labelledby="nick-sync-titulo" className="mb-6 overflow-hidden rounded-xl border border-warning/35 bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <CircleAlert aria-hidden className="size-4 text-warning" />
-          <h2 id="nick-sync-titulo" className="text-lg font-semibold">
-            Não aplicado no Discord
-          </h2>
-          <Pill tone="warning">{people.length === 1 ? "1 pessoa" : `${people.length} pessoas`}</Pill>
-        </div>
-        <p className="text-sm text-muted-foreground">A aprovação vale. Falta só isto no Discord.</p>
-      </header>
-      <ul className="divide-y">
-        {people.map((p) => {
-          const isBusy = busy.has(p.userId);
-          return (
-            <li key={p.userId} className="grid gap-x-4 gap-y-3 px-4 py-3 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] lg:items-center">
-              <div className="min-w-0">
-                <p className="font-medium [overflow-wrap:anywhere]">{nameOf(p)}</p>
-                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">@{p.discordUsername}</p>
-                {p.gameNick && <p className="mt-1 text-xs text-muted-foreground">Apelido vigente: <span className="text-foreground">{p.gameNick}</span></p>}
-              </div>
-
-              <ul className="min-w-0 space-y-2">
-                {p.items.map((item) => (
-                  <li key={item.action} className="flex flex-wrap items-start gap-x-2 gap-y-1">
-                    <Pill tone="warning">{NICK_SYNC_ACTION_LABELS[item.action]}</Pill>
-                    <span className="min-w-0 text-sm [overflow-wrap:anywhere]">{item.reasonMessage}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {item.attempts === 1 ? "1 tentativa" : `${item.attempts} tentativas`} · {waitingFor(item.lastAttemptAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="flex flex-col gap-1.5 lg:items-end">
-                <Button
-                  ref={(el) => {
-                    if (el) buttons.current.set(p.userId, el);
-                    else buttons.current.delete(p.userId);
-                  }}
-                  variant="outline"
-                  className="min-h-11 w-full lg:min-h-9 lg:w-auto"
-                  disabled={isBusy}
-                  aria-busy={isBusy}
-                  onClick={() => tentar(p)}
-                >
-                  {isBusy ? <Loader2 className="motion-safe:animate-spin" /> : <RotateCcw />}
-                  {isBusy ? "Tentando…" : "Tentar de novo"}
-                </Button>
-                {rowError[p.userId] && <p className="text-xs text-destructive">{rowError[p.userId]}</p>}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+    <>
       {live}
-    </section>
+      <section aria-labelledby="nick-sync-titulo" className="mb-6 overflow-hidden rounded-xl border border-warning/35 bg-card">
+        <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <CircleAlert aria-hidden className="size-4 text-warning" />
+            <h2 id="nick-sync-titulo" className="text-lg font-semibold">
+              Não aplicado no Discord
+            </h2>
+            <Pill tone="warning">{people.length === 1 ? "1 pessoa" : `${people.length} pessoas`}</Pill>
+          </div>
+          <p className="text-sm text-muted-foreground">A aprovação vale. Falta só isto no Discord.</p>
+        </header>
+        <ul className="divide-y">
+          {people.map((p) => {
+            const isBusy = busy.has(p.userId);
+            return (
+              <li key={p.userId} className="grid gap-x-4 gap-y-3 px-4 py-3 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] lg:items-center">
+                <div className="min-w-0">
+                  <p className="font-medium [overflow-wrap:anywhere]">{nameOf(p)}</p>
+                  <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">@{p.discordUsername}</p>
+                  {p.gameNick && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Apelido vigente: <span className="text-foreground">{p.gameNick}</span>
+                    </p>
+                  )}
+                </div>
+
+                <ul className="min-w-0 space-y-3">
+                  {p.items.map((item) => (
+                    // Desktop: selo numa coluna fixa e o motivo alinhado à direita dele; tentativas e tempo sempre abaixo.
+                    // Celular: uma coluna só, selo acima do texto.
+                    <li key={item.action} className="grid gap-x-3 gap-y-1 lg:grid-cols-[8.5rem_minmax(0,1fr)]">
+                      <div className="justify-self-start">
+                        <Pill tone="warning">{NICK_SYNC_ACTION_LABELS[item.action]}</Pill>
+                      </div>
+                      <p className="min-w-0 text-sm [overflow-wrap:anywhere]">{item.reasonMessage}</p>
+                      <p className="text-xs text-muted-foreground lg:col-start-2">
+                        {item.attempts === 1 ? "1 tentativa" : `${item.attempts} tentativas`} · {waitingFor(item.lastAttemptAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="flex flex-col gap-1.5 lg:items-end">
+                  {/* aria-disabled, não disabled: o botão continua focável durante a tentativa, então o foco não se perde. O envio único é a guarda em `tentar`. */}
+                  <Button
+                    ref={(el) => {
+                      if (el) buttons.current.set(p.userId, el);
+                      else buttons.current.delete(p.userId);
+                    }}
+                    variant="outline"
+                    className="min-h-11 w-full aria-disabled:cursor-progress aria-disabled:opacity-60 lg:min-h-9 lg:w-auto"
+                    aria-disabled={isBusy || undefined}
+                    aria-busy={isBusy || undefined}
+                    onClick={() => {
+                      if (!isBusy) tentar(p);
+                    }}
+                  >
+                    {isBusy ? <Loader2 className="motion-safe:animate-spin" /> : <RotateCcw />}
+                    {isBusy ? "Tentando…" : "Tentar de novo"}
+                  </Button>
+                  {rowError[p.userId] && <p className="text-xs text-destructive">{rowError[p.userId]}</p>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </>
   );
 }
 

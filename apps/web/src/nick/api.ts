@@ -1,4 +1,4 @@
-import type { NickRequestStatus, NickSyncFailurePerson } from "@albion-hub/shared";
+import type { NickRequestStatus, NickSyncFailurePerson, NickSyncRetryResult } from "@albion-hub/shared";
 import { useCallback, useEffect, useState } from "react";
 
 export interface MyNick {
@@ -56,8 +56,8 @@ export async function listNickSyncFailures(signal?: AbortSignal): Promise<NickSy
   return ((await res.json()) as { people: NickSyncFailurePerson[] }).people;
 }
 
-/** Tenta de novo apelido e cargo da pessoa. Devolve o que sobrou (`null` = aplicado tudo). */
-export async function retryNickSync(userId: string): Promise<NickSyncFailurePerson | null> {
+/** Tenta de novo apelido e cargo da pessoa. `person` é o que sobrou (`null` = nada mais a aplicar); `results` diz o que houve por ação. */
+export async function retryNickSync(userId: string): Promise<{ person: NickSyncFailurePerson | null; results: NickSyncRetryResult[] }> {
   const res = await fetch(`/api/staff/nick-sync-failures/${userId}/retry`, {
     method: "POST",
     credentials: "same-origin",
@@ -65,5 +65,5 @@ export async function retryNickSync(userId: string): Promise<NickSyncFailurePers
     body: "{}",
   });
   if (!res.ok) throw new Error(await readError(res));
-  return ((await res.json()) as { person: NickSyncFailurePerson | null }).person;
+  return (await res.json()) as { person: NickSyncFailurePerson | null; results: NickSyncRetryResult[] };
 }
