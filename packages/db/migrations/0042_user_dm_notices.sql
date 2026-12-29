@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "dm_notices_enabled" boolean DEFAULT true NOT NULL;
