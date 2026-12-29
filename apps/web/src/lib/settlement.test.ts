@@ -29,6 +29,7 @@ const presence = (over: Partial<SplitPresenceDto> = {}): SplitPresenceDto => ({
   userId: "u1",
   nick: "Thalya",
   signedUp: true,
+  waitlisted: false,
   roleName: "Tank",
   presenceMs: 60_000,
   presenceBp: 10_000,
@@ -42,6 +43,7 @@ const row = (over: Partial<SettlementRow> = {}): SettlementRow => ({
   nick: "Thalya",
   hasAccount: true,
   signedUp: true,
+  waitlisted: null,
   roleName: "Tank",
   presenceMs: 60_000,
   presenceBp: 10_000,
@@ -58,6 +60,12 @@ describe("tabela do acerto", () => {
     expect(rows[0]).toMatchObject({ nick: "Thalya", presenceBp: 10_000, shareBp: 0, amount: 0n, lineId: null, hasAccount: true });
     // Presente sem conta no painel aparece assim mesmo: o caller precisa ver que a pessoa esteve lá (PE6).
     expect(rows[1]).toMatchObject({ nick: "Discord 9002", hasAccount: false, signedUp: false, presenceMs: 1_000 });
+  });
+
+  it("quem ficou na espera vem marcado da presença, e a leva já confirmada não inventa esse dado (ME9)", () => {
+    const [espera] = rowsFromPresence([presence({ waitlisted: true, presenceBp: 0 })]);
+    expect(espera).toMatchObject({ waitlisted: true, presenceBp: 0, signedUp: true });
+    expect(espera!.measuredPresenceBp).toBe(10_000);
   });
 
   it("com rascunho, usa o percentual e a prata que o servidor gravou", () => {

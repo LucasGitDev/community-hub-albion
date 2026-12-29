@@ -87,5 +87,6 @@ describe("motivo de cada linha", () => {
     expect(attendanceSkipText(line({ skip: "below_presence" }))).toBe("presença abaixo de 90%");
     expect(attendanceSkipText(line({ skip: "no_channel" }))).toBe("evento sem canal medido");
     expect(attendanceSkipText(line({ skip: "not_signed_up" }))).toBe("não estava inscrito");
+    expect(attendanceSkipText(line({ skip: "waitlisted" }))).toBe("ficou na espera");
   });
 });
