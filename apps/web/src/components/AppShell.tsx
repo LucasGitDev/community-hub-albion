@@ -65,7 +65,8 @@ export function AppShell() {
       { to: "/admin/membros", label: "Membros do painel", icon: <UsersRound />, can: ["read", "MemberProfile"] },
       // TASK-114.02: a mesma regra da API. `manage` em Blacklist (capacidade blacklist:manage) concede `read`.
       { to: "/admin/blacklist", label: "Blacklist", icon: <ShieldBan />, can: ["read", "Blacklist"] },
-      { to: "/admin/papeis", label: "Papéis", icon: <KeyRound />, can: ["read", "UserRole"] },
+      // TASK-052.03: Acessos troca Papéis. Só admin lê `UserRole`, então só admin vê o item.
+      { to: "/admin/acessos", label: "Acessos", icon: <KeyRound />, can: ["read", "UserRole"] },
     ] satisfies NavItem[]
   ).filter(allowed);
   const current = [...personal, ...management].find((i) => pathname.startsWith(i.to));
