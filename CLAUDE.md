@@ -21,6 +21,11 @@ Skills/tools do agent: doc "Skills" no backlog — **ler antes de qualquer taref
 - Início de evento, distribuição, etc: um serviço interno; comando Discord / painel / botão embed só chamam o serviço.
 - RBAC via CASL, separado de cargos Discord.
 
+## Changelog e versão (TASK-101)
+- PR que muda algo visível para o membro ou para a staff leva uma entrada em `CHANGELOG.md`, dentro de `## [Unreleased]`, em linguagem de quem usa (sem nome de task, tabela, rota ou lib).
+- Não sobe versão no PR: a versão sobe só ao cortar release (`pnpm release patch|minor|major`), e a tag vai depois do merge (`pnpm release tag`). Detalhes em `RELEASING.md`.
+- A página `/novidades` lê o `CHANGELOG.md` no build da web: a entrada precisa estar no arquivo para aparecer.
+
 ## Fluxo de git (toda task)
 - **Exceção**: diff 100% dentro de `.backlog/` (task, doc, decisão, arquivamento) vai **direto na `main`**, sem branch, sem PR e sem CI — o gate ignora `.backlog/**` no push. Qualquer arquivo fora do backlog no mesmo commit derruba a exceção.
 - Nunca commitar direto na `main`. Uma branch por task: `<type>/task-XXX-slug` (ex: `feat/task-026-ledger`).
