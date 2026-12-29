@@ -141,15 +141,16 @@ describe("regras do saque (TASK-030)", () => {
 
 /** SS7 (TASK-116): a frase de quem age no próprio saque sai daqui, para API e painel escreverem igual. */
 describe("ownWithdrawalMessage: quem age no próprio saque (SS7, TASK-116)", () => {
-  it("cada ação tem a sua frase, e todas dizem que só admin é exceção", () => {
-    const messages = [ownWithdrawalMessage("approve"), ownWithdrawalMessage("settle"), ownWithdrawalMessage("open_paid")];
-    expect(new Set(messages).size).toBe(3);
-    for (const m of messages) expect(m).toContain("exceto admin");
+  it("diz a ação que não pode fazer e manda pedir a outra pessoa da staff", () => {
+    expect(ownWithdrawalMessage("approve")).toBe("Você não pode aprovar o próprio saque. Peça a outra pessoa da staff.");
+    expect(ownWithdrawalMessage("settle")).toBe("Você não pode marcar como entregue o próprio saque. Peça a outra pessoa da staff.");
+    expect(ownWithdrawalMessage("open_paid")).toBe(
+      "Você não pode registrar como pago o próprio saque. Abra sem marcar e peça a outra pessoa da staff para aprovar.",
+    );
   });
 
-  it("a frase de aprovar e pagar diz que outra pessoa da staff precisa fazer", () => {
-    expect(ownWithdrawalMessage("approve")).toMatch(/^Outra pessoa da staff precisa aprovar/);
-    expect(ownWithdrawalMessage("settle")).toMatch(/^Outra pessoa da staff precisa pagar/);
-    expect(ownWithdrawalMessage("open_paid")).toMatch(/^Outra pessoa da staff precisa registrar o pagamento/);
+  it("cada ação tem a sua frase", () => {
+    const messages = [ownWithdrawalMessage("approve"), ownWithdrawalMessage("settle"), ownWithdrawalMessage("open_paid")];
+    expect(new Set(messages).size).toBe(3);
   });
 });

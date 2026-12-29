@@ -126,11 +126,11 @@ export type OwnWithdrawalAction = "approve" | "settle" | "open_paid";
 export function ownWithdrawalMessage(action: OwnWithdrawalAction): string {
   switch (action) {
     case "approve":
-      return "Outra pessoa da staff precisa aprovar este saque: ninguém aprova o próprio saque, exceto admin.";
+      return "Você não pode aprovar o próprio saque. Peça a outra pessoa da staff.";
     case "settle":
-      return "Outra pessoa da staff precisa pagar este saque: ninguém marca como pago o próprio saque, exceto admin.";
+      return "Você não pode marcar como entregue o próprio saque. Peça a outra pessoa da staff.";
     case "open_paid":
-      return "Outra pessoa da staff precisa registrar o pagamento deste saque: ninguém registra como pago um saque para si mesmo, exceto admin.";
+      return "Você não pode registrar como pago o próprio saque. Abra sem marcar e peça a outra pessoa da staff para aprovar.";
   }
 }
 
