@@ -21,6 +21,8 @@ interface NavItem {
   can?: [Action, SubjectType];
   /** Contador ao lado do item (ex.: fila pendente). */
   count?: number;
+  /** Rótulo da barra do celular, onde seis itens dividem 390 px. Sem ele, vale `label`. */
+  shortLabel?: string;
   /** Ponto discreto de "tem novidade" (TASK-101). Não é contador: não mostra número. */
   dot?: boolean;
   /** Regra que não cabe em `can` (ex.: qualquer carteira, não só a própria). Vence `can` quando existe. */
@@ -49,8 +51,8 @@ export function AppShell() {
     { to: "/carteira", label: "Carteira", icon: <Coins /> },
     { to: "/eventos", label: "Eventos", icon: <CalendarRange /> },
     { to: "/loja", label: "Loja", icon: <Store /> },
-    { to: "/saques", label: "Meus saques", icon: <HandCoins />, count: myOpen },
-    { to: "/perfil", label: "Meu perfil", icon: <CircleUser /> },
+    { to: "/saques", label: "Meus saques", shortLabel: "Saques", icon: <HandCoins />, count: myOpen },
+    { to: "/perfil", label: "Meu perfil", shortLabel: "Perfil", icon: <CircleUser /> },
     // TASK-101: versão nova desde a última aberta. Abrir a página apaga o ponto.
     { to: "/novidades", label: "Novidades", icon: <Newspaper />, dot: novidadesDot },
   ];
@@ -188,15 +190,16 @@ export function AppShell() {
           <NavLink
             key={item.to}
             to={item.to}
+            aria-label={item.shortLabel ? [item.label, item.count || null].filter(Boolean).join(", ") : undefined}
             className={({ isActive }) =>
               cn(
-                "relative flex flex-1 flex-col items-center gap-1 py-2.5 text-xs [&_svg]:size-5",
+                "relative flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[0.6875rem] [&_svg]:size-5",
                 isActive ? "font-medium text-foreground" : "text-muted-foreground",
               )
             }
           >
             {item.icon}
-            {item.label}
+            {item.shortLabel ?? item.label}
             {!!item.count && (
               <span className="num absolute top-1.5 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-[0.625rem] leading-none font-semibold text-background">
                 {item.count}
