@@ -131,3 +131,23 @@ export function banBlacklistCopy(view: BanBlacklistView): { tone: "success" | "w
     body: "Não havia nenhum identificador livre para cadastrar: todos já estão em outra entrada, ou a pessoa não tinha nenhum.",
   };
 }
+
+/**
+ * Valor digitado no campo de identificador e ainda não incluído. Gravar com esse valor pendente tem de incluí-lo
+ * antes (ou recusar com erro no campo): devolve o PRÓXIMO rascunho, sem mutar o atual, para quem chama validar,
+ * revisar e gravar com o mesmo dado.
+ */
+export function withPendingIdentifier(
+  draft: BlacklistDraft,
+  kind: BlacklistIdentifierKind,
+  value: string,
+): { ok: true; draft: BlacklistDraft } | { ok: false; error: string } {
+  if (value.trim() === "") return { ok: true, draft };
+  const error = identifierError(kind, value);
+  if (error) return { ok: false, error };
+  const clean = value.trim();
+  if (draft.identifiers.some((i) => i.kind === kind && i.value.trim().toLowerCase() === clean.toLowerCase())) {
+    return { ok: false, error: "Esse identificador já está na lista deste formulário." };
+  }
+  return { ok: true, draft: { ...draft, identifiers: [...draft.identifiers, { kind, value: clean }] } };
+}

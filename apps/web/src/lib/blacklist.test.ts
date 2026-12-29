@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   banBlacklistCopy,
+  withPendingIdentifier,
   counterState,
   draftFromEntry,
   identifierError,
@@ -123,5 +124,24 @@ describe("banBlacklistCopy", () => {
     const none = banBlacklistCopy({ action: "none", entryId: null, displayName: null, leftOut: [] });
     expect(none.tone).toBe("warning");
     expect(none.body).toMatch(/nenhum identificador livre/);
+  });
+});
+
+describe("withPendingIdentifier", () => {
+  const draft: BlacklistDraft = { displayName: "A", publicText: "", internalNote: "", identifiers: [{ kind: "common_nick", value: "Outro" }] };
+
+  it("sem valor digitado devolve o próprio rascunho", () => {
+    expect(withPendingIdentifier(draft, "game_nick", "   ")).toEqual({ ok: true, draft });
+  });
+
+  it("valor válido entra no próximo rascunho e o atual não muda", () => {
+    const res = withPendingIdentifier(draft, "discord_id", " 123456789012345678 ");
+    expect(res).toEqual({ ok: true, draft: { ...draft, identifiers: [...draft.identifiers, { kind: "discord_id", value: "123456789012345678" }] } });
+    expect(draft.identifiers).toHaveLength(1);
+  });
+
+  it("inválido ou repetido devolve erro e não inclui nada", () => {
+    expect(withPendingIdentifier(draft, "discord_id", "a".repeat(201))).toEqual({ ok: false, error: expect.stringMatching(/muito longo/) });
+    expect(withPendingIdentifier(draft, "common_nick", "outro")).toEqual({ ok: false, error: "Esse identificador já está na lista deste formulário." });
   });
 });
