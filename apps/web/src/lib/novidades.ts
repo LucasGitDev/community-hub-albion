@@ -11,6 +11,18 @@ const CHANGE_EVENT = "albion-hub:novidades";
 /** Versões lançadas, da mais nova para a mais antiga. `Unreleased` nunca entra aqui. */
 export const RELEASED_VERSIONS: ChangelogVersion[] = parseChangelog(changelogRaw).filter((v) => v.version !== "Unreleased");
 
+/** Grupo do CHANGELOG que só interessa a quem gere o painel. O nome é fixo: ver RELEASING.md. */
+export const MANAGEMENT_GROUP = "Gestão (staff e admin)";
+
+/** Quem lê o grupo de gestão: admin ou qualquer pessoa com permissão extra. */
+export const seesManagement = (user: { roles: readonly string[]; capabilities: readonly string[] }): boolean => user.roles.includes("admin") || user.capabilities.length > 0;
+
+/** O que esta pessoa lê: sem gestão para o membro, e sem versão que ficaria vazia (nem ponto por causa dela). */
+export function versionsFor(management: boolean, versions: ChangelogVersion[] = RELEASED_VERSIONS): ChangelogVersion[] {
+  if (management) return versions;
+  return versions.map((v) => ({ ...v, groups: v.groups.filter((g) => g.label !== MANAGEMENT_GROUP) })).filter((v) => v.groups.length > 0);
+}
+
 /** Versão mais nova lançada, ou null se o changelog não tem nenhuma. */
 export function latestVersion(versions: ChangelogVersion[] = RELEASED_VERSIONS): string | null {
   return versions[0]?.version ?? null;
@@ -42,10 +54,10 @@ export function markNovidadesSeen(version: string | null, storage: Storage | nul
 }
 
 /** Ponto do menu: true enquanto houver versão mais nova que a última aberta. Reage à troca na mesma aba. */
-export function useNovidadesDot(): boolean {
+export function useNovidadesDot(management: boolean): boolean {
   return useSyncExternalStore(
     subscribeNovidades,
-    () => hasNewerVersion(readSeenVersion(), latestVersion()),
+    () => hasNewerVersion(readSeenVersion(), latestVersion(versionsFor(management))),
     () => false,
   );
 }

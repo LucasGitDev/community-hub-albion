@@ -1,20 +1,24 @@
 import { Fragment, useEffect, useState } from "react";
 import { Tag } from "lucide-react";
+import { useCurrentUser } from "@/auth/AuthProvider";
 import { PageHeader, Pill } from "@/components/display";
 import { loadAppVersion } from "@/lib/app-version";
 import { parseInline, type ChangelogGroup } from "@/lib/changelog";
-import { formatDateExtenso, latestVersion, markNovidadesSeen, RELEASED_VERSIONS } from "@/lib/novidades";
+import { formatDateExtenso, latestVersion, markNovidadesSeen, seesManagement, versionsFor } from "@/lib/novidades";
 
 /**
  * Novidades (TASK-101): versões do CHANGELOG da mais nova para a mais antiga, para qualquer pessoa logada.
- * Abrir a página zera o ponto do menu. `[Unreleased]` nunca aparece (fica fora de RELEASED_VERSIONS).
+ * Abrir a página zera o ponto do menu. `[Unreleased]` nunca aparece (fica fora de RELEASED_VERSIONS), e o grupo de gestão só para quem tem permissão.
  */
 export function Novidades() {
+  const { user } = useCurrentUser();
+  const versions = versionsFor(seesManagement(user));
+  const latest = latestVersion(versions);
   const [current, setCurrent] = useState<string | null>(null);
 
   useEffect(() => {
-    markNovidadesSeen(latestVersion());
-  }, []);
+    markNovidadesSeen(latest);
+  }, [latest]);
 
   useEffect(() => {
     let alive = true;
@@ -30,11 +34,11 @@ export function Novidades() {
     <>
       <PageHeader title="Novidades" description="O que mudou em cada versão, da mais recente para a mais antiga." />
 
-      {RELEASED_VERSIONS.length === 0 ? (
+      {versions.length === 0 ? (
         <p className="rounded-xl border bg-card px-4 py-6 text-sm text-muted-foreground">Nenhuma versão lançada ainda.</p>
       ) : (
         <div className="flex max-w-3xl flex-col gap-8">
-          {RELEASED_VERSIONS.map((v) => {
+          {versions.map((v) => {
             const headingId = `novidades-${v.version}`;
             const dateText = formatDateExtenso(v.date);
             return (
@@ -71,8 +75,8 @@ export function Novidades() {
 function Group({ group }: { group: ChangelogGroup }) {
   return (
     <div>
-      {group.label && <h3 className="mb-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">{group.label}</h3>}
-      <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-text-2 marker:text-muted-foreground">
+      {group.label && <h3 className="mb-2 text-sm font-semibold text-foreground">{group.label}</h3>}
+      <ul className="list-disc space-y-2 pl-5 text-base marker:text-muted-foreground">
         {group.items.map((item, ii) => (
           <li key={ii} className="break-words">
             <InlineText text={item} />
