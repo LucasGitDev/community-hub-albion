@@ -60,7 +60,8 @@ type MuralChannelLike = {
   guildId?: string;
   send?: (payload: ReturnType<typeof toMuralPayload>) => Promise<{ id: string }>;
   messages?: {
-    fetch(options: { limit: number; before?: string }): Promise<Iterable<{ id: string; author: { id: string }; embeds: { footer?: { text?: string | null } | null }[] }>>;
+    /** O discord.js devolve um `Collection` (um Map): quem lê as mensagens usa `.values()`, não o próprio objeto. */
+    fetch(options: { limit: number; before?: string }): Promise<{ values(): Iterable<{ id: string; author: { id: string }; embeds: { footer?: { text?: string | null } | null }[] }> }>;
     edit(id: string, payload: ReturnType<typeof toMuralPayload>): Promise<unknown>;
     delete(id: string): Promise<unknown>;
   };
@@ -88,7 +89,7 @@ export class DiscordJsBlacklistMuralGateway implements MuralChannelGateway {
   async readPage(before: string | null): Promise<MuralMessage[]> {
     const channel = await this.channel();
     const page = await channel.messages.fetch({ limit: MURAL_PAGE_SIZE, ...(before ? { before } : {}) });
-    return [...page].map((m) => ({ id: m.id, authorId: m.author.id, footer: m.embeds[0]?.footer?.text ?? null }));
+    return [...page.values()].map((m) => ({ id: m.id, authorId: m.author.id, footer: m.embeds[0]?.footer?.text ?? null }));
   }
 
   async post(message: MuralPost): Promise<string> {
