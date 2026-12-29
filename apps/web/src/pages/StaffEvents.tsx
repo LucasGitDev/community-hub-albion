@@ -24,7 +24,7 @@ import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { RolePrizeEditor } from "@/components/EventBuffunfa";
-import { InviteCopyBar, InviteCopyButton, InviteCopyProvider, NickCopy, NoNickNote } from "@/components/invite-copy";
+import { InviteCopyBar, InviteCopyButton, InviteCopyProvider, InviteCopyStatus, NickCopy, NoNickNote } from "@/components/invite-copy";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
 import {
   AddSignupButton,
@@ -489,10 +489,12 @@ function EventDetail({
     }
   }
 
+  /** Quem tem nick aprovado e dá para chamar com /invite; cancelado e arquivado não montam grupo. */
+  const invitable = event.status === "cancelled" || event.status === "archived" ? 0 : active.filter((s) => gameNickOf(s.userId, members)).length;
+
   const rosterPanel = (
     <InviteCopyProvider eventId={event.id}>
-      <>
-        <InviteCopyBar />
+      <InviteCopyStatus />
       {roster.loading && (
         <div className="p-4">
           <Skeleton className="h-24 w-full" aria-label="Carregando inscritos…" />
@@ -517,6 +519,7 @@ function EventDetail({
               <AddSignupButton onClick={() => setAdding(true)} />
             </div>
           )}
+          {invitable > 0 && <InviteCopyBar total={invitable} />}
           {roles.map((role) => (
             <RoleRoster
               key={role.slotId}
@@ -548,7 +551,6 @@ function EventDetail({
           )}
         </div>
       )}
-      </>
     </InviteCopyProvider>
   );
 
@@ -909,7 +911,7 @@ function SignupRow({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span className="min-w-0 flex-1 basis-full text-sm sm:basis-auto">
+      <span className="min-w-0 flex-1 basis-36 text-sm sm:basis-auto">
         {signup.status === "waitlist" && <span className="num mr-1.5 text-muted-foreground">{signup.position}º</span>}
         <NickCopy nick={nick} gameNick={gameNick} />
         {isOwner && <Crown className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}

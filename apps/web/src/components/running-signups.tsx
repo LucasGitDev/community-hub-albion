@@ -201,7 +201,7 @@ export function RunningSignupRow({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-busy={busy || undefined}>
-      <span className={cn(NAME, "basis-full text-sm sm:basis-auto")}>
+      <span className={cn(NAME, "basis-36 text-sm sm:basis-auto")}>
         {waiting && <span className="num mr-1.5 text-muted-foreground">{signup.position}º</span>}
         <NickCopy nick={nick} gameNick={gameNick} />
         {isOwner && <Crown role="img" className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}
