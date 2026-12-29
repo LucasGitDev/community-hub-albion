@@ -32,17 +32,15 @@ const silverBalance = async (page: Page): Promise<bigint> => {
   return BigInt(((await res.json()) as { balance: { balance: string } }).balance.balance);
 };
 
-/** Espera as animações da página (abertura do diálogo incluída) acabarem, para a foto não sair translúcida. */
-// Animações infinitas (spinner, skeleton) nunca acabam, e as canceladas rejeitam `finished`: só espera as finitas.
+/**
+ * Espera as animações da página (abertura do diálogo incluída) acabarem, para a foto não sair translúcida. Pergunta
+ * pelo estado, e não por `finished`: se a janela muda de tamanho no meio da abertura, essa promessa nunca resolve.
+ * Animação infinita (spinner, skeleton) nunca acaba e fica de fora.
+ */
 const settle = (page: Page) =>
-  page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  );
+  expect
+    .poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity).length))
+    .toBe(0);
 
 /**
  * Tira foto no tamanho pedido (1440 ou 390) e guarda no diretório de screenshots, se houver. Por padrão só a área
@@ -159,6 +157,28 @@ test("staff estorna a leva: paga no jogo, carteira e quem já sacou; aviso de qu
   await as.staff();
   const split = await openAcerto(page, eventName);
   await expect(split.getByRole("region", { name: "Quem recebeu na leva 1" })).toBeVisible();
+  // Quem estorna sem ver carteiras (TASK-052.02): a API manda o saldo como null. Sem coluna de saldo, com aviso do risco.
+  await page.route("**/reversal-preview", async (route) => {
+    const preview = (await (await route.fetch()).json()) as { people: object[] };
+    const people = preview.people.map((p) => ({ ...p, balanceSilver: null, balanceAfterSilver: null, pendingWithdrawalSilver: null }));
+    await route.fulfill({ json: { ...preview, people } });
+  });
+  await split.getByRole("button", { name: "Estornar leva inteira" }).click();
+  const blind = page.getByRole("dialog");
+  await expect(blind.getByText("3 pessoas")).toBeVisible();
+  await expect(blind.getByRole("note")).toHaveCount(1);
+  await expect(blind.getByRole("note")).toContainText("Você não vê o saldo destas pessoas");
+  await expect(blind.getByText("saldo depois")).toHaveCount(0);
+  await expectFits(page, blind);
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await shot(page, `estorno-sem-saldo-${theme}-${tag()}`, 1440);
+    await shot(page, `estorno-sem-saldo-${theme}-${tag()}`, 390);
+  }
+  await blind.getByRole("button", { name: "Voltar" }).click();
+  await expect(blind).toHaveCount(0);
+  await page.unroute("**/reversal-preview");
+
   // A prévia falha na primeira vez: aparece o erro com "Tentar de novo", e nada é estornado nem liberado.
   let previewHits = 0;
   await page.route("**/reversal-preview", async (route) => {
