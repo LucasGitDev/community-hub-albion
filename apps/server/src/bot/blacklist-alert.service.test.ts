@@ -228,7 +228,7 @@ describe("gatilhos do aviso (sem banco)", () => {
   });
 
   it("assina registro de nick e inscrição; inscrição que sai não avisa", async () => {
-    const onRegistered = vi.fn(() => () => {});
+    const onRegistered = vi.fn((_listener: (e: { userId: string; nick: string }) => void) => () => {});
     const onSignupChanged = vi.fn<(listener: (e: EventSignupChangedEvent) => void) => () => void>(() => () => {});
     const svc = new BlacklistAlertService(
       {} as DbHandle,
