@@ -116,6 +116,24 @@ export function withdrawalRefusalMessage(refusal: WithdrawalRefusal): string {
 const ptBR = new Intl.NumberFormat("pt-BR");
 const formatAvailable = (v: bigint) => ptBR.format(v);
 
+/**
+ * Quem age no próprio saque (SS7, TASK-116): ninguém aprova nem paga o próprio saque, exceto admin. Pedir,
+ * ver e recusar o próprio continuam livres. O motivo é estável (`own_withdrawal`) e a frase sai daqui, para
+ * a API responder igual a qualquer consumidor.
+ */
+export type OwnWithdrawalAction = "approve" | "settle" | "open_paid";
+
+export function ownWithdrawalMessage(action: OwnWithdrawalAction): string {
+  switch (action) {
+    case "approve":
+      return "Outra pessoa da staff precisa aprovar este saque: ninguém aprova o próprio saque, exceto admin.";
+    case "settle":
+      return "Outra pessoa da staff precisa pagar este saque: ninguém marca como pago o próprio saque, exceto admin.";
+    case "open_paid":
+      return "Outra pessoa da staff precisa registrar o pagamento deste saque: ninguém registra como pago um saque para si mesmo, exceto admin.";
+  }
+}
+
 export const WITHDRAWAL_NOTE_MAX = 300;
 
 /** Prata vinda do JSON: aceita number inteiro ou string de dígitos e vira bigint (Q20, nunca float). */

@@ -7,12 +7,14 @@ import {
   getLedgerBalance,
   getWithdrawal,
   getWithdrawalBalance,
+  grantRole,
   insertLedgerEntry,
   listLedgerEntriesByReference,
   listWithdrawals,
   openWithdrawalForMember,
   rejectWithdrawal,
   requestWithdrawal,
+  revokeRole,
   runMigrations,
   schema,
   settleWithdrawal,
@@ -386,6 +388,126 @@ describe.skipIf(!baseUrl)("fluxo de saque (TASK-030, Postgres real)", () => {
         .catch((e: unknown) => e);
       // O nome do CHECK vem na causa do erro do driver, não na mensagem do Drizzle.
       expect(String((err as { cause?: { message?: string } } | null)?.cause?.message ?? err)).toContain("withdrawals_opened_by_note_required");
+    });
+  });
+
+  describe("ninguém aprova nem paga o próprio saque, exceto admin (SS7, TASK-116)", () => {
+    /** Papel gravado em `user_roles`: a regra lê o banco no momento da decisão, não a sessão. */
+    const withRole = async (role: "staff" | "admin", silver = 1_000_000n) => {
+      const id = await memberWith(silver);
+      await grantRole(handle.db, id, role);
+      return id;
+    };
+    const ledgerOf = (userId: string) => handle.db.select({ id: schema.ledgerEntries.id }).from(schema.ledgerEntries).where(eq(schema.ledgerEntries.userId, userId));
+
+    it("staff não aprova o próprio pedido: own_withdrawal, nada lançado, status e saldo intactos", async () => {
+      const me = await withRole("staff");
+      const req = await requestWithdrawal(handle.db, { userId: me, amount: 200_000n });
+      if (!req.ok) throw new Error("pedido devia passar");
+      const ledgerBefore = (await ledgerOf(me)).length;
+      const balanceBefore = await getWithdrawalBalance(handle.db, me);
+
+      expect(await approveWithdrawal(handle.db, req.withdrawal.id, { actorUserId: me })).toEqual({ ok: false, reason: "own_withdrawal" });
+
+      expect(await listLedgerEntriesByReference(handle.db, "withdrawal", req.withdrawal.id)).toHaveLength(0);
+      expect((await ledgerOf(me)).length).toBe(ledgerBefore);
+      expect(await getWithdrawal(handle.db, req.withdrawal.id)).toMatchObject({ status: "pending", ledgerEntryId: null, decidedByUserId: null });
+      expect(await getWithdrawalBalance(handle.db, me)).toEqual(balanceBefore);
+    });
+
+    it("staff não paga o próprio saque aprovado: own_withdrawal, sem liquidação nem lançamento novo", async () => {
+      const me = await withRole("staff");
+      const req = await requestWithdrawal(handle.db, { userId: me, amount: 200_000n });
+      if (!req.ok) throw new Error("pedido devia passar");
+      // Outra pessoa da staff aprova; quem pagaria agora é o próprio dono.
+      const other = await withRole("staff");
+      const approved = await approveWithdrawal(handle.db, req.withdrawal.id, { actorUserId: other });
+      expect(approved.ok).toBe(true);
+      const ledgerBefore = (await ledgerOf(me)).length;
+
+      expect(await settleWithdrawal(handle.db, req.withdrawal.id, { actorUserId: me, note: "paguei no jogo" })).toEqual({ ok: false, reason: "own_withdrawal" });
+
+      expect(await getWithdrawal(handle.db, req.withdrawal.id)).toMatchObject({ status: "approved", settledByUserId: null, settledAt: null });
+      expect((await ledgerOf(me)).length).toBe(ledgerBefore);
+    });
+
+    it("staff não abre para si um saque 'já paguei no jogo': own_withdrawal, nenhum saque nem débito", async () => {
+      const me = await withRole("staff");
+      const ledgerBefore = (await ledgerOf(me)).length;
+      const balanceBefore = await getWithdrawalBalance(handle.db, me);
+
+      expect(await openWithdrawalForMember(handle.db, { userId: me, actorUserId: me, amount: 300_000n, reason: "paguei no jogo", paidInGame: true })).toEqual({
+        ok: false,
+        reason: "own_withdrawal",
+      });
+
+      expect(await listWithdrawals(handle.db, { userId: me })).toHaveLength(0);
+      expect((await ledgerOf(me)).length).toBe(ledgerBefore);
+      expect(await getWithdrawalBalance(handle.db, me)).toEqual(balanceBefore);
+    });
+
+    it("staff abre para si sem 'já paguei': segue como hoje, nasce pending e reserva o saldo", async () => {
+      const me = await withRole("staff");
+      const res = await openWithdrawalForMember(handle.db, { userId: me, actorUserId: me, amount: 300_000n, reason: "pediu no jogo" });
+      expect(res.ok).toBe(true);
+      if (res.ok) expect(res.withdrawal).toMatchObject({ status: "pending", openedByUserId: me, ledgerEntryId: null });
+    });
+
+    it("staff pede e recusa o próprio saque: as duas coisas seguem livres", async () => {
+      const me = await withRole("staff");
+      const req = await requestWithdrawal(handle.db, { userId: me, amount: 100_000n });
+      if (!req.ok) throw new Error("pedido devia passar");
+      const rejected = await rejectWithdrawal(handle.db, req.withdrawal.id, { actorUserId: me, note: "mudei de ideia" });
+      expect(rejected).toMatchObject({ ok: true, withdrawal: { status: "rejected", decidedByUserId: me } });
+    });
+
+    it("admin aprova e paga o próprio saque, e abre para si já pago", async () => {
+      const admin = await withRole("admin");
+      const req = await requestWithdrawal(handle.db, { userId: admin, amount: 200_000n });
+      if (!req.ok) throw new Error("pedido devia passar");
+      expect(await approveWithdrawal(handle.db, req.withdrawal.id, { actorUserId: admin })).toMatchObject({ ok: true, withdrawal: { status: "approved" } });
+      expect(await settleWithdrawal(handle.db, req.withdrawal.id, { actorUserId: admin, note: "transferi agora" })).toMatchObject({ ok: true, withdrawal: { status: "settled" } });
+      expect(await openWithdrawalForMember(handle.db, { userId: admin, actorUserId: admin, amount: 100_000n, reason: "paguei", paidInGame: true })).toMatchObject({
+        ok: true,
+        withdrawal: { status: "settled" },
+      });
+    });
+
+    it("staff aprova e paga o pedido de outra pessoa da staff", async () => {
+      const owner = await withRole("staff");
+      const other = await withRole("staff");
+      const req = await requestWithdrawal(handle.db, { userId: owner, amount: 100_000n });
+      if (!req.ok) throw new Error("pedido devia passar");
+      expect(await approveWithdrawal(handle.db, req.withdrawal.id, { actorUserId: other })).toMatchObject({ ok: true });
+      expect(await settleWithdrawal(handle.db, req.withdrawal.id, { actorUserId: other, note: "transferi" })).toMatchObject({ ok: true, withdrawal: { status: "settled" } });
+    });
+
+    it("papel lido no banco: staff que virou admin na hora pode aprovar o próprio, e admin que perdeu o papel não", async () => {
+      const promoted = await withRole("staff");
+      const promotedReq = await requestWithdrawal(handle.db, { userId: promoted, amount: 100_000n });
+      if (!promotedReq.ok) throw new Error("pedido devia passar");
+      await grantRole(handle.db, promoted, "admin");
+      expect(await approveWithdrawal(handle.db, promotedReq.withdrawal.id, { actorUserId: promoted })).toMatchObject({ ok: true });
+
+      // A sessão ainda diria admin: o papel foi tirado depois do pedido, e a decisão confere o banco.
+      const demoted = await withRole("admin");
+      const demotedReq = await requestWithdrawal(handle.db, { userId: demoted, amount: 100_000n });
+      if (!demotedReq.ok) throw new Error("pedido devia passar");
+      await revokeRole(handle.db, demoted, "admin");
+      expect(await approveWithdrawal(handle.db, demotedReq.withdrawal.id, { actorUserId: demoted })).toEqual({ ok: false, reason: "own_withdrawal" });
+      expect(await getWithdrawal(handle.db, demotedReq.withdrawal.id)).toMatchObject({ status: "pending", ledgerEntryId: null });
+    });
+
+    it("ordem das recusas: saque inexistente e transição inválida respondem como antes", async () => {
+      const me = await withRole("staff");
+      expect(await approveWithdrawal(handle.db, "00000000-0000-4000-8000-000000000000", { actorUserId: me })).toEqual({ ok: false, reason: "not_found" });
+
+      // Já aprovado por outra pessoa: aprovar de novo é transição inválida, não own_withdrawal.
+      const req = await requestWithdrawal(handle.db, { userId: me, amount: 100_000n });
+      if (!req.ok) throw new Error("pedido devia passar");
+      const other = await withRole("staff");
+      await approveWithdrawal(handle.db, req.withdrawal.id, { actorUserId: other });
+      expect(await approveWithdrawal(handle.db, req.withdrawal.id, { actorUserId: me })).toEqual({ ok: false, reason: "invalid", from: "approved" });
     });
   });
 });
