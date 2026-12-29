@@ -7,6 +7,10 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Unreleased]
 
+### Gestão (staff e admin)
+
+- Tela Configurações: o admin escolhe canais, cargo Membro, categoria de voz, emoji e região do Albion pelo nome, e a mudança vale na hora.
+
 ## [1.0.0] - 2026-12-29
 
 ### Eventos e inscrição
