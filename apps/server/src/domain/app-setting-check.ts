@@ -25,8 +25,8 @@ export interface SettingItemInspection {
 
 export type SettingCheck = { ok: true; warnings: string[] } | { ok: false; error: string };
 
-/** Configurações que mostram valores ou nomes: visível para todos é aviso (TASK-122, item 7). */
-export const SENSITIVE_SETTING_KEYS: ReadonlySet<string> = new Set(["DISCORD_STAFF_CHANNEL_ID", "DISCORD_TIMELINE_CHANNEL_ID", "DISCORD_BLACKLIST_CHANNEL_ID"]);
+/** Configurações que mostram valores internos: visível para todos é aviso (TASK-122, item 7). O mural da blacklist fica de fora: quem vê o canal vê os nomes, e isso é o propósito dele. */
+export const SENSITIVE_SETTING_KEYS: ReadonlySet<string> = new Set(["DISCORD_STAFF_CHANNEL_ID", "DISCORD_TIMELINE_CHANNEL_ID"]);
 
 const TYPE_LABEL: Record<AppSettingType, string> = {
   text_channel: "um canal de texto ou de anúncios",

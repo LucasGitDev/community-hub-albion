@@ -33,7 +33,7 @@ const DEFINITIONS = [
   { key: "DISCORD_STAFF_CHANNEL_ID", label: "Canal da staff", help: "Pedidos de apelido, saques parados e avisos da blacklist.", type: "text_channel", section: "channels", required: true },
   { key: "DISCORD_EVENTS_CHANNEL_ID", label: "Canal de eventos", help: "Embed de inscrição de cada evento aberto.", type: "text_channel", section: "channels", required: true },
   { key: "DISCORD_TIMELINE_CHANNEL_ID", label: "Canal da timeline", help: "Registro das operações para admins. Mostra valores; não use canal visível para todos.", type: "text_channel", section: "channels", required: false },
-  { key: "DISCORD_BLACKLIST_CHANNEL_ID", label: "Mural da blacklist", help: "Mural com quem está na blacklist. Mostra nomes; não use canal visível para todos.", type: "text_channel", section: "channels", required: false },
+  { key: "DISCORD_BLACKLIST_CHANNEL_ID", label: "Mural da blacklist", help: "Lista quem está na blacklist, com motivo. Quem vê o canal vê os nomes.", type: "text_channel", section: "channels", required: false },
   { key: "DISCORD_WAITING_VOICE_CHANNEL_ID", label: "Canal de espera", help: "Canal de voz \"Aguardando Evento\": o início de evento só arrasta quem está aqui.", type: "voice_channel", section: "voice", required: true },
   { key: "DISCORD_EVENT_CATEGORY_ID", label: "Categoria dos eventos", help: "Onde o canal de voz de cada evento é criado e apagado.", type: "category", section: "voice", required: true },
   { key: "DISCORD_MEMBER_ROLE_ID", label: "Cargo Membro", help: "Cargo dado na primeira aprovação de apelido.", type: "role", section: "members", required: true },
