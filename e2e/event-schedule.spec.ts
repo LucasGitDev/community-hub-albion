@@ -20,6 +20,7 @@ const tag = () => (test.info().project.name === "mobile" ? "M" : "D");
 const SHOTS = process.env.E2E_SHOTS_DIR;
 /** Horários de teste no futuro distante, para nenhum agendador fechar nada no meio da spec. */
 const START = "2027-01-15T09:30"; // Brasília = 12:30 UTC
+const START_NOW_09_30 = "2027-01-15T09:30";
 const CLOSE = "2027-01-15T08:00"; // Brasília = 11:00 UTC
 
 async function shot(page: Page, name: string, anchor?: Locator) {
@@ -295,6 +296,9 @@ test("reabrir com horário que ainda serve: diálogo curto, e Esc não fecha dur
   });
   await d.getByRole("button", { name: "Reabrir inscrições" }).click();
   await expect(d.getByRole("button", { name: "Reabrindo…" })).toBeDisabled();
+  // Gravando: o foco fica no botão (não cai no body) e "Reabrindo…" é anunciado numa região de status.
+  await expect(d.getByRole("button", { name: "Reabrindo…" })).toBeFocused();
+  await expect(d.getByRole("status")).toHaveText("Reabrindo…");
   await page.keyboard.press("Escape");
   await expect(d).toBeVisible();
   await expect(d.getByRole("button", { name: "Reabrindo…" })).toBeDisabled();
@@ -499,6 +503,8 @@ test("fechamento passa com o diálogo simples aberto: a recusa da API vira campo
   await page.waitForTimeout(Math.max(0, Date.parse(closesSoon) - Date.now()) + 1_000);
   await d.getByRole("button", { name: "Reabrir inscrições" }).click();
   await expect(d.getByRole("alert")).toHaveText("O fechamento das inscrições já passou: informe um fechamento futuro ou deixe sem horário de fechamento.");
+  // A frase da API aparece uma vez: no alerta, nunca também na lista de bloqueios.
+  await expect(d.getByText("O fechamento das inscrições já passou: informe um fechamento futuro ou deixe sem horário de fechamento.")).toHaveCount(1);
   await expect(d.getByRole("heading", { name: "Escolha o horário antes de reabrir" })).toBeVisible();
   await expect(d.getByLabel("Fechamento das inscrições", { exact: true })).toBeVisible();
   await expect(d.getByRole("button", { name: "Reabrir inscrições" })).toBeDisabled();
@@ -542,4 +548,102 @@ test("botão Mudar horário no celular: o ícone encosta na margem do texto de c
   const metaBox = await meta.boundingBox();
   const iconBox = await icon.boundingBox();
   expect(Math.abs(iconBox!.x - metaBox!.x)).toBeLessThanOrEqual(1);
+});
+
+/** Escritas na API de eventos (PATCH/POST) feitas pela página, contadas para provar que nenhuma saiu. */
+function countWrites(page: Page): () => number {
+  let n = 0;
+  page.on("request", (r) => {
+    if (["PATCH", "POST"].includes(r.method()) && /\/api\/events/.test(r.url())) n += 1;
+  });
+  return () => n;
+}
+
+const partialDay = (loc: Locator) => loc.evaluate((el) => (el as HTMLInputElement).validity.badInput);
+
+test("Mudar horário: data apagada pelo teclado não manda nada, e o horário do servidor segue igual", async ({ page, browser }) => {
+  const run = `${tag()}${Date.now().toString(36)}`;
+  await login(page, "423", `parcial${run}`, { roles: ["caller"] });
+  const templateId = await createTemplate(browser, run, `Parcial ${run}`);
+  const eventId = await createEvent(page, templateId, `Parcial ${run}`, { startsAt: "2027-01-15T12:30:00.000Z" });
+  await openEventPanel(page, eventId);
+  const writes = countWrites(page);
+
+  await panel(page).getByRole("button", { name: "Mudar horário" }).click();
+  const d = dialog(page);
+  const starts = d.getByLabel("Início previsto", { exact: true });
+  await expect(starts).toHaveValue(START_NOW_09_30);
+  // Teclado de verdade: o campo abre no dia; Backspace apaga só o dia, e o navegador fica com data incompleta.
+  await starts.focus();
+  await page.keyboard.press("Backspace");
+  expect(await partialDay(starts)).toBe(true);
+  await expect(d.getByText("Complete a data e a hora, ou use Sem horário")).toBeVisible();
+  await expect(starts).toHaveAttribute("aria-invalid", "true");
+  await expect(starts).toBeFocused();
+  await expect(d.getByRole("button", { name: "Salvar horário" })).toHaveAttribute("aria-disabled", "true");
+  await expect(d.getByRole("button", { name: "Salvar horário" })).toHaveAccessibleDescription("Corrija o horário incompleto para salvar.");
+
+  // Enter e clique em Salvar: nada sai.
+  await page.keyboard.press("Enter");
+  await d.getByRole("button", { name: "Salvar horário" }).click({ force: true });
+  await page.waitForTimeout(600);
+  expect(writes()).toBe(0);
+  expect((await api(page, "GET", `/api/events/${eventId}`)).json.startsAt).toBe("2027-01-15T12:30:00.000Z");
+
+  // Sem horário limpa também o texto parcial que o navegador ainda mostra.
+  await d.getByRole("button", { name: "Sem horário: Início previsto" }).click();
+  expect(await partialDay(starts)).toBe(false);
+  await expect(starts).toHaveValue("");
+  await expect(d.getByText("Complete a data e a hora, ou use Sem horário")).toHaveCount(0);
+});
+
+test("Reabrir: data apagada pelo teclado não reabre nem manda POST, e o servidor segue fechado", async ({ page, browser }) => {
+  const run = `${tag()}${Date.now().toString(36)}`;
+  await login(page, "424", `parcialR${run}`, { roles: ["caller"] });
+  const templateId = await createTemplate(browser, run, `ParcialR ${run}`);
+  const eventId = await createEvent(page, templateId, `ParcialR ${run}`);
+  await transition(page, eventId, "open");
+  await transition(page, eventId, "close");
+  expect((await api(page, "PATCH", `/api/events/${eventId}/schedule`, { startsAt: "2026-12-01T12:00:00.000Z" })).status).toBe(200);
+  await openEventPanel(page, eventId);
+  const writes = countWrites(page);
+
+  await panel(page).getByRole("button", { name: "Reabrir inscrições" }).click();
+  const d = dialog(page);
+  const starts = d.getByLabel("Início previsto", { exact: true });
+  await starts.focus();
+  await page.keyboard.press("Backspace");
+  await expect(d.getByText("Complete a data e a hora, ou use Sem horário")).toBeVisible();
+  await expect(d.getByRole("button", { name: "Reabrir inscrições" })).toHaveAttribute("aria-disabled", "true");
+  await expect(d.getByRole("button", { name: "Reabrir inscrições" })).toHaveAccessibleDescription("Corrija o horário incompleto para reabrir.");
+  await page.keyboard.press("Enter");
+  await d.getByRole("button", { name: "Reabrir inscrições" }).click({ force: true });
+  await page.waitForTimeout(600);
+  expect(writes()).toBe(0);
+  expect((await api(page, "GET", `/api/events/${eventId}`)).json.status).toBe("closed");
+});
+
+test("Criar evento: data de início apagada pelo teclado não cria o evento", async ({ page, browser }) => {
+  const run = `${tag()}${Date.now().toString(36)}`;
+  await login(page, "425", `parcialC${run}`, { roles: ["caller"] });
+  await createTemplate(browser, run, `ParcialC ${run}`);
+  // Conta só o evento desta execução: outros testes gravam no mesmo banco em paralelo.
+  const mine = async () => ((await api(page, "GET", "/api/events")).json.events as { name: string }[]).filter((e) => e.name === `ParcialC ${run}`).length;
+  const writes = countWrites(page);
+
+  await page.goto("/staff/eventos");
+  await page.getByRole("button", { name: "Criar evento", exact: true }).first().click();
+  const d = dialog(page);
+  await d.getByRole("button", { name: new RegExp(`ParcialC ${run}`) }).click();
+  await d.getByLabel("Nome do evento").fill(`ParcialC ${run}`);
+  const starts = d.getByLabel("Início previsto", { exact: true });
+  await starts.fill("2027-01-15T21:00");
+  await starts.focus();
+  await page.keyboard.press("Backspace");
+  await expect(d.getByText("Complete a data e a hora, ou use Sem horário")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await d.getByRole("button", { name: "Criar evento" }).click({ force: true });
+  await page.waitForTimeout(600);
+  expect(writes()).toBe(0);
+  expect(await mine()).toBe(0);
 });
