@@ -14,6 +14,7 @@ import { useWallet } from "@/api/WalletProvider";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
 import { submitNick, useMyNick, type MyNick, type MyNickState } from "@/nick/api";
+import { DmNoticesPanel } from "@/notifications/DmNoticesPanel";
 
 /**
  * Perfil do membro (TASK-041): identidade na comunidade — nick aprovado, conta do Discord e papéis no
@@ -43,6 +44,7 @@ export function Profile() {
         </div>
         <div className="space-y-4">
           <DiscordAccount user={user} />
+          <DmNoticesPanel />
           <Roles roles={user.roles} />
         </div>
       </div>
