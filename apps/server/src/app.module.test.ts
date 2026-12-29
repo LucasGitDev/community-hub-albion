@@ -10,6 +10,7 @@ import { parseEnv } from "./config/env.js";
 import { DB_HANDLE } from "./db/db.module.js";
 import { TIMELINE_PUBLISHER } from "./domain/timeline.js";
 import { NoopTimelinePublisher } from "./timeline/noop-timeline.publisher.js";
+import { listenLocal } from "./testing/listen-local.js";
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 
@@ -45,7 +46,7 @@ async function start(handle?: unknown, databaseUrl?: string, webDistDir?: string
   let builder = Test.createTestingModule({ imports: [AppModule.register(testEnv(databaseUrl, webDistDir), { bot: false })] });
   if (handle) builder = builder.overrideProvider(DB_HANDLE).useValue(handle);
   const app = configureApp((await builder.compile()).createNestApplication({ logger: false }));
-  await app.init();
+  await listenLocal(app);
   return app;
 }
 

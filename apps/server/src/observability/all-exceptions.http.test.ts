@@ -4,6 +4,7 @@ import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { configureApp } from "../app.module.js";
+import { listenLocal } from "../testing/listen-local.js";
 
 /** Rotas de propósito: uma falha inesperada, uma HttpException conhecida. Só existem neste teste. */
 @Controller("teste-erro")
@@ -33,7 +34,7 @@ describe("filtro global via HTTP (TASK-104, AC#3)", () => {
     });
     const moduleRef = await Test.createTestingModule({ controllers: [ErrorController] }).compile();
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
-    await app.init();
+    await listenLocal(app);
   });
 
   afterAll(async () => {
@@ -105,9 +106,9 @@ describe("filtro não muda respostas que o Nest já dava (TASK-104, AC#3)", () =
     const moduleRef = await Test.createTestingModule({ controllers: [EchoController, ErrorController] }).compile();
     plain = moduleRef.createNestApplication({ logger: false });
     plain.setGlobalPrefix("api");
-    await plain.init();
+    await listenLocal(plain);
     filtered = configureApp((await Test.createTestingModule({ controllers: [EchoController, ErrorController] }).compile()).createNestApplication({ logger: false }));
-    await filtered.init();
+    await listenLocal(filtered);
   });
 
   afterAll(async () => {
