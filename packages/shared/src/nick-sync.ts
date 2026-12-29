@@ -56,10 +56,37 @@ export interface NickSyncRetryResult {
   outcome: NickSyncOutcome;
 }
 
-/** Frase do resultado de uma ação, em português, para a timeline, a tela e o aviso. Nunca diz "aplicado" por engano. */
+/** Fecha o texto com um ponto só: tira pontuação final repetida (ou "!", "?", "…") e põe um ponto. */
+export function nickSyncSentence(text: string): string {
+  return `${text.trim().replace(/[.!?…\s]+$/u, "")}.`;
+}
+
+/**
+ * Fragmento do resultado de uma ação, sem ponto final, para a timeline (`Nome: fragmento`). Motivo usa a mensagem sem o
+ * ponto final, para não terminar a linha com dois pontos seguidos.
+ */
 export function nickSyncOutcomeText(outcome: NickSyncOutcome): string {
   if (outcome === "applied") return "aplicado";
-  if (outcome === "banned") return "não dado: conta banida";
+  if (outcome === "banned") return "não dado porque a conta está banida";
   if (outcome === "skipped") return "nada a aplicar";
-  return nickSyncReasonMessage(outcome);
+  return nickSyncReasonMessage(outcome).replace(/\.$/, "");
+}
+
+/** Frase de uma ação que não foi aplicada: "Cargo Membro não aplicado. <motivo>." Usada na fila e no anúncio. */
+export function nickSyncPendingText(items: { action: NickSyncAction; reasonMessage: string }[]): string {
+  return items.map((i) => `${NICK_SYNC_ACTION_LABELS[i.action]} não aplicado. ${nickSyncSentence(i.reasonMessage)}`).join(" ");
+}
+
+/** Uma frase por ação do resultado da nova tentativa, pronta para a tela e para o toast. */
+export function nickSyncResultSentence(result: NickSyncRetryResult): string {
+  const label = NICK_SYNC_ACTION_LABELS[result.action];
+  if (result.outcome === "applied") return `${label} aplicado.`;
+  if (result.outcome === "banned") return `${label} não dado porque a conta está banida.`;
+  if (result.outcome === "skipped") return `${label} sem nada a aplicar.`;
+  return nickSyncPendingText([{ action: result.action, reasonMessage: nickSyncReasonMessage(result.outcome) }]);
+}
+
+/** Resultado inteiro da nova tentativa: uma frase por ação, separadas por espaço. */
+export function nickSyncResultsText(results: NickSyncRetryResult[]): string {
+  return results.map(nickSyncResultSentence).join(" ");
 }
