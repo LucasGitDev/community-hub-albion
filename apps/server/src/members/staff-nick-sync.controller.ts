@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Controller, Get, HttpCode, Inject, NotFoundException, Optional, Param, Post, Res, ServiceUnavailableException, UseGuards } from "@nestjs/common";
 import { listNickSyncFailures, type DbHandle } from "@albion-hub/db";
-import type { NickSyncFailurePerson } from "@albion-hub/shared";
+import type { NickSyncFailurePerson, NickSyncRetryResult } from "@albion-hub/shared";
 import type { Response } from "express";
 import { Authorize, CurrentAuth } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
@@ -32,7 +32,7 @@ export class StaffNickSyncController {
   @HttpCode(200)
   @UseGuards(SameOriginGuard)
   @Authorize("approve", "MemberRequest")
-  async retry(@Param("userId") userId: string, @CurrentAuth() auth: AuthContext): Promise<{ person: NickSyncFailurePerson | null }> {
+  async retry(@Param("userId") userId: string, @CurrentAuth() auth: AuthContext): Promise<{ person: NickSyncFailurePerson | null; results: NickSyncRetryResult[] }> {
     if (!UUID.test(userId)) throw new BadRequestException("Membro inválido.");
     if (!this.retrier) throw new ServiceUnavailableException("O bot está desligado: não dá para aplicar no Discord agora. Ligue o bot e tente de novo.");
     const result = await this.retrier.retry(userId, auth.user.id);
@@ -40,6 +40,6 @@ export class StaffNickSyncController {
       if (result.reason === "not_found") throw new NotFoundException("Membro não encontrado.");
       throw new ConflictException("Esse membro está banido: o cargo Membro não é dado enquanto durar o banimento.");
     }
-    return { person: result.person };
+    return { person: result.person, results: result.results };
   }
 }

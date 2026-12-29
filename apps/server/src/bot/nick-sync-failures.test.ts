@@ -174,7 +174,7 @@ describe.skipIf(!baseUrl)("falha de nick no Discord: apelido e cargo (TASK-106)"
       const p = await pessoa(`Ok${seq}`);
       await recordNickSyncFailure(handle.db, { userId: p.user.id, action: "member_role", requestId: p.request.id, reason: "other" });
       const result = await retry.retry(p.user.id, p.staff.id);
-      expect(result).toEqual({ ok: true, person: null });
+      expect(result).toEqual({ ok: true, person: null, results: [{ action: "member_role", outcome: "applied" }] });
       expect(await sumario(p.user.id)).toEqual([]);
       expect(timeline.ofAction("account.nick_sync_retried")).toHaveLength(1);
     });
@@ -188,6 +188,25 @@ describe.skipIf(!baseUrl)("falha de nick no Discord: apelido e cargo (TASK-106)"
       expect(result).toMatchObject({ ok: true, person: { userId: p.user.id, items: [{ action: "nickname", reason: "bot_permission", attempts: 2 }] } });
       const line = timeline.only("account.nick_sync_retried");
       expect(line.details?.[0]).toMatchObject({ name: "Apelido" });
+    });
+
+    it("ajuste 3: banido que entra no meio da nova tentativa vira 'não dado: conta banida', nunca 'aplicado'", async () => {
+      const p = await pessoa(`Meio${seq}`);
+      await recordNickSyncFailure(handle.db, { userId: p.user.id, action: "member_role", requestId: p.request.id, reason: "other" });
+      gateway.addRole.mockImplementationOnce(async () => {
+        await banUser(handle.db, { userId: p.user.id, actorId: p.staff.id, reason: "banido no meio da tentativa" });
+      });
+      const result = await retry.retry(p.user.id, p.staff.id);
+      expect(result).toEqual({ ok: true, person: null, results: [{ action: "member_role", outcome: "banned" }] });
+      expect(timeline.only("account.nick_sync_retried").details).toEqual([{ name: "Cargo Membro", value: "não dado: conta banida" }]);
+    });
+
+    it("ajuste 3: ação sem apelido vigente vira 'nada a aplicar', não 'aplicado'", async () => {
+      const p = await pessoa(`Sem${seq}`);
+      await recordNickSyncFailure(handle.db, { userId: p.user.id, action: "nickname", requestId: p.request.id, reason: "other" });
+      const result = await retry.retry(p.user.id, p.staff.id);
+      expect(result).toEqual({ ok: true, person: null, results: [{ action: "nickname", outcome: "skipped" }] });
+      expect(timeline.only("account.nick_sync_retried").details).toEqual([{ name: "Apelido", value: "nada a aplicar" }]);
     });
 
     it("banido: recusa, não chama o Discord e não mexe na lista", async () => {
@@ -206,8 +225,8 @@ describe.skipIf(!baseUrl)("falha de nick no Discord: apelido e cargo (TASK-106)"
       gateway.setNickname.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 15)));
       const [a, b] = await Promise.all([retry.retry(p.user.id, p.staff.id), retry.retry(p.user.id, p.staff.id)]);
       expect(gateway.setNickname).toHaveBeenCalledTimes(1);
-      expect(a).toEqual({ ok: true, person: null });
-      expect(b).toEqual({ ok: true, person: null });
+      expect(a).toEqual({ ok: true, person: null, results: [{ action: "nickname", outcome: "applied" }] });
+      expect(b).toEqual({ ok: true, person: null, results: [] });
       gateway.setNickname.mockReset().mockResolvedValue(undefined);
     });
   });
