@@ -388,3 +388,4 @@ export {
 } from "./nick-sync-failures-repo.js";
 export { getDmNoticesEnabled, getMemberNoticeRecipient, setDmNoticesEnabled, type MemberNoticeRecipient } from "./member-notices-repo.js";
 export { claimStaleWithdrawals, releaseStaleWithdrawalAlerts, type StaleWithdrawal } from "./withdrawal-stale-repo.js";
+export { listAppSettingRows, seedAppSettingIfAbsent, setAppSetting, type AppSettingRow, type SetAppSettingResult } from "./app-settings-repo.js";
