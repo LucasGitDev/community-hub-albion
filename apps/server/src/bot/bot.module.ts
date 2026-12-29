@@ -36,6 +36,10 @@ import { VoiceBootListener } from "./voice-boot.listener.js";
 import { DEFAULT_HEARTBEAT_INTERVAL_MS, VOICE_HEARTBEAT_INTERVAL_MS, VoiceHeartbeatService } from "./voice-heartbeat.service.js";
 import { VOICE_CLOCK, VoiceTrackingService } from "./voice-tracking.service.js";
 import { VOICE_GUILD_ID, VoiceListener } from "./voice.listener.js";
+import { BLACKLIST_MURAL } from "../blacklist/blacklist-mural.token.js";
+import { BlacklistMuralService, BLACKLIST_MURAL_CLOCK, BLACKLIST_MURAL_INTERVAL_MS, DEFAULT_BLACKLIST_MURAL_INTERVAL_MS } from "./blacklist-mural.service.js";
+import { BlacklistMuralBootListener } from "./blacklist-mural-boot.listener.js";
+import { DISCORD_BLACKLIST_CHANNEL_ID, DiscordJsBlacklistMuralGateway, MURAL_CHANNEL_GATEWAY } from "./blacklist-mural.gateway.js";
 
 @Module({})
 export class BotModule {
@@ -51,6 +55,7 @@ export class BotModule {
       | "DISCORD_EVENT_CATEGORY_ID"
       | "DISCORD_BUFFUNFA_EMOJI_ID"
       | "BUFFUNFA_EMOJI_FILE"
+      | "DISCORD_BLACKLIST_CHANNEL_ID"
     >,
   ): DynamicModule {
     if (!env.DISCORD_MEMBER_ROLE_ID) throw new Error("DISCORD_MEMBER_ROLE_ID obrigatória com o bot ligado");
@@ -134,12 +139,20 @@ export class BotModule {
         { provide: BUFFUNFA_EMOJI_ID, useValue: env.DISCORD_BUFFUNFA_EMOJI_ID ?? null },
         { provide: BUFFUNFA_EMOJI_FILE, useValue: env.BUFFUNFA_EMOJI_FILE },
         BuffunfaEmojiService,
+        // TASK-114.03: mural da blacklist no canal do Discord. Sem canal configurado, o serviço fica `off` e não assina nada.
+        { provide: DISCORD_BLACKLIST_CHANNEL_ID, useValue: env.DISCORD_BLACKLIST_CHANNEL_ID ?? null },
+        { provide: MURAL_CHANNEL_GATEWAY, useClass: DiscordJsBlacklistMuralGateway },
+        { provide: BLACKLIST_MURAL_CLOCK, useValue: () => new Date() },
+        { provide: BLACKLIST_MURAL_INTERVAL_MS, useValue: DEFAULT_BLACKLIST_MURAL_INTERVAL_MS },
+        BlacklistMuralService,
+        { provide: BLACKLIST_MURAL, useExisting: BlacklistMuralService },
+        BlacklistMuralBootListener,
       ],
       // DISCORD_GUILD_MEMBERS_GATEWAY sai daqui para a limpeza diária (TASK-049) ler a guild com o mesmo cliente.
       // EVENT_SUMMONER sai daqui para o endpoint do painel (TASK-087) chamar o mesmo serviço do menu da call.
       // DISCORD_GUILD_GATEWAY sai daqui para o banimento (TASK-113) tirar cargos. Antes ele não era exportado:
       // o AuthModule recebia null em silêncio e o cargo Membro nunca saía em produção.
-      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, NICK_SYNC_RETRIER, BuffunfaEmojiService, EVENT_SUMMONER, MEMBER_ACCESS_HOOK],
+      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, NICK_SYNC_RETRIER, BuffunfaEmojiService, EVENT_SUMMONER, MEMBER_ACCESS_HOOK, BLACKLIST_MURAL],
     };
   }
 }

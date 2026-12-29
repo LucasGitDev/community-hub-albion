@@ -4,7 +4,6 @@ import { AdminMemberProfileController } from "../admin/admin-member-profile.cont
 import { AdminMembersController } from "../admin/admin-members.controller.js";
 import { AdminUsersController } from "../admin/admin-users.controller.js";
 import { BlacklistController } from "../admin/blacklist.controller.js";
-import { BlacklistService } from "../blacklist/blacklist.service.js";
 import { MemberBanController } from "../admin/member-ban.controller.js";
 import { ReferralsController } from "../admin/referrals.controller.js";
 import { BAN_ROLE_BUDGET_MS, BanRoleRemovalService, DEFAULT_BAN_ROLE_BUDGET_MS } from "../members/ban-role-removal.service.js";
@@ -36,7 +35,6 @@ export class AuthModule {
         AuthorizeGuard,
         SameOriginGuard,
         MemberBanService,
-        BlacklistService,
         BanRoleRemovalService,
         { provide: BAN_ROLE_BUDGET_MS, useValue: DEFAULT_BAN_ROLE_BUDGET_MS },
         ...(memberImporter ? [{ provide: MEMBER_IMPORTER, useValue: memberImporter }] : []),
