@@ -894,6 +894,12 @@ export const withdrawals = pgTable(
     reversedAt: timestamp("reversed_at", { withTimezone: true }),
     reversedBy: uuid("reversed_by").references(() => users.id, { onDelete: "restrict" }),
     reversalReason: text("reversal_reason"),
+    /**
+     * Aviso de saque parado enviado à staff (TASK-109). Marcado de forma atômica antes do envio (só uma
+     * passada ganha a linha) e desfeito se o Discord recusar, para a próxima passada tentar de novo.
+     * Null = ainda não avisado. Não muda o status: o saque continua `pending`.
+     */
+    staleAlertAt: timestamp("stale_alert_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

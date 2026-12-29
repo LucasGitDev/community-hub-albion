@@ -302,6 +302,13 @@
       "when": 1798558578807,
       "tag": "0042_user_dm_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798558592880,
+      "tag": "0043_withdrawal_stale_alert",
+      "breakpoints": true
     }
   ]
 }
