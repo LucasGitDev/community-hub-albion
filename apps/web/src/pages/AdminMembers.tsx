@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Ban, Banknote, Check, CircleDashed, CloudOff, Download, Loader2, LogOut, MoreHorizontal, Receipt, RefreshCw, Search, ShieldBan, ShieldCheck, SlidersHorizontal, TriangleAlert, UserPlus, UserRoundX, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
-  asSubject,
+  canReadGuildLedger,
   describeAlbionCheck,
   isAttentionFilter,
   MEMBER_FILTER_LABELS,
@@ -96,7 +96,8 @@ export function AdminMembers() {
    * pelo tipo só (`ability.can("read", "UserRole")`) esconderia a ação do staff, e perguntar por
    * `read Wallet` cru a mostraria pra todo membro logado: é o erro da TASK-027.
    */
-  const canReadLedger = (userId: string) => ability.can("read", asSubject("Wallet", { userId }));
+  // Extrato com as linhas: a própria pessoa, ou quem lê a guilda (`wallets:view`). Sem isso, a API devolve só o saldo.
+  const canReadLedger = (userId: string) => userId === user.id || canReadGuildLedger(ability);
   /**
    * Indicações (TASK-074, AC#8): subject próprio, sem condição de dono — a indicação mora na linha de
    * uma pessoa mas paga duas, então não existe "a minha". Ler é de staff e admin; estornar é a mesma

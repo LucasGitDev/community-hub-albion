@@ -20,6 +20,8 @@ export interface MemberLedgerPage {
   balances: Balances;
   entries: MemberLedgerEntry[];
   nextCursor: string | null;
+  /** `true` quando a API escondeu as linhas (sem `wallets:view`): o saldo segue, `entries` vem vazio. */
+  entriesHidden: boolean;
 }
 
 interface Raw {
@@ -28,6 +30,7 @@ interface Raw {
   balances: LedgerBalancesDto;
   entries: MemberLedgerEntryDto[];
   nextCursor: string | null;
+  entriesHidden: boolean;
 }
 
 export function fetchMemberLedger(userId: string, options: { limit?: number; cursor?: string | null; currency?: LedgerCurrencyFilter } = {}): Promise<MemberLedgerPage> {
@@ -39,5 +42,6 @@ export function fetchMemberLedger(userId: string, options: { limit?: number; cur
     balances: { silver: BigInt(page.balances.silver), buffunfa: BigInt(page.balances.buffunfa) },
     entries: page.entries.map((e) => ({ ...e, amount: BigInt(e.amount) })),
     nextCursor: page.nextCursor,
+    entriesHidden: page.entriesHidden,
   }));
 }
