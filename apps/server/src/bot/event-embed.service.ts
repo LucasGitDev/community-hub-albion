@@ -5,14 +5,13 @@ import {
   insertEventPublication,
   listEventPublications,
   listEventSignupMembers,
+  listEvents,
   replaceEventPublicationMessage,
-  schema,
   setEventDiscordMessageId,
   type DbHandle,
   type EventPublication,
   type EventSignupMember,
 } from "@albion-hub/db";
-import { eq } from "drizzle-orm";
 import { formatEventCode, type EventDto, type EventStatus } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError, describeEventCopyError } from "../domain/discord-errors.js";
@@ -92,8 +91,8 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
    * a mensagem antiga está no canal antigo, então a edição falha com 10008 e a passada publica no canal novo.
    */
   async syncOpenEvents(): Promise<void> {
-    const open = await this.handle.db.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.status, "open"));
-    for (const row of open) await this.sync(row.id);
+    const open = await listEvents(this.handle.db, { status: ["open"] });
+    for (const event of open) await this.sync(event.id);
   }
 
   /** Publica ou atualiza todas as mensagens do evento com o estado atual. Rascunho nunca é publicado (AC#1). */
