@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { buildArgs, currentBuildInfo } from "./build-info.mjs";
 import { keepAwake } from "./keep-awake.mjs";
+import { waitForSmoke } from "./image-smoke.mjs";
 
 // TASK-105: o Mac não dorme no meio do gate (no-op fora do macOS e sem o binário).
 keepAwake();
@@ -93,9 +94,14 @@ const checks = {
     try {
       if (run.code === 0) {
         const port = sh(`docker port ${name} 3000/tcp`).output.trim().split(":").pop();
+        const wait = waitForSmoke(name, port);
+        if (!wait.ready) {
+          value = wait.reason;
+          if (wait.died) sh(`docker logs --tail 200 ${name}`);
+          return { id: "image", label: "Imagem Docker (build + smoke)", status: "fail", value, threshold: "build + smoke ok", blocking: true };
+        }
         const probe = sh(
-          `for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:${port}/ && break; sleep 1; done; ` +
-            `curl -s -o /dev/null -w "%{http_code} " http://127.0.0.1:${port}/carteira; ` +
+          `curl -s -o /dev/null -w "%{http_code} " http://127.0.0.1:${port}/carteira; ` +
             `curl -s -o /dev/null -w "%{http_code} " http://127.0.0.1:${port}/api/nao-existe; ` +
             `curl -s http://127.0.0.1:${port}/api/health; echo; ` +
             `curl -s http://127.0.0.1:${port}/api/version`,
