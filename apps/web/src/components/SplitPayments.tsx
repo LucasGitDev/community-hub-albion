@@ -341,7 +341,7 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
   const returned = preview ? BigInt(preview.totalPaidInGameSilver) : 0n;
   // O que de fato sai das carteiras: o crédito menos o pago no jogo que volta (já estava fora da carteira).
   const net = total - returned;
-  // Sem `wallets:view` a prévia não traz saldo (null): o diálogo continua sem a coluna e sem os avisos de saldo.
+  // Sem `wallets:view` a prévia não traz saldo (null): o diálogo fica sem a coluna e troca os avisos de saldo por um que diz isso.
   const withBalances = people.every((p) => p.balanceAfterSilver !== null);
   const behind = withBalances ? people.filter((p) => BigInt(p.balanceAfterSilver ?? 0) < 0n) : [];
   // Saque pendente reserva prata da carteira, mas a aprovação não reconfere saldo: se o estorno deixa menos
@@ -452,6 +452,16 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
                   })}
                 </ul>
               </div>
+
+              {!withBalances && (
+                <div role="note" className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2.5 text-sm">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium">Você não vê o saldo destas pessoas</p>
+                    <p>O estorno pode deixar alguém devendo, ou com saque na fila sem prata para cobrir. Antes de estornar, peça a quem tem a permissão Ver carteiras para conferir.</p>
+                  </div>
+                </div>
+              )}
 
               {behind.length > 0 && (
                 <div role="note" className="flex max-h-40 items-start gap-2 overflow-y-auto rounded-xl border border-warning/35 bg-warning/10 px-3 py-2.5 text-sm">
