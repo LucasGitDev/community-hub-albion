@@ -18,6 +18,8 @@ export interface StaffNickRequestDto {
   createdAt: string;
   updatedAt: string;
   user: { id: string; displayName: string | null; discordUsername: string; gameNick: string | null };
+  /** Quem indicou (TASK-123). null = pedido sem indicação: a fila destaca e a staff confere antes de aprovar. */
+  referrer: { id: string; name: string | null; gameNick: string | null } | null;
   /** Conferência do nick pedido na API Albion (TASK-016). Só ajuda: `disabled` sem ALBION_REGION, `unavailable` se a API falhar. */
   albion: AlbionLookupResult;
 }
@@ -61,12 +63,13 @@ export class StaffNickRequestsController {
     // Consulta na leitura (paralela, em cache, timeout curto): não toca registro nem aprovação (Q14).
     const albion = await Promise.all(rows.map(({ request }) => this.albion.lookup(request.nick)));
     return {
-      requests: rows.map(({ request, user }, i) => ({
+      requests: rows.map(({ request, user, referrer }, i) => ({
         id: request.id,
         nick: request.nick,
         createdAt: request.createdAt.toISOString(),
         updatedAt: request.updatedAt.toISOString(),
         user: { id: user.id, displayName: user.displayName, discordUsername: user.discordUsername, gameNick: user.gameNick },
+        referrer: referrer ? { id: referrer.id, name: referrer.name, gameNick: referrer.gameNick } : null,
         albion: albion[i]!,
       })),
     };

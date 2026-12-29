@@ -108,8 +108,22 @@ describe.skipIf(!baseUrl)("fila de nick da staff HTTP (TASK-013, Q14/Q31)", () =
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
       user: { id: user.id, displayName: "Nome002", discordUsername: "u002", gameNick: "VelhoNick" },
+      // Pedido sem indicação gravada (pedido antigo, TASK-123): a fila diz isso, sem inventar quem indicou.
+      referrer: null,
       albion: { status: "unavailable", region: "americas", checkedAt: CHECKED_AT },
     });
+  });
+
+  it("fila mostra quem indicou o membro e, sem indicação, fica com referrer null (TASK-123, AC#4)", async () => {
+    const { user, request: r } = await pendingOf("610000000000000008", "ComIndicador");
+    const { user: quem } = await login("610000000000000108", ["member"], "QuemIndicou");
+    await handle.db.update(schema.users).set({ referredBy: quem.id, referredAt: new Date() }).where(eq(schema.users.id, user.id));
+    const { request: semIndicacao } = await pendingOf("610000000000000009", "SemIndicador");
+    const { cookie } = await login("610000000000000109", ["staff"]);
+    const res = await http().get("/api/staff/nick-requests").set("Cookie", cookie);
+    const byId = new Map((res.body.requests as { id: string; referrer: unknown }[]).map((item) => [item.id, item.referrer]));
+    expect(byId.get(r.id)).toEqual({ id: quem.id, name: "QuemIndicou", gameNick: "QuemIndicou" });
+    expect(byId.get(semIndicacao.id)).toBeNull();
   });
 
   it("fila mostra se o nick foi encontrado no Albion da região (TASK-016 AC#1)", async () => {
@@ -145,7 +159,7 @@ describe.skipIf(!baseUrl)("fila de nick da staff HTTP (TASK-013, Q14/Q31)", () =
     expect(row).toMatchObject({ status: "approved", decidedBy: staff.id });
     expect(row.decidedAt!.toISOString()).toBe(res.body.decidedAt);
     const me = await http().get("/api/me/nick").set("Cookie", memberCookie);
-    expect(me.body).toEqual({ gameNick: "Aprovado", pending: null, lastRejection: null });
+    expect(me.body).toEqual({ gameNick: "Aprovado", referralRequired: false, pending: null, lastRejection: null });
     expect(events).toEqual([expect.objectContaining({ decision: "approved", previousGameNick: "Antigo", deciderUserId: staff.id })]);
     expect(events[0]!.request.userId).toBe(user.id);
     // Timeline (TASK-077): quem decidiu, quem pediu, o nick novo e o anterior.

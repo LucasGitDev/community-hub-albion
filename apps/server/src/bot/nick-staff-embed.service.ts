@@ -65,6 +65,7 @@ export class NickStaffEmbedService implements OnModuleInit, OnModuleDestroy {
       deciderDiscordId: data.decider?.discordId ?? null,
       decisionNote: data.request.decisionNote,
       lookup: await this.lookupFor(data),
+      referrer: data.referrer ? { discordId: data.referrer.discordId, gameNick: data.referrer.gameNick } : null,
     });
     const messageId = data.request.discordMessageId;
     if (messageId) {

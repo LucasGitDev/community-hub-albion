@@ -40,6 +40,8 @@ export interface NickEmbedInput {
   deciderDiscordId: string | null;
   decisionNote: string | null;
   lookup?: NickLookupView | null;
+  /** Quem indicou o membro (TASK-123). null = pedido sem indicação, que a staff confere antes de aprovar. */
+  referrer?: { discordId: string; gameNick: string | null } | null;
 }
 
 interface NickEmbedField {
@@ -63,6 +65,9 @@ export interface NickEmbedView {
 }
 
 const mention = (discordId: string | null) => (discordId ? `<@${discordId}>` : "staff");
+/** Sem indicação, o texto diz o que fazer: o campo não pode passar batido na aprovação (TASK-123, AC#4). */
+const referrerValue = (referrer: NickEmbedInput["referrer"]) =>
+  referrer ? (referrer.gameNick ? `<@${referrer.discordId}> (${referrer.gameNick})` : `<@${referrer.discordId}>`) : "**Não informou**. Confirme com o membro quem o indicou antes de aprovar.";
 const when = (date: Date) => `<t:${Math.floor(date.getTime() / 1000)}:f>`;
 
 export function buildNickEmbed(input: NickEmbedInput): NickEmbedView {
@@ -72,6 +77,7 @@ export function buildNickEmbed(input: NickEmbedInput): NickEmbedView {
   } else {
     fields.push({ name: "Nick pedido", value: input.nick, inline: true });
   }
+  fields.push({ name: "Indicado por", value: referrerValue(input.referrer) });
   fields.push({ name: "Pedido em", value: when(input.createdAt) });
   if (input.lookup) fields.push({ name: "Albion", value: input.lookup.summary });
 
