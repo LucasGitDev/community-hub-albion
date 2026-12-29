@@ -262,6 +262,28 @@ test("erro ao carregar a lista tem tentar de novo, e a lista volta quando a API 
   await expect(page.getByRole("list", { name: "Entradas da blacklist" }).or(page.getByText(/Ninguém nesta lista/))).toBeVisible();
 });
 
+test("enquanto a lista carrega, mostra o esqueleto rotulado e troca pela lista quando a API responde", async ({ page }) => {
+  const project = test.info().project.name;
+  await login(page, "bl-carga-admin", u("bl-carga-chefe", project), { roles: ["admin"] });
+  // Segura a resposta da lista: a tela precisa mostrar o esqueleto, não o vazio nem uma lista velha.
+  let liberar: () => void = () => {};
+  const segurada = new Promise<void>((resolve) => {
+    liberar = resolve;
+  });
+  await page.route(/\/api\/admin\/blacklist\?/, async (route) => {
+    await segurada;
+    return route.continue();
+  });
+  await page.goto("/admin/blacklist");
+  await expect(page.getByText("Carregando a blacklist", { exact: true })).toBeAttached();
+  await expect(page.getByText(/Ninguém nesta lista|Nenhuma entrada para/)).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Entradas da blacklist" })).toHaveCount(0);
+
+  liberar();
+  await expect(page.getByText("Carregando a blacklist", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Entradas da blacklist" }).or(page.getByText(/Ninguém nesta lista/))).toBeVisible();
+});
+
 test("entrada de staff não pode ser editada por outra staff: a recusa aparece e o formulário continua preenchido", async ({ page }) => {
   const project = test.info().project.name;
   // Staff A é banida pelo admin (a entrada nasce vinculada a ela); staff B, ainda ativa, tenta editar a entrada.
