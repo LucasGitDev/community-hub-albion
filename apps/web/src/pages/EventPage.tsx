@@ -32,7 +32,7 @@ const isFinal = (load: PageLoad) => !load.found;
 
 /**
  * Página própria de um evento (TASK-110). A ordem do DOM é a ordem no celular: título, "Minha situação",
- * "Roles" e "Quando e quem". No computador a grade põe "Roles" do lado. As ações (entrar, trocar, sair)
+ * "Roles" e "Detalhes". No computador a grade põe "Roles" do lado. As ações (entrar, trocar, sair)
  * e as recusas são as da lista, pelo mesmo hook.
  */
 export function EventPage() {
@@ -173,7 +173,7 @@ function EventView({
       <EventCancelledNote event={event} className="mb-4" />
       <EventArchivedNote event={event} className="mb-4" />
 
-      {/* Ordem do DOM = ordem no celular. No computador: "Minha situação" e "Quando e quem" à esquerda, "Roles" à direita. */}
+      {/* Ordem do DOM = ordem no celular. No computador: "Minha situação" e "Detalhes" à esquerda, "Roles" à direita. */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Minha situação" titleId="event-mine" className="lg:col-start-1 lg:row-start-1">
           <div className="space-y-3 p-4">
@@ -190,7 +190,7 @@ function EventView({
                 )}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">{open ? "Você ainda não entrou. Escolha uma role ao lado." : "Você não está inscrito neste evento."}</p>
+              <p className="text-sm text-muted-foreground">{open ? "Você ainda não entrou. Escolha uma role para participar." : "Você não está inscrito neste evento."}</p>
             )}
             {missing !== null && <MissingBuffunfa missing={missing} buffunfa={buffunfa} />}
           </div>
@@ -234,7 +234,7 @@ function EventView({
           </div>
         </Panel>
 
-        <Panel title="Quando e quem" titleId="event-when" className="lg:col-start-1 lg:row-start-2">
+        <Panel title="Detalhes" titleId="event-when" className="lg:col-start-1 lg:row-start-2">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 text-sm">
             <Fact term="Dono">
               <span className="font-medium">{event.ownerNick ?? "—"}</span>
