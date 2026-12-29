@@ -153,7 +153,7 @@ function RequestRow({ r, onDecided, onStale }: { r: StaffNickRequest; onDecided:
               Indicado por <span className="text-foreground">{r.referrer.name ?? "—"}</span>
             </span>
           ) : r.user.gameNick ? null : (
-            <span className="block text-xs font-medium text-warning">Não informou quem indicou: confirme antes de aprovar.</span>
+            <span className="block text-xs font-medium whitespace-normal text-warning">Não informou quem indicou: confirme antes de aprovar.</span>
           )}
         </p>
       </div>
