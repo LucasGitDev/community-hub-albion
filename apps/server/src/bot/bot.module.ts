@@ -51,6 +51,7 @@ import { WelcomeInteractions } from "./welcome-dm.interactions.js";
 import { WelcomeListener } from "./welcome-dm.listener.js";
 import { DiscordJsMemberDmGateway } from "./member-dm.gateway.js";
 import { MEMBER_DM_GATEWAY } from "../notifications/member-notifier.service.js";
+import { STALE_WITHDRAWAL_GATEWAY, DiscordJsStaleWithdrawalGateway } from "./stale-withdrawal.gateway.js";
 
 @Module({})
 export class BotModule {
@@ -138,6 +139,8 @@ export class BotModule {
         WelcomeInteractions,
         // TASK-109: avisos no privado de saque e pedido da loja. O envio é daqui; a fila e a regra são do serviço de avisos.
         { provide: MEMBER_DM_GATEWAY, useClass: DiscordJsMemberDmGateway },
+        // TASK-109: aviso de saque parado no canal da staff (mesmo DISCORD_STAFF_CHANNEL_ID da fila de nick).
+        { provide: STALE_WITHDRAWAL_GATEWAY, useClass: DiscordJsStaleWithdrawalGateway },
         // TASK-042: import dos membros já regularizados no Discord (leitura da guild por REST + /importar-membros).
         { provide: DISCORD_GUILD_MEMBERS_GATEWAY, useClass: DiscordJsGuildMembersGateway },
         DiscordMemberImportService,
@@ -196,8 +199,8 @@ export class BotModule {
       // EVENT_SUMMONER sai daqui para o endpoint do painel (TASK-087) chamar o mesmo serviço do menu da call.
       // DISCORD_GUILD_GATEWAY sai daqui para o banimento (TASK-113) tirar cargos. Antes ele não era exportado:
       // o AuthModule recebia null em silêncio e o cargo Membro nunca saía em produção.
-      // MEMBER_DM_GATEWAY sai daqui para os serviços de avisos (TASK-109), fora da pasta bot.
-      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, NICK_SYNC_RETRIER, NICK_CORRECTION_SYNC, BuffunfaEmojiService, EVENT_SUMMONER, MEMBER_ACCESS_HOOK, BLACKLIST_MURAL, MEMBER_DM_GATEWAY],
+      // MEMBER_DM_GATEWAY e STALE_WITHDRAWAL_GATEWAY saem daqui para os serviços de avisos (TASK-109), fora da pasta bot.
+      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, NICK_SYNC_RETRIER, NICK_CORRECTION_SYNC, BuffunfaEmojiService, EVENT_SUMMONER, MEMBER_ACCESS_HOOK, BLACKLIST_MURAL, MEMBER_DM_GATEWAY, STALE_WITHDRAWAL_GATEWAY],
     };
   }
 }
