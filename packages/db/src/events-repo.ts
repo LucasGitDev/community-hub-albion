@@ -14,7 +14,7 @@ import {
   signupsCloseAfterStart,
   type EventStatus,
 } from "@albion-hub/shared";
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
 import { refundAllEventEntryFees, refundEventEntryFees, type EntryFeeRefund } from "./entry-fee-repo.js";
@@ -109,7 +109,8 @@ async function loadEvents(db: Database, ids?: string[], filters: EventListQuery 
     .select({ slot: eventRoleSlots, description: eventRolesCatalog.description })
     .from(eventRoleSlots)
     .leftJoin(eventRolesCatalog, eq(eventRolesCatalog.id, eventRoleSlots.roleId))
-    .where(inArray(eventRoleSlots.eventId, rows.map((r) => r.event.id)))
+    // Role tirada do evento (TASK-092) sai da lista viva; o histórico dela fica nas inscrições canceladas.
+    .where(and(inArray(eventRoleSlots.eventId, rows.map((r) => r.event.id)), isNull(eventRoleSlots.removedAt)))
     .orderBy(asc(eventRoleSlots.sortOrder));
   return rows.map(({ event: e, templateName, ownerNick }) => {
     const own: EventRoleSlotDto[] = slots

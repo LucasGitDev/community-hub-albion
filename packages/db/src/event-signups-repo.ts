@@ -84,11 +84,15 @@ async function lockEvent(tx: Tx, eventId: string): Promise<{ status: EventStatus
   return row ?? null;
 }
 
+/**
+ * Role viva do evento. Chamada **depois** de `lockEvent`: a remoção (TASK-092) trava o mesmo evento, então
+ * ler `removed_at` aqui pega a versão final. Role tirada cai em `unknown_role`, como a que não existe.
+ */
 async function findSlot(tx: Tx, eventId: string, slotId: string) {
   const [slot] = await tx
     .select({ id: eventRoleSlots.id, name: eventRoleSlots.name, slots: eventRoleSlots.slots })
     .from(eventRoleSlots)
-    .where(and(eq(eventRoleSlots.id, slotId), eq(eventRoleSlots.eventId, eventId)));
+    .where(and(eq(eventRoleSlots.id, slotId), eq(eventRoleSlots.eventId, eventId), isNull(eventRoleSlots.removedAt)));
   return slot ?? null;
 }
 
@@ -578,7 +582,7 @@ export async function listEventFreeRoleSlots(db: Database, eventId: string): Pro
     })
     .from(eventRoleSlots)
     .leftJoin(eventSignups, eq(eventSignups.slotId, eventRoleSlots.id))
-    .where(eq(eventRoleSlots.eventId, eventId))
+    .where(and(eq(eventRoleSlots.eventId, eventId), isNull(eventRoleSlots.removedAt)))
     .groupBy(eventRoleSlots.id, eventRoleSlots.name, eventRoleSlots.slots, eventRoleSlots.sortOrder)
     .orderBy(asc(eventRoleSlots.sortOrder));
   return rows.map((r) => ({ id: r.id, name: r.name, free: r.slots - Number(r.taken) })).filter((r) => r.free > 0);
@@ -721,7 +725,11 @@ export async function reopenEvent(db: Database, eventId: string, input: ReopenEv
     await tx.update(events).set({ status: "open", closedAt: null, startsAt: after.startsAt, signupsCloseAt: after.signupsCloseAt, updatedAt: at }).where(eq(events.id, eventId));
 
     const promoted: EventSignupDto[] = [];
-    const slots = await tx.select({ id: eventRoleSlots.id }).from(eventRoleSlots).where(eq(eventRoleSlots.eventId, eventId)).orderBy(asc(eventRoleSlots.sortOrder));
+    const slots = await tx
+      .select({ id: eventRoleSlots.id })
+      .from(eventRoleSlots)
+      .where(and(eq(eventRoleSlots.eventId, eventId), isNull(eventRoleSlots.removedAt)))
+      .orderBy(asc(eventRoleSlots.sortOrder));
     for (const slot of slots) {
       // Mesma regra de `changeEventRoleSlots` ao abrir vaga com inscrições abertas: para sozinho quando a role enche.
       for (let next = await promoteFirstWaiting(tx, slot.id, at); next; next = await promoteFirstWaiting(tx, slot.id, at)) promoted.push(next);

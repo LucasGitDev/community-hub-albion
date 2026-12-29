@@ -67,7 +67,8 @@ export async function listEventRoleBuffunfa(db: Reader, eventId: string): Promis
       value: eventRoleSlots.buffunfaValue,
     })
     .from(eventRoleSlots)
-    .where(eq(eventRoleSlots.eventId, eventId))
+    // Role tirada (TASK-092) não recebe prêmio: quem estava nela saiu como cancelado, fora do acerto.
+    .where(and(eq(eventRoleSlots.eventId, eventId), isNull(eventRoleSlots.removedAt)))
     .orderBy(eventRoleSlots.sortOrder);
   return rows;
 }
@@ -108,7 +109,8 @@ export async function setEventRoleBuffunfa(db: Database, eventId: string, slotId
     if (!roleBuffunfaEditable(event.status)) return { ok: false as const, reason: "not_editable" as const, status: event.status };
     if (event.paidAt) return { ok: false as const, reason: "already_paid" as const };
     if (!isBuffunfaValue(value)) return { ok: false as const, reason: "above_max" as const };
-    const target = slotId === null ? eq(eventRoleSlots.eventId, eventId) : and(eq(eventRoleSlots.id, slotId), eq(eventRoleSlots.eventId, eventId));
+    const live = and(eq(eventRoleSlots.eventId, eventId), isNull(eventRoleSlots.removedAt));
+    const target = slotId === null ? live : and(eq(eventRoleSlots.id, slotId), live);
     const before = await tx.select({ id: eventRoleSlots.id, name: eventRoleSlots.name, value: eventRoleSlots.buffunfaValue }).from(eventRoleSlots).where(target);
     const updated = await tx.update(eventRoleSlots).set({ buffunfaValue: value }).where(target).returning({ id: eventRoleSlots.id });
     // Lote sem role nenhuma é evento vazio, não erro: só o ajuste individual precisa achar a vaga.

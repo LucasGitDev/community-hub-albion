@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { EVENT_PARTY_SIZE_MAX } from "./event-templates.js";
+import { amountSchema } from "./currency.js";
+import { MAX_EVENT_ROLE_BUTTONS } from "./event-signups.js";
+import { BUFFUNFA_ROLE_MAX, EVENT_PARTY_SIZE_MAX, EVENT_ROLE_NAME_MAX } from "./event-templates.js";
 import { eventStatusLabel, type EventStatus } from "./events.js";
 
 /**
@@ -64,3 +66,62 @@ export function roleSlotsIncreaseEffect(input: { status: EventStatus; added: num
   if (left <= 0) return entry;
   return `${entry} Sobra${left === 1 ? "" : "m"} ${left} ${plural(left, "vaga livre", "vagas livres")}.`;
 }
+
+/* ------------------------------------------- adicionar, renomear e remover (TASK-092, ME6) */
+
+/**
+ * Roles do evento já criado: adicionar, renomear e tirar (ME6). Só naquele evento, sem tocar no template.
+ * Os mesmos estados de "Mudar vagas" (`ROLE_SLOTS_EDITABLE_STATUSES`). O limite de roles é o de botões do
+ * embed (`MAX_EVENT_ROLE_BUTTONS`): é o que o Discord aceita, e um botão a mais some da mensagem.
+ */
+
+/** Nome de role na comparação: sem espaço nas pontas e sem diferença de caixa. Vale para "já existe". */
+export const roleNameKey = (name: string): string => name.trim().toLowerCase();
+
+const roleName = z
+  .string({ error: "Digite o nome da role." })
+  .trim()
+  .min(1, "Digite o nome da role.")
+  .max(EVENT_ROLE_NAME_MAX, `O nome da role tem no máximo ${EVENT_ROLE_NAME_MAX} caracteres.`);
+
+/**
+ * Corpo de `POST /api/events/:id/roles`: uma role do catálogo (`roleId`) **ou** um nome livre, mais vagas e
+ * prêmio em Buffunfa. Prêmio ausente é zero (a role não paga). O teto do prêmio é o do sistema.
+ */
+export const eventRoleAddSchema = z
+  .object({
+    roleId: z.uuid("Role inválida.").optional(),
+    name: roleName.optional(),
+    slots: z
+      .number({ error: "Vagas precisa ser um número inteiro." })
+      .int("Vagas precisa ser um número inteiro.")
+      .min(1, "Vagas precisa ser pelo menos 1.")
+      .max(EVENT_PARTY_SIZE_MAX, `Vagas vai até ${EVENT_PARTY_SIZE_MAX}.`),
+    buffunfaValue: amountSchema("O valor de Buffunfa", " de Buffunfa").refine((v) => v <= BUFFUNFA_ROLE_MAX, `O valor de Buffunfa vai até ${BUFFUNFA_ROLE_MAX}.`).optional(),
+  })
+  .refine((v) => (v.roleId === undefined) !== (v.name === undefined), { message: "Escolha uma role do catálogo ou digite um nome, não os dois." });
+export type EventRoleAddInput = z.output<typeof eventRoleAddSchema>;
+
+/** Corpo de `PATCH /api/events/:id/roles/:slotId`: só o nome. */
+export const eventRoleRenameSchema = z.object({ name: roleName });
+export type EventRoleRenameInput = z.output<typeof eventRoleRenameSchema>;
+
+/** Limite de roles vivas por evento: o que cabe de botão no embed do Discord (5 linhas x 5, menos o "Sair"). */
+export const EVENT_ROLES_LIMIT = MAX_EVENT_ROLE_BUTTONS;
+
+/** 409 de quem muda a lista de roles depois que o evento passou da fase de inscrição. Uma frase só. */
+export const roleListFrozenError = (status: EventStatus): string => `O evento está ${eventStatusLabel(status)}: as roles não mudam mais.`;
+
+export const roleNameTakenError = (name: string): string => `Já existe uma role "${name}" neste evento. Escolha outro nome.`;
+
+export const roleLimitError = (): string =>
+  `Um evento tem no máximo ${EVENT_ROLES_LIMIT} roles: o Discord não mostra mais botões que isso. Tire uma role antes de adicionar outra.`;
+
+/** Recusa de remover com gente inscrita: diz quantas pessoas precisam ser movidas antes (ME6). */
+export function roleRemoveBlockedError(input: { roleName: string; active: number }): string {
+  const people = input.active === 1 ? "1 pessoa" : `${input.active} pessoas`;
+  const move = input.active === 1 ? "Mova essa pessoa" : `Mova essas ${input.active} pessoas`;
+  return `Há ${people} em ${input.roleName}. ${move} para outra role antes de remover.`;
+}
+
+export const roleRemoveLastError = (): string => "Um evento precisa de pelo menos uma role: adicione outra antes de tirar esta.";
