@@ -1,11 +1,12 @@
 import { loginErrorMessage } from "@albion-hub/shared";
-import { Navigate, useSearchParams } from "react-router";
+import { Navigate, useLocation, useSearchParams } from "react-router";
 import { DISCORD_LOGIN_URL } from "@/auth/api";
 import { useAuth } from "@/auth/AuthProvider";
 import { FullPageStatus } from "@/auth/guards";
 import { Button } from "@/components/ui/button";
 import { Swords } from "lucide-react";
 import { ThemeToggle } from "@/theme/theme";
+import { safeEventPagePath } from "@/lib/events";
 
 function DiscordMark() {
   return (
@@ -19,8 +20,12 @@ export function Login() {
   const { state } = useAuth();
   const [params] = useSearchParams();
   const error = params.get("erro");
+  // Veio de uma página de evento (RequireAuth manda o caminho no `state`): o login volta para ela (TASK-110).
+  const location = useLocation();
+  const from = safeEventPagePath((location.state as { from?: unknown } | null)?.from);
+  const loginUrl = from ? `${DISCORD_LOGIN_URL}?voltar=${encodeURIComponent(from)}` : DISCORD_LOGIN_URL;
 
-  if (state.status === "authenticated") return <Navigate to="/carteira" replace />;
+  if (state.status === "authenticated") return <Navigate to={from ?? "/carteira"} replace />;
   if (state.status === "loading") return <FullPageStatus>Carregando…</FullPageStatus>;
 
   return (
@@ -35,6 +40,8 @@ export function Login() {
         </div>
         <p className="mt-4 text-lg text-muted-foreground">Sua prata dos loot splits da comunidade, com extrato de cada evento e pedido de saque.</p>
 
+        {from && !error && <p className="mt-6 text-lg font-medium">Entre para ver o evento.</p>}
+
         {error && (
           <p role="alert" className="mt-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
             {loginErrorMessage(error)}
@@ -42,7 +49,7 @@ export function Login() {
         )}
 
         <Button asChild className="mt-8 h-11 w-full bg-[#5865f2] text-white hover:bg-[#4752c4]">
-          <a href={DISCORD_LOGIN_URL}>
+          <a href={loginUrl}>
             <DiscordMark />
             Entrar com Discord
           </a>
