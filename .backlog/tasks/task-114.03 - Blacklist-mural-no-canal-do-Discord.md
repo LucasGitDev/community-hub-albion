@@ -1,9 +1,10 @@
 ---
 id: TASK-114.03
 title: 'Blacklist: mural no canal do Discord'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 16:31'
+updated_date: '2026-12-29 01:23'
 labels: []
 milestone: m-12
 dependencies:
@@ -44,3 +45,9 @@ Decisão BL6. Canal informado em DISCORD_BLACKLIST_CHANNEL_ID, opcional.
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+O canal é a fonte do que está publicado: a cada mudança, no boot e a cada 10 minutos, o bot lê as próprias mensagens com marca no rodapé, compara com as entradas ativas e publica, edita ou apaga. Sem tabela nova. Leitura incompleta do canal não publica nada. Situação do mural visível no painel. Entrada sem texto do mural também aparece (BL6).
+<!-- SECTION:PLAN:END -->
