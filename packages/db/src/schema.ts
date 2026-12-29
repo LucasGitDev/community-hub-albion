@@ -559,10 +559,18 @@ export const eventRoleSlots = pgTable(
     buffunfaMin: bigint("buffunfa_min", { mode: "bigint" }).notNull().default(sql`0`),
     buffunfaMax: bigint("buffunfa_max", { mode: "bigint" }).notNull().default(sql`0`),
     buffunfaValue: bigint("buffunfa_value", { mode: "bigint" }).notNull().default(sql`0`),
+    /**
+     * Role tirada do evento depois de criado (TASK-092, ME6). Remover **marca**, nunca apaga: a inscrição
+     * referencia a vaga com `cascade`, então apagar a linha levaria junto o histórico de quem saiu. Null =
+     * a role está na lista viva. O nome fica único só entre as vivas, para poder voltar depois de tirado.
+     */
+    removedAt: timestamp("removed_at", { withTimezone: true }),
   },
   (t) => [
     index("event_role_slots_event_idx").on(t.eventId, t.sortOrder),
-    uniqueIndex("event_role_slots_event_name_idx").on(t.eventId, t.name),
+    uniqueIndex("event_role_slots_event_name_idx")
+      .on(t.eventId, t.name)
+      .where(sql`${t.removedAt} is null`),
     check("event_role_slots_slots_positive", sql`${t.slots} > 0`),
     /**
      * O que o banco ainda garante depois da TASK-072: a faixa continua coerente (é o valor de
