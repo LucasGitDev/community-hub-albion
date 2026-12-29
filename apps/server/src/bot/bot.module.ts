@@ -43,6 +43,7 @@ import { BlacklistMuralBootListener } from "./blacklist-mural-boot.listener.js";
 import { BLACKLIST_ALERT_GATEWAY, DiscordJsBlacklistAlertGateway } from "./blacklist-alert.gateway.js";
 import { BLACKLIST_ALERT_CLOCK, BLACKLIST_ALERT_PUBLIC_URL, BlacklistAlertService } from "./blacklist-alert.service.js";
 import { BlacklistJoinListener } from "./blacklist-join.listener.js";
+import { BlacklistCommand, BlacklistEntryAutocomplete } from "./blacklist.command.js";
 import { DISCORD_BLACKLIST_CHANNEL_ID, DiscordJsBlacklistMuralGateway, MURAL_CHANNEL_GATEWAY } from "./blacklist-mural.gateway.js";
 import { DiscordJsWelcomeGateway, WELCOME_GATEWAY, WELCOME_PUBLIC_URL } from "./welcome-dm.gateway.js";
 import { WelcomeInteractions } from "./welcome-dm.interactions.js";
@@ -179,6 +180,9 @@ export class BotModule {
         { provide: BLACKLIST_ALERT_PUBLIC_URL, useValue: env.PUBLIC_URL ?? null },
         BlacklistAlertService,
         BlacklistJoinListener,
+        // TASK-114.04: /blacklist no Discord (BL8). Chama o BlacklistService do painel; o autocomplete de "tirar" confere o cargo a cada uso.
+        BlacklistCommand,
+        BlacklistEntryAutocomplete,
       ],
       // DISCORD_GUILD_MEMBERS_GATEWAY sai daqui para a limpeza diária (TASK-049) ler a guild com o mesmo cliente.
       // EVENT_SUMMONER sai daqui para o endpoint do painel (TASK-087) chamar o mesmo serviço do menu da call.
