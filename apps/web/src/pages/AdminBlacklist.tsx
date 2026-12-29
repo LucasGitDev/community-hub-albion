@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Loader2, MoreHorizontal, Pencil, Plus, Search, ShieldBan, UserPlus, UserX, X } from "lucide-react";
 import { toast } from "sonner";
-import type { BlacklistEntryView } from "@albion-hub/shared";
+import type { BlacklistEntryView, BlacklistMuralStatusView } from "@albion-hub/shared";
 import { fetchBlacklistEntry, fetchBlacklistPage, type BlacklistPage } from "@/api/blacklist";
 import { errorText } from "@/api/http";
 import { EmptyState, PageHeader, Pill } from "@/components/display";
@@ -12,7 +12,8 @@ import { ListError, ListSkeleton, MoreError, PagedFooter } from "@/components/pa
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { draftFromEntry, identifierLabel, listKey, type BlacklistDraft, type BlacklistStatusFilter } from "@/lib/blacklist";
+import { draftFromEntry, identifierLabel, listKey, muralLine, type BlacklistDraft, type BlacklistStatusFilter } from "@/lib/blacklist";
+import { useBlacklistMural } from "@/lib/use-blacklist-mural";
 import { formatDateTime } from "@/lib/format";
 import { usePagedList, type PagedPage } from "@/lib/use-paged-list";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,7 @@ function draftFromRemoved(entry: BlacklistEntryView): BlacklistDraft {
  */
 export function AdminBlacklist() {
   const location = useLocation();
+  const muralStatus = useBlacklistMural();
   const navigate = useNavigate();
   const state = (location.state ?? null) as { prefill?: BlacklistDraft; returnTo?: string } | null;
   // Vindo de "Adicionar à blacklist" na linha de um membro: abre o cadastro com nick, @ e ids que o painel conhece.
@@ -140,6 +142,8 @@ export function AdminBlacklist() {
           </Button>
         }
       />
+
+      <MuralStatusLine status={muralStatus} />
 
       {pending && !modal && (
         <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3 text-sm">
@@ -476,4 +480,10 @@ function EntryActions({ entry, onEdit, onRemove, onReadd }: { entry: BlacklistEn
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** Linha discreta com a situação do mural (TASK-114.03). Erro usa a cor de destaque; o resto fica em texto comum. */
+function MuralStatusLine({ status }: { status: BlacklistMuralStatusView | null }) {
+  const line = muralLine(status);
+  return <p className={cn("-mt-2 mb-4 break-words text-xs", line.tone === "danger" ? "text-destructive" : "text-muted-foreground")}>{line.text}</p>;
 }

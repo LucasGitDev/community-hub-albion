@@ -1,4 +1,5 @@
-import { blacklistIdentifierInputSchema, type BanBlacklistView, type BlacklistIdentifierKind } from "@albion-hub/shared";
+import { blacklistIdentifierInputSchema, type BanBlacklistView, type BlacklistIdentifierKind, type BlacklistMuralStatusView } from "@albion-hub/shared";
+import { formatDateTime } from "@/lib/format";
 import type { BlacklistConflict } from "@/api/blacklist";
 
 /**
@@ -151,3 +152,38 @@ export function withPendingIdentifier(
   }
   return { ok: true, draft: { ...draft, identifiers: [...draft.identifiers, { kind, value: clean }] } };
 }
+
+/**
+ * Frases que dependem da situação do mural (TASK-114.03). Num lugar só: a linha da tela e os três diálogos leem daqui.
+ * Com a situação ainda não carregada (`null`), nenhuma frase afirma que o mural está ligado ou desligado.
+ */
+export type MuralTone = "neutral" | "success" | "danger";
+
+/** Linha discreta da tela com a situação do mural. */
+export function muralLine(status: BlacklistMuralStatusView | null): { tone: MuralTone; text: string } {
+  if (!status) return { tone: "neutral", text: "Situação do mural indisponível agora." };
+  if (status.state === "off") return { tone: "neutral", text: `Mural desligado. ${status.reason}` };
+  if (status.state === "pending") return { tone: "neutral", text: "Mural: a primeira sincronização ainda não terminou." };
+  if (status.state === "ok") {
+    return { tone: "success", text: `Mural ligado: ${status.count} ${status.count === 1 ? "pessoa" : "pessoas"} no canal, sincronizado às ${formatDateTime(status.syncedAt)}.` };
+  }
+  const lastOk = status.lastOkAt ? `; última sincronização que deu certo às ${formatDateTime(status.lastOkAt)}` : "; nenhuma sincronização deu certo ainda";
+  return { tone: "danger", text: `Mural com erro. ${status.reason} Última tentativa às ${formatDateTime(status.lastAttemptAt)}${lastOk}.` };
+}
+
+/** Texto abaixo do campo "Texto do mural" e nos resumos de banimento e edição. */
+export function muralTextHint(status: BlacklistMuralStatusView | null): string {
+  if (!status) return "Outras pessoas veem este texto no mural do Discord quando ele estiver ligado.";
+  if (status.state === "off") return "O mural está desligado: este texto não aparece no Discord até ele ser ligado.";
+  if (status.state === "ok") return "Outras pessoas veem este texto no mural do Discord. Quem vê o canal também vê o nome e os nicks do jogo, mesmo sem texto.";
+  return "Outras pessoas veem este texto no mural do Discord quando o mural estiver funcionando.";
+}
+
+/** Linha "O que sai com ela" do diálogo de tirar, quando a entrada tem texto do mural. */
+export function muralRemoveHint(status: BlacklistMuralStatusView | null): string {
+  if (!status) return "O texto do mural. Sai do canal quando o mural sincronizar.";
+  if (status.state === "off") return "O texto do mural. O mural está desligado, então nada foi publicado.";
+  if (status.state === "ok") return "O texto do mural. A mensagem da pessoa sai do canal logo depois de tirar.";
+  return "O texto do mural. Sai do canal quando o mural sincronizar.";
+}
+
