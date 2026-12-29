@@ -326,10 +326,11 @@ export interface LootSplitReversalPreviewPersonDto {
   creditSilver: string;
   /** Pago no jogo ainda ativo que volta à carteira (zero quando já foi sacado ou nunca foi pago no jogo). */
   paidInGameSilver: string;
-  balanceSilver: string;
-  balanceAfterSilver: string;
-  /** Saques na fila que já reservam prata da carteira. Se o estorno deixa menos que isto, a prata sai sem saldo. */
-  pendingWithdrawalSilver: string;
+  /** `null` quando quem lê não tem `wallets:view` (TASK-052.02): a prévia não devolve saldo de ninguém. */
+  balanceSilver: string | null;
+  balanceAfterSilver: string | null;
+  /** Saques na fila que já reservam prata da carteira. Se o estorno deixa menos que isto, a prata sai sem saldo. `null` sem `wallets:view`. */
+  pendingWithdrawalSilver: string | null;
 }
 
 export interface LootSplitReversalPreviewDto {

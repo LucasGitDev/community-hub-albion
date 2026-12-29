@@ -1,5 +1,5 @@
 import { AbilityBuilder, createMongoAbility, subject as caslSubject, type ForcedSubject, type MongoAbility } from "@casl/ability";
-import { CAPABILITY_BY_NAME, CAPABILITY_SETS } from "./capabilities.js";
+import { CAPABILITY_BY_NAME } from "./capabilities.js";
 import type { Role } from "./roles.js";
 
 /**
@@ -72,6 +72,11 @@ interface SubjectFields {
    * `manage` de evento ou de split conceder junto. Perguntar por `canMarkPaidInGame`.
    */
   InGamePayment: Record<never, never>;
+  /**
+   * Extrato da guilda, com o saldo e o nome de todos (TASK-099, TASK-052.02 item 10). Subject próprio e não
+   * `Wallet`: `withdrawals:open` lê carteira para mostrar o saldo de quem vai sacar, e não pode abrir o extrato inteiro.
+   */
+  GuildLedger: Record<never, never>;
 }
 
 export type SubjectType = keyof SubjectFields | "all";
@@ -82,9 +87,13 @@ export type AppAbility = MongoAbility<[Action, Subjects]>;
 
 export interface AbilityUser {
   id: string;
+  /** Papéis da pessoa. Só `member` e `admin` decidem por papel; `caller` e `staff` são marcas (TASK-052.02). */
   roles: readonly Role[];
-  /** Capacidades concedidas à pessoa, além das dos papéis (PF1). Nome desconhecido é ignorado (PF6). */
-  capabilities?: readonly string[];
+  /**
+   * Capacidades gravadas por pessoa (PF1). Obrigatório de propósito: quem chama tem de ler do banco, e o
+   * compilador aponta cada chamada que esquecer. Nome desconhecido é ignorado (PF6). Sem papel, não vale nada.
+   */
+  capabilities: readonly string[];
 }
 
 export function defineAbilityFor(user: AbilityUser): AppAbility {
@@ -110,12 +119,10 @@ export function defineAbilityFor(user: AbilityUser): AppAbility {
     can("cancel", "ShopOrder", own);
   }
 
-  const granted = new Set<string>([
-    ...(roles.has("caller") ? CAPABILITY_SETS.caller : []),
-    ...(roles.has("staff") ? CAPABILITY_SETS.staff : []),
-    ...(user.capabilities ?? []),
-  ]);
-  for (const name of granted) CAPABILITY_BY_NAME.get(name)?.grant(can, user.id);
+  // Capacidade gravada só vale para quem tem papel (a base do membro, ou admin). Sem papel, nada.
+  if (roles.size > 0) {
+    for (const name of new Set(user.capabilities)) CAPABILITY_BY_NAME.get(name)?.grant(can, user.id);
+  }
 
   if (roles.has("admin")) {
     // Admin gerencia tudo, inclusive papéis (TASK-011).
@@ -150,6 +157,9 @@ export const canSettleAnyEvent = (ability: AppAbility): boolean => ability.can("
 
 /** Enxerga saque dos outros. A regra do membro é presa ao próprio `userId`, que nunca é vazio. */
 export const canReadAnyWithdrawal = (ability: AppAbility): boolean => ability.can("read", asSubject("Withdrawal", { userId: "" }));
+
+/** Extrato da guilda (TASK-099): quem lê qualquer carteira lê o extrato. `withdrawals:open` não basta (item 10). */
+export const canReadGuildLedger = (ability: AppAbility): boolean => ability.can("read", "GuildLedger");
 
 /**
  * Enxerga carteira dos outros, sem condição de dono (extrato geral da guilda, TASK-099). Mesmo modelo de

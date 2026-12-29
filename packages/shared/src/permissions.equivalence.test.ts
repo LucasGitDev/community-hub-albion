@@ -1,7 +1,11 @@
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { asSubject, defineAbilityFor, type AbilityUser, type Action, type AppAbility, type SubjectType } from "./permissions.js";
+import { CAPABILITY_SETS } from "./capabilities.js";
 import type { Role } from "./roles.js";
+
+/** Capacidades que os conjuntos caller e staff davam antes: a pessoa do teste recebe as mesmas. */
+const capsOf = (roles: readonly string[]): string[] => roles.flatMap((r) => (r === "caller" || r === "staff" ? [...CAPABILITY_SETS[r]] : []));
 
 /**
  * TASK-052.01 (PF4): as capacidades não podem mudar o que ninguém já podia. A referência é a função de
@@ -34,6 +38,8 @@ function legacyAbilityFor(user: AbilityUser): AppAbility {
   if (roles.has("staff")) {
     can("manage", ["Event", "EventTemplate", "LootSplit", "MemberRequest"]);
     can("read", ["Wallet", "Withdrawal"]);
+    // Extrato da guilda: antes era `read Wallet` sem condição; agora é o subject GuildLedger (TASK-052.02, item 10).
+    can("read", "GuildLedger");
     can(["approve", "reject", "settle"], "Withdrawal");
     can("createFor", "Withdrawal");
     can("ban", "Ban");
@@ -57,7 +63,7 @@ const ACTIONS = Object.keys({
 
 const SUBJECTS = Object.keys({
   all: 1, Wallet: 1, Withdrawal: 1, Event: 1, EventTemplate: 1, LootSplit: 1, MemberRequest: 1, UserRole: 1,
-  Ban: 1, MemberProfile: 1, ShopItem: 1, ShopOrder: 1, Referral: 1, InGamePayment: 1, Blacklist: 1,
+  Ban: 1, MemberProfile: 1, ShopItem: 1, ShopOrder: 1, Referral: 1, InGamePayment: 1, Blacklist: 1, GuildLedger: 1,
 } satisfies Record<SubjectType, 1>) as SubjectType[];
 
 const ME = "u-me";
@@ -99,7 +105,7 @@ const PROFILES: [string, Role[], readonly string[]][] = [
 
 describe("equivalência com as permissões de antes do catálogo (TASK-052.01, AC#2)", () => {
   it.each(PROFILES)("%s: só ganha o que está listado", (_name, roles, gained) => {
-    const user: AbilityUser = { id: ME, roles };
+    const user: AbilityUser = { id: ME, roles, capabilities: capsOf(roles) };
     const before = table(legacyAbilityFor(user));
     const after = table(defineAbilityFor(user));
     expect(after).toHaveLength(ACTIONS.length * SUBJECTS.length * WHO.length);
