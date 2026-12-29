@@ -453,6 +453,13 @@ export const events = pgTable(
      * não muda mais — o ledger é imutável e não haveria como refazer o pagamento (F6-9).
      */
     buffunfaPaidAt: timestamp("buffunfa_paid_at", { withTimezone: true }),
+    /**
+     * Regra da presença de quem ficou na espera (ME9, TASK-115). `false` (default) = a regra nova: quem
+     * estava na espera e nunca foi aceito conta 0% no acerto e na Buffunfa, salvo edição do caller.
+     * `true` = a regra antiga, em que a espera contava a presença medida. A migration 0037 marca `true`
+     * todo evento que já estava finalizado, para que rascunho e recibo de Buffunfa já criados não mudem.
+     */
+    waitlistPresenceCounts: boolean("waitlist_presence_counts").notNull().default(false),
     /** Motivo que o caller/staff escreveu ao cancelar (TASK-025); o inscrito lê no embed e no painel. */
     cancelReason: text("cancel_reason"),
     createdAt: createdAt(),

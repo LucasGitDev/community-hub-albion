@@ -260,6 +260,13 @@
       "when": 1798502807769,
       "tag": "0036_nick_sync_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798504650938,
+      "tag": "0037_waitlist_presence_counts",
+      "breakpoints": true
     }
   ]
 }
