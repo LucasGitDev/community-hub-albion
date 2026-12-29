@@ -101,5 +101,8 @@ test("recibo pago mostra a presença editada depois do pagamento e quem não rec
   await expect(ficou.getByText("0 BUF")).toBeVisible();
   // Pago: não há botão de pagar nem campo de valor por role.
   await expect(buffunfa.getByRole("button", { name: "Pagar Buffunfa" })).toHaveCount(0);
+  // Em 390 a coluna de Buffunfa cabe inteira: o valor pago não pode ficar cortado na borda.
+  const tabela = buffunfa.getByRole("table");
+  expect(await tabela.evaluate((el) => el.getBoundingClientRect().width - el.parentElement!.clientWidth)).toBeLessThanOrEqual(0.5);
   await snap(page, `buffunfa-recibo-${tag()}`);
 });

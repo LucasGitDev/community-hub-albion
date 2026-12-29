@@ -348,7 +348,7 @@ function AttendanceTable({ dto }: { dto: EventAttendanceDto }) {
             <TableHead className="w-full">Participante</TableHead>
             <TableHead className="hidden text-right sm:table-cell">Tempo na call</TableHead>
             {/* Pago: o valor é o do lançamento, e a presença é a de agora, que pode ter mudado desde então. */}
-            <TableHead className="text-right">{dto.paidAt ? "Presença atual" : "Presença"}</TableHead>
+            <TableHead className="px-2 text-right whitespace-normal sm:px-3 sm:whitespace-nowrap">{dto.paidAt ? "Presença atual" : "Presença"}</TableHead>
             <TableHead className="text-right">Buffunfa</TableHead>
           </TableRow>
         </TableHeader>
