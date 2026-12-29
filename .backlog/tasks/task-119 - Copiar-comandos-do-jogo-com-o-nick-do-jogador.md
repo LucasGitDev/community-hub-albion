@@ -1,9 +1,10 @@
 ---
 id: TASK-119
 title: Copiar comandos do jogo com o nick do jogador
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29 03:12'
+updated_date: '2026-12-29 03:18'
 labels: []
 dependencies: []
 documentation:
