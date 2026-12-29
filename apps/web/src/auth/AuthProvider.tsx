@@ -13,6 +13,7 @@ export interface CurrentUser {
   avatar: string | null;
   initials: string;
   roles: Me["roles"];
+  capabilities: Me["capabilities"];
 }
 
 type AuthState =
@@ -31,7 +32,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function toCurrentUser(me: Me): CurrentUser {
   const nick = me.user.displayName || me.user.username;
-  return { id: me.user.id, discordId: me.user.discordId, nick, username: me.user.username, avatar: me.user.avatar, initials: nick.slice(0, 2).toUpperCase(), roles: me.roles };
+  return { id: me.user.id, discordId: me.user.discordId, nick, username: me.user.username, avatar: me.user.avatar, initials: nick.slice(0, 2).toUpperCase(), roles: me.roles, capabilities: me.capabilities };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -45,7 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!me) return setState({ status: "anonymous" });
         const user = toCurrentUser(me);
         // Mesmas regras CASL da API (packages/shared). A API continua sendo a autoridade.
-        setState({ status: "authenticated", user, ability: defineAbilityFor({ id: user.id, roles: user.roles }) });
+        setState({ status: "authenticated", user, ability: defineAbilityFor({ id: user.id, roles: user.roles, capabilities: user.capabilities }) });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;

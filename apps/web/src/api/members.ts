@@ -11,6 +11,8 @@ export interface AdminMember {
   gameNick: string | null;
   guildTag: string | null;
   roles: Role[];
+  /** Alvo protegido de banir e desbanir (TASK-052.02): admin ou com capacidade fora do conjunto Caller. */
+  protected: boolean;
   createdAt: string;
   albion: { status: string | null; playerId: string | null; guildName: string | null; checkedAt: string | null };
   /** Banimento vigente (TASK-050); `null` = conta ativa. `roles`: cargos guardados no banimento (TASK-113), vazio em banido antigo. */

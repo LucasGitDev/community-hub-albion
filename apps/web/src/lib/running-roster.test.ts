@@ -1,7 +1,11 @@
+import { CAPABILITY_SETS } from "@albion-hub/shared";
 import { canManageAnyEvent, defineAbilityFor, type EventDto, type EventStatus } from "@albion-hub/shared";
 import { describe, expect, it } from "vitest";
 import type { RoleView } from "./events";
 import { addFeeLabel, addSearchEmptyText, allRolesFull, CALL_ONLY_HINT, canEditRunningRoster, chargeButtonLabel, chargeTitle, feeAmount, hasChangeTargets, needsConfirmation, removeLines, runningTargets, searchTerm, waitlistBand } from "./running-roster";
+
+/** Capacidades que os conjuntos caller e staff davam antes (TASK-052.02): o teste monta a pessoa com elas. */
+const capsOf = (roles: readonly string[]): string[] => roles.flatMap((r) => (r === "caller" || r === "staff" ? [...CAPABILITY_SETS[r]] : []));
 
 const CALLER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -32,7 +36,7 @@ const role = (slotId: string, name: string, full: boolean): RoleView => ({
   myPosition: 0,
 });
 
-const ability = (roles: ("member" | "caller" | "staff")[], id = CALLER) => defineAbilityFor({ id, roles });
+const ability = (roles: ("member" | "caller" | "staff")[], id = CALLER) => defineAbilityFor({ id, roles, capabilities: capsOf(roles) });
 
 describe("canEditRunningRoster", () => {
   it("dono e staff editam a lista só com o evento em andamento", () => {
@@ -166,8 +170,8 @@ describe("adicionar pessoa: quem só conduz só acha quem está na call (TASK-09
   });
 
   it("a tela decide callOnly pela permissão: caller só não é staff; caller que é staff não é só caller", () => {
-    expect(!canManageAnyEvent(defineAbilityFor({ id: CALLER, roles: ["member", "caller"] }))).toBe(true);
-    expect(!canManageAnyEvent(defineAbilityFor({ id: CALLER, roles: ["member", "caller", "staff"] }))).toBe(false);
-    expect(!canManageAnyEvent(defineAbilityFor({ id: OTHER, roles: ["member", "admin"] }))).toBe(false);
+    expect(!canManageAnyEvent(defineAbilityFor({ id: CALLER, roles: ["member", "caller"], capabilities: capsOf(["member", "caller"]) }))).toBe(true);
+    expect(!canManageAnyEvent(defineAbilityFor({ id: CALLER, roles: ["member", "caller", "staff"], capabilities: capsOf(["member", "caller", "staff"]) }))).toBe(false);
+    expect(!canManageAnyEvent(defineAbilityFor({ id: OTHER, roles: ["member", "admin"], capabilities: capsOf(["member", "admin"]) }))).toBe(false);
   });
 });

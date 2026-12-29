@@ -341,10 +341,12 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
   const returned = preview ? BigInt(preview.totalPaidInGameSilver) : 0n;
   // O que de fato sai das carteiras: o crédito menos o pago no jogo que volta (já estava fora da carteira).
   const net = total - returned;
-  const behind = people.filter((p) => BigInt(p.balanceAfterSilver) < 0n);
+  // Sem `wallets:view` a prévia não traz saldo (null): o diálogo continua sem a coluna e sem os avisos de saldo.
+  const withBalances = people.every((p) => p.balanceAfterSilver !== null);
+  const behind = withBalances ? people.filter((p) => BigInt(p.balanceAfterSilver ?? 0) < 0n) : [];
   // Saque pendente reserva prata da carteira, mas a aprovação não reconfere saldo: se o estorno deixa menos
   // do que a fila pede, a prata sai sem lastro. Não cancelamos nada aqui; a staff recusa o pedido.
-  const queued = people.filter((p) => BigInt(p.pendingWithdrawalSilver) > 0n && BigInt(p.balanceAfterSilver) - BigInt(p.pendingWithdrawalSilver) < 0n);
+  const queued = withBalances ? people.filter((p) => BigInt(p.pendingWithdrawalSilver ?? 0) > 0n && BigInt(p.balanceAfterSilver ?? 0) - BigInt(p.pendingWithdrawalSilver ?? 0) < 0n) : [];
   const ready = preview !== null && reason.trim().length >= 3;
 
   async function submit() {
@@ -424,7 +426,7 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
               <div className="overflow-hidden rounded-xl border text-sm">
                 <ul className="max-h-48 divide-y overflow-y-auto">
                   {people.map((p) => {
-                    const after = BigInt(p.balanceAfterSilver);
+                    const after = p.balanceAfterSilver === null ? null : BigInt(p.balanceAfterSilver);
                     return (
                       <li key={p.userId} className="flex items-start justify-between gap-3 px-3 py-2">
                         <span className="min-w-0 space-y-0.5">
@@ -439,10 +441,12 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
                             )}
                           </span>
                         </span>
-                        <span className="shrink-0 text-right">
-                          <span className="block text-xs text-muted-foreground">saldo depois</span>
-                          <Amount currency="silver" value={after} signed={after !== 0n} className={cn("font-semibold", after < 0n && "text-destructive")} />
-                        </span>
+                        {after !== null && (
+                          <span className="shrink-0 text-right">
+                            <span className="block text-xs text-muted-foreground">saldo depois</span>
+                            <Amount currency="silver" value={after} signed={after !== 0n} className={cn("font-semibold", after < 0n && "text-destructive")} />
+                          </span>
+                        )}
                       </li>
                     );
                   })}
@@ -457,7 +461,7 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
                     <ul className="space-y-0.5">
                       {behind.map((p) => (
                         <li key={p.userId} className="break-words [overflow-wrap:anywhere]">
-                          {p.nick ?? "Sem nome"} fica devendo <Amount currency="silver" value={-BigInt(p.balanceAfterSilver)} className="inline font-semibold" /> — o saldo não cobre esta leva.
+                          {p.nick ?? "Sem nome"} fica devendo <Amount currency="silver" value={-BigInt(p.balanceAfterSilver ?? 0)} className="inline font-semibold" /> — o saldo não cobre esta leva.
                         </li>
                       ))}
                     </ul>
@@ -473,7 +477,7 @@ export function ReverseSplitDialog({ eventId, splitId, index, onClose, onDone }:
                     <ul className="space-y-0.5">
                       {queued.map((p) => (
                         <li key={p.userId} className="break-words [overflow-wrap:anywhere]">
-                          {p.nick ?? "Sem nome"} tem saque de <Amount currency="silver" value={BigInt(p.pendingWithdrawalSilver)} className="inline font-semibold" /> na fila. Recuse o pedido, senão a prata sai sem saldo.
+                          {p.nick ?? "Sem nome"} tem saque de <Amount currency="silver" value={BigInt(p.pendingWithdrawalSilver ?? 0)} className="inline font-semibold" /> na fila. Recuse o pedido, senão a prata sai sem saldo.
                         </li>
                       ))}
                     </ul>

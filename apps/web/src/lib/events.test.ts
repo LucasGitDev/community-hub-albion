@@ -1,4 +1,4 @@
-import { defineAbilityFor, type EventDto, type EventOccupancyDto, type EventSignupDto, type EventStatus } from "@albion-hub/shared";
+import { CAPABILITY_SETS, defineAbilityFor, type EventDto, type EventOccupancyDto, type EventSignupDto, type EventStatus } from "@albion-hub/shared";
 import { describe, expect, it } from "vitest";
 import {
   availableTransitions,
@@ -67,7 +67,8 @@ const signup = (over: Partial<EventSignupDto> = {}): EventSignupDto => ({
   ...over,
 });
 
-const ability = (roles: ("member" | "caller" | "staff")[], id = CALLER) => defineAbilityFor({ id, roles });
+const ability = (roles: ("member" | "caller" | "staff")[], id = CALLER) =>
+  defineAbilityFor({ id, roles, capabilities: roles.flatMap((r) => (r === "caller" || r === "staff" ? [...CAPABILITY_SETS[r]] : [])) });
 
 describe("groupEvents", () => {
   it("separa o que está rolando, o que aceita inscrição, o que vem depois e o histórico (AC#1)", () => {
