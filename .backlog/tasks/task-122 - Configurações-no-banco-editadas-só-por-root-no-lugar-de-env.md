@@ -1,9 +1,10 @@
 ---
 id: TASK-122
 title: 'Configurações no banco, editadas só por root, no lugar de env'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29 20:31'
+updated_date: '2026-12-29 20:32'
 labels:
   - api
   - web
@@ -45,3 +46,9 @@ Regra do usuário em 2026-12-29: como na albion-tesouraria, o hub não usa env p
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Tabela e catálogo de configurações, com leitura em memória. 2. Bot e serviços leem na hora do uso. 3. Primeiro boot copia o que está na env. 4. API só de admin, com validação no Discord e avisos. 5. Tela Configurações, só computador.
+<!-- SECTION:PLAN:END -->
