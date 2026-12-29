@@ -150,15 +150,15 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     const slotId = await slotIdOf(event.id, "Tank");
     const valueOf = async (name: string) => (await getEvent(handle.db, event.id))!.roles.find((r) => r.name === name)!.buffunfaValue;
 
-    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 40n)).toEqual({ ok: true, roles: 1 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 40n)).toMatchObject({ ok: true, roles: 1 });
     expect(await valueOf("Tank")).toBe("40");
     // Acima do máximo da faixa do template (40) e abaixo do mínimo (10): os dois passam agora.
-    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 900n)).toEqual({ ok: true, roles: 1 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 900n)).toMatchObject({ ok: true, roles: 1 });
     expect(await valueOf("Tank")).toBe("900");
-    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 3n)).toEqual({ ok: true, roles: 1 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 3n)).toMatchObject({ ok: true, roles: 1 });
     expect(await valueOf("Tank")).toBe("3");
     // O teto do sistema continua recusando, e a recusa não deixa rastro.
-    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, BUFFUNFA_ROLE_MAX)).toEqual({ ok: true, roles: 1 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, BUFFUNFA_ROLE_MAX)).toMatchObject({ ok: true, roles: 1 });
     expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, BUFFUNFA_ROLE_MAX + 1n)).toEqual({ ok: false, reason: "above_max" });
     expect(await valueOf("Tank")).toBe(BUFFUNFA_ROLE_MAX.toString());
     expect(await setEventRoleBuffunfa(handle.db, event.id, crypto.randomUUID(), 5n)).toEqual({ ok: false, reason: "not_found" });
@@ -171,15 +171,15 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     // Ponto de partida: as duas roles saem do template com valores **diferentes** (10 e 0).
     expect(await valuesOf()).toEqual({ Tank: "10", Healer: "0" });
 
-    expect(await setEventRoleBuffunfa(handle.db, event.id, null, 77n)).toEqual({ ok: true, roles: 2 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, null, 77n)).toMatchObject({ ok: true, roles: 2 });
     expect(await valuesOf()).toEqual({ Tank: "77", Healer: "77" });
 
     // Depois do lote, o tank continua editável sozinho — é o gesto de preencher vaga escassa.
-    expect(await setEventRoleBuffunfa(handle.db, event.id, await slotIdOf(event.id, "Tank"), 120n)).toEqual({ ok: true, roles: 1 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, await slotIdOf(event.id, "Tank"), 120n)).toMatchObject({ ok: true, roles: 1 });
     expect(await valuesOf()).toEqual({ Tank: "120", Healer: "77" });
 
     // E um lote novo por cima reescreve tudo de novo, inclusive o ajuste individual.
-    expect(await setEventRoleBuffunfa(handle.db, event.id, null, 5n)).toEqual({ ok: true, roles: 2 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, null, 5n)).toMatchObject({ ok: true, roles: 2 });
     expect(await valuesOf()).toEqual({ Tank: "5", Healer: "5" });
 
     // O teto do sistema também vale no lote, e recusar não move role nenhuma.
@@ -196,7 +196,7 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     expect([healer.buffunfaMin, healer.buffunfaMax, healer.buffunfaValue]).toEqual(["0", "0", "0"]);
     await voice(membro.discordId, "chan-zerado", startedAt, new Date(startedAt.getTime() + HOUR));
 
-    expect(await setEventRoleBuffunfa(handle.db, event.id, null, 60n)).toEqual({ ok: true, roles: 2 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, null, 60n)).toMatchObject({ ok: true, roles: 2 });
     const preview = (await previewEventAttendance(handle.db, event.id))!;
     expect(preview.rows.find((r) => r.userId === membro.id)!.skip).toBeNull();
     expect(preview.total).toBe(60n);
@@ -253,7 +253,7 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
 
     // O valor sobe **depois** das inscrições: quem entrou antes recebe o valor do fechamento (F6-9).
     const slotId = await slotIdOf(event.id, "Tank");
-    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 35n)).toEqual({ ok: true, roles: 1 });
+    expect(await setEventRoleBuffunfa(handle.db, event.id, slotId, 35n)).toMatchObject({ ok: true, roles: 1 });
 
     const preview = (await previewEventAttendance(handle.db, event.id))!;
     expect(preview.measured).toBe(true);
@@ -452,5 +452,67 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     const created = await createLootSplit(handle.db, { eventId: event.id, totalSilver: 1_000n, fee: { type: "percent", value: 0n }, createdBy: owner.id });
     if (!created.ok) throw new Error(created.reason);
     expect(created.split.lines.find((l) => l.discordUserId === membro.discordId)).toMatchObject({ presenceBp: 5_000 });
+  });
+
+  /** Evento parado no estado pedido, criado pelo caller. Não paga nada: só serve de cenário para o prêmio. */
+  const eventIn = async (owner: string, status: "draft" | "open" | "closed" | "running" | "finished" | "cancelled" | "archived"): Promise<string> => {
+    const created = await createEvent(handle.db, { templateId, name: `Evento ${++seq}`, description: null, startsAt: null, signupsCloseAt: null, ownerUserId: owner, createdBy: owner });
+    if (!created.ok) throw new Error(created.reason);
+    const id = created.event.id;
+    const path: Record<typeof status, string[]> = {
+      draft: [],
+      open: ["open"],
+      closed: ["open", "closed"],
+      running: ["open", "running"],
+      finished: ["open", "running", "finished"],
+      cancelled: ["cancelled"],
+      archived: ["open", "running", "finished", "archived"],
+    };
+    for (const step of path[status]) {
+      const moved = await applyEventTransition(handle.db, id, step as never);
+      if (!moved.ok) throw new Error(`não foi para ${step}`);
+    }
+    return id;
+  };
+
+  it("devolve só as roles cujo valor mudou, com antes e depois; valor igual não é mudança (TASK-090, ME1)", async () => {
+    const owner = await nextUser();
+    const { event } = await finishedEvent(owner.id, "chan-troca");
+    // Lote: Tank saía de 10 e Healer de 0, então as duas mudam.
+    const lote = await setEventRoleBuffunfa(handle.db, event.id, null, 77n);
+    expect(lote).toMatchObject({ ok: true, roles: 2 });
+    if (!lote.ok) throw new Error("lote");
+    expect(lote.changes.map((c) => [c.name, c.before, c.after]).sort()).toEqual([
+      ["Healer", 0n, 77n],
+      ["Tank", 10n, 77n],
+    ]);
+    // Mesmo valor na role: a operação é aceita, mas nenhuma role mudou de verdade.
+    const tankSlot = await slotIdOf(event.id, "Tank");
+    expect(await setEventRoleBuffunfa(handle.db, event.id, tankSlot, 77n)).toMatchObject({ ok: true, roles: 1, changes: [] });
+    // Individual com valor novo: uma role, com o anterior 77.
+    const um = await setEventRoleBuffunfa(handle.db, event.id, tankSlot, 120n);
+    expect(um).toMatchObject({ ok: true, roles: 1 });
+    if (!um.ok) throw new Error("um");
+    expect(um.changes).toEqual([{ slotId: tankSlot, name: "Tank", before: 77n, after: 120n }]);
+  });
+
+  it("o prêmio muda em rascunho, aberto, fechado, em andamento e finalizado, até pagar (TASK-090, ME1)", async () => {
+    const owner = await nextUser();
+    for (const status of ["draft", "open", "closed", "running", "finished"] as const) {
+      const id = await eventIn(owner.id, status);
+      const result = await setEventRoleBuffunfa(handle.db, id, null, 33n);
+      expect(result, status).toMatchObject({ ok: true, roles: 2 });
+      expect((await getEvent(handle.db, id))!.roles.map((r) => r.buffunfaValue)).toEqual(["33", "33"]);
+    }
+  });
+
+  it("cancelado e arquivado recusam com not_editable e não mudam nada (TASK-090, ME1)", async () => {
+    const owner = await nextUser();
+    const cancelado = await eventIn(owner.id, "cancelled");
+    const arquivado = await eventIn(owner.id, "archived");
+    expect(await setEventRoleBuffunfa(handle.db, cancelado, null, 9n)).toEqual({ ok: false, reason: "not_editable", status: "cancelled" });
+    expect(await setEventRoleBuffunfa(handle.db, arquivado, null, 9n)).toEqual({ ok: false, reason: "not_editable", status: "archived" });
+    expect((await getEvent(handle.db, cancelado))!.roles.map((r) => r.buffunfaValue)).toEqual(["10", "0"]);
+    expect((await getEvent(handle.db, arquivado))!.roles.map((r) => r.buffunfaValue)).toEqual(["10", "0"]);
   });
 });

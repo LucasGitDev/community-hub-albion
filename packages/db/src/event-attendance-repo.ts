@@ -5,8 +5,10 @@ import {
   attendanceRows,
   attendanceTotal,
   isBuffunfaValue,
+  roleBuffunfaEditable,
   type AttendanceRow,
   type BuffunfaRange,
+  type EventStatus,
   type ReceiptCredit,
   type SplitPresenceDto,
 } from "@albion-hub/shared";
@@ -70,7 +72,19 @@ export async function listEventRoleBuffunfa(db: Reader, eventId: string): Promis
   return rows;
 }
 
-export type SetEventRoleBuffunfaResult = { ok: true; roles: number } | { ok: false; reason: "not_found" | "above_max" | "already_paid" };
+/** Uma role cujo valor mudou nesta operação: o que estava gravado e o que ficou. Valor igual não entra. */
+export interface RoleBuffunfaChange {
+  slotId: string;
+  name: string;
+  before: bigint;
+  after: bigint;
+}
+
+export type SetEventRoleBuffunfaResult =
+  | { ok: true; roles: number; changes: RoleBuffunfaChange[] }
+  | { ok: false; reason: "not_found" | "above_max" | "already_paid" }
+  /** Cancelado ou arquivado: o status vai junto para o serviço dizer a frase certa. */
+  | { ok: false; reason: "not_editable"; status: EventStatus };
 
 /**
  * Troca o valor de Buffunfa das roles do evento até o fechamento (AC#1, AC#2, AC#3).
@@ -88,15 +102,19 @@ export type SetEventRoleBuffunfaResult = { ok: true; roles: number } | { ok: fal
  */
 export async function setEventRoleBuffunfa(db: Database, eventId: string, slotId: string | null, value: bigint): Promise<SetEventRoleBuffunfaResult> {
   return db.transaction(async (tx) => {
-    const [event] = await tx.select({ paidAt: events.buffunfaPaidAt }).from(events).where(eq(events.id, eventId)).for("update");
+    const [event] = await tx.select({ status: events.status, paidAt: events.buffunfaPaidAt }).from(events).where(eq(events.id, eventId)).for("update");
     if (!event) return { ok: false as const, reason: "not_found" as const };
+    // Cancelado e arquivado recusam antes de tudo: lidos com a linha travada, não no DTO da rota (TASK-090, ME1).
+    if (!roleBuffunfaEditable(event.status)) return { ok: false as const, reason: "not_editable" as const, status: event.status };
     if (event.paidAt) return { ok: false as const, reason: "already_paid" as const };
     if (!isBuffunfaValue(value)) return { ok: false as const, reason: "above_max" as const };
     const target = slotId === null ? eq(eventRoleSlots.eventId, eventId) : and(eq(eventRoleSlots.id, slotId), eq(eventRoleSlots.eventId, eventId));
+    const before = await tx.select({ id: eventRoleSlots.id, name: eventRoleSlots.name, value: eventRoleSlots.buffunfaValue }).from(eventRoleSlots).where(target);
     const updated = await tx.update(eventRoleSlots).set({ buffunfaValue: value }).where(target).returning({ id: eventRoleSlots.id });
     // Lote sem role nenhuma é evento vazio, não erro: só o ajuste individual precisa achar a vaga.
     if (updated.length === 0 && slotId !== null) return { ok: false as const, reason: "not_found" as const };
-    return { ok: true as const, roles: updated.length };
+    const changes = before.filter((r) => r.value !== value).map((r) => ({ slotId: r.id, name: r.name, before: r.value, after: value }));
+    return { ok: true as const, roles: updated.length, changes };
   });
 }
 
