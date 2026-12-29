@@ -83,7 +83,7 @@ export function StaffMembers() {
         </div>
       )}
       {requests && (
-        <h2 id={NICK_QUEUE_HEADING_ID} tabIndex={-1} className="mb-2 text-lg font-semibold focus:outline-none">
+        <h2 id={NICK_QUEUE_HEADING_ID} tabIndex={-1} className="mb-2 rounded-sm text-lg font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Pedidos para conferir
         </h2>
       )}

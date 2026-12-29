@@ -1,6 +1,6 @@
-import { NICK_SYNC_ACTION_LABELS, nickSyncOutcomeText, type NickSyncFailureItem, type NickSyncFailurePerson, type NickSyncRetryResult } from "@albion-hub/shared";
+import { NICK_SYNC_ACTION_LABELS, nickSyncPendingText, nickSyncResultsText, nickSyncSentence, type NickSyncFailurePerson, type NickSyncRetryResult } from "@albion-hub/shared";
 import { CircleAlert, Loader2, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Pill } from "@/components/display";
 import { Button } from "@/components/ui/button";
@@ -10,29 +10,36 @@ import { listNickSyncFailures, retryNickSync } from "@/nick/api";
 /** Cabeçalho da fila de pedidos (na página): foco de reserva quando a última pendência some. */
 export const NICK_QUEUE_HEADING_ID = "fila-nick-titulo";
 
+const MSG_FALHA_CARGA = "Não foi possível carregar as pendências. Verifique a conexão e tente de novo.";
+const MSG_FALHA_TENTATIVA = "Não foi possível tentar agora. Verifique a conexão e tente de novo.";
+
 type LoadState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; people: NickSyncFailurePerson[] };
 
 const nameOf = (p: NickSyncFailurePerson) => p.displayName || p.discordUsername;
 
-/** "Apelido (motivo); Cargo Membro (motivo)": o que ainda falta, dito para leitor de tela. */
-function describeMissing(items: NickSyncFailureItem[]): string {
-  return items.map((i) => `${NICK_SYNC_ACTION_LABELS[i.action]} (${i.reasonMessage})`).join("; ");
-}
-
-/** "Apelido: aplicado; Cargo Membro: não dado: conta banida": o que houve em cada ação da passada. */
-function describeResults(results: NickSyncRetryResult[]): string {
-  return results.map((r) => `${NICK_SYNC_ACTION_LABELS[r.action]}: ${nickSyncOutcomeText(r.outcome)}`).join("; ");
+/**
+ * Mensagem para a tela. Erro de rede do navegador chega em inglês ("Failed to fetch"), então vira a frase em português;
+ * erro da API já vem em português e segue como está.
+ */
+function mensagemDe(e: unknown, fallback: string): string {
+  if (e instanceof TypeError) return fallback;
+  return e instanceof Error && e.message ? nickSyncSentence(e.message) : fallback;
 }
 
 /**
  * Seção "Não aplicado no Discord" (TASK-106). A aprovação já vale; aqui a staff vê o que o Discord recusou e tenta de
  * novo sem decidir o pedido outra vez. Só aparece quando há pendência. Falha ao carregar não derruba a fila de pedidos
  * (é outra requisição), e a seção tem o próprio botão de recarregar.
+ *
+ * Anúncio: a região `role="status"` fica sempre montada no mesmo lugar e diz só o que não tem toast. Sucesso e
+ * "não aplicado" com resultado final são ditos pelo toast; pendência que sobrou e erro de tentativa são ditos aqui.
  */
 export function NickSyncFailures() {
+  const uid = useId();
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [rowResults, setRowResults] = useState<Record<string, NickSyncRetryResult[]>>({});
   const [announcement, setAnnouncement] = useState("");
   // Espelho síncrono da lista e do envio: o clique duplo e o foco depois da remoção não esperam o re-render.
   const peopleRef = useRef<NickSyncFailurePerson[]>([]);
@@ -51,7 +58,7 @@ export function NickSyncFailures() {
           if (!signal?.cancelled) commit(people);
         })
         .catch((e: unknown) => {
-          if (!signal?.cancelled) setState({ status: "error", message: e instanceof Error ? e.message : "Erro ao carregar as pendências." });
+          if (!signal?.cancelled) setState({ status: "error", message: mensagemDe(e, MSG_FALHA_CARGA) });
         }),
     [commit],
   );
@@ -75,40 +82,38 @@ export function NickSyncFailures() {
     inFlight.current.add(person.userId);
     setBusy((prev) => new Set(prev).add(person.userId));
     setRowError((prev) => omit(prev, person.userId));
+    setRowResults((prev) => omit(prev, person.userId));
     const name = nameOf(person);
 
     retryNickSync(person.userId)
       .then(({ person: left, results }) => {
         if (left) {
+          // Ainda falta algo: a linha fica, com o resultado desta tentativa sob o botão.
           commit(peopleRef.current.map((p) => (p.userId === person.userId ? left : p)));
-          setAnnouncement(`Ainda não aplicado para ${name}: ${describeMissing(left.items)}.`);
+          setRowResults((prev) => ({ ...prev, [person.userId]: results }));
+          setAnnouncement(`Ainda não aplicado para ${name}. ${nickSyncPendingText(left.items)}`);
           return;
         }
-        // A pessoa sai da lista. Só diz "aplicado" se a passada inteira foi aplicada; banido e "nada a aplicar" são ditos como são.
+        // A pessoa sai da lista. Só diz "aplicado" se a passada inteira foi aplicada; banido e "nada a aplicar" saem no toast.
         const allApplied = results.every((r) => r.outcome === "applied");
-        const summary = describeResults(results);
         // Foco: só se estava neste botão. Quem já foi para outro lugar não é trazido de volta.
         const hadFocus = document.activeElement === buttons.current.get(person.userId);
         const list = peopleRef.current;
         const index = list.findIndex((p) => p.userId === person.userId);
         const next = list[index + 1] ?? list[index - 1];
         commit(list.filter((p) => p.userId !== person.userId));
-        if (allApplied) {
-          toast.success("Aplicado no Discord", { description: `${name}: nada mais falta para essa pessoa.` });
-          setAnnouncement(`Aplicado no Discord para ${name}.`);
-        } else {
-          toast("Não aplicado no Discord", { description: `${name}: ${summary}.` });
-          setAnnouncement(`Não aplicado para ${name}: ${summary}.`);
-        }
+        if (allApplied) toast.success("Aplicado no Discord", { description: `${name}. Nada mais falta para essa pessoa.` });
+        else toast("Não aplicado no Discord", { description: `${name}. ${nickSyncResultsText(results)}` });
+        setAnnouncement("");
         if (hadFocus) {
           if (next) buttons.current.get(next.userId)?.focus();
           else document.getElementById(NICK_QUEUE_HEADING_ID)?.focus();
         }
       })
       .catch((e: unknown) => {
-        const message = e instanceof Error ? e.message : "Não foi possível tentar agora. Tente de novo.";
+        const message = mensagemDe(e, MSG_FALHA_TENTATIVA);
         setRowError((prev) => ({ ...prev, [person.userId]: message }));
-        setAnnouncement(`Não foi possível tentar de novo para ${name}: ${message}`);
+        setAnnouncement(`Não foi possível tentar de novo para ${name}. ${nickSyncSentence(message)}`);
       })
       .finally(() => {
         inFlight.current.delete(person.userId);
@@ -130,13 +135,13 @@ export function NickSyncFailures() {
     return (
       <>
         {live}
-        <section aria-labelledby="nick-sync-titulo" className="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4">
-          <h2 id="nick-sync-titulo" className="text-base font-semibold">
+        <section role="alert" aria-labelledby="nick-sync-erro" className="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4">
+          <h2 id="nick-sync-erro" className="text-lg font-semibold">
             Não deu para carregar o que falta no Discord
           </h2>
           <p className="mt-1 text-sm">{state.message}</p>
           <Button variant="outline" className="mt-3 min-h-11 w-full sm:w-auto" onClick={reload}>
-            Carregar de novo
+            Tentar de novo
           </Button>
         </section>
       </>
@@ -163,6 +168,11 @@ export function NickSyncFailures() {
         <ul className="divide-y">
           {people.map((p) => {
             const isBusy = busy.has(p.userId);
+            const resultadoId = `${uid}-resultado-${p.userId}`;
+            const erroId = `${uid}-erro-${p.userId}`;
+            const resultado = rowResults[p.userId] ? nickSyncResultsText(rowResults[p.userId]) : "";
+            const erro = rowError[p.userId];
+            const descritoPor = [resultado && resultadoId, erro && erroId].filter(Boolean).join(" ") || undefined;
             return (
               <li key={p.userId} className="grid gap-x-4 gap-y-3 px-4 py-3 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] lg:items-center">
                 <div className="min-w-0">
@@ -199,9 +209,10 @@ export function NickSyncFailures() {
                       else buttons.current.delete(p.userId);
                     }}
                     variant="outline"
-                    className="min-h-11 w-full aria-disabled:cursor-progress aria-disabled:opacity-60 lg:min-h-9 lg:w-auto"
+                    className="min-h-11 w-full aria-disabled:cursor-progress aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:hover:text-foreground lg:min-h-9 lg:w-auto"
                     aria-disabled={isBusy || undefined}
                     aria-busy={isBusy || undefined}
+                    aria-describedby={descritoPor}
                     onClick={() => {
                       if (!isBusy) tentar(p);
                     }}
@@ -209,7 +220,16 @@ export function NickSyncFailures() {
                     {isBusy ? <Loader2 className="motion-safe:animate-spin" /> : <RotateCcw />}
                     {isBusy ? "Tentando…" : "Tentar de novo"}
                   </Button>
-                  {rowError[p.userId] && <p className="text-xs text-destructive">{rowError[p.userId]}</p>}
+                  {resultado && (
+                    <p id={resultadoId} className="text-xs text-muted-foreground lg:max-w-[16rem] lg:text-right">
+                      {resultado}
+                    </p>
+                  )}
+                  {erro && (
+                    <p id={erroId} className="text-xs text-destructive">
+                      {erro}
+                    </p>
+                  )}
                 </div>
               </li>
             );
