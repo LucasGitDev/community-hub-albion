@@ -1,6 +1,10 @@
+import { CAPABILITY_SETS } from "./capabilities.js";
 import { describe, expect, it } from "vitest";
 import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, BAN_REASON_MIN_LENGTH, banRoleRemovalMessage, bannedSignupReply, validateBanReason, type BanRoleRemovalOutcome } from "./ban.js";
 import { defineAbilityFor } from "./permissions.js";
+
+/** Capacidades que os conjuntos caller e staff davam antes (TASK-052.02): o teste monta a pessoa com elas. */
+const capsOf = (roles: readonly string[]): string[] => roles.flatMap((r) => (r === "caller" || r === "staff" ? [...CAPABILITY_SETS[r]] : []));
 
 describe("motivo do banimento (TASK-050)", () => {
   it("recusa vazio, só espaço, não-string e curto demais", () => {
@@ -46,7 +50,7 @@ describe("remoção de cargos no banimento (TASK-113, BL1)", () => {
 });
 
 describe("permissão de banir (TASK-050, Q13)", () => {
-  const can = (roles: string[]) => defineAbilityFor({ id: "u1", roles: roles as never }).can("ban", "Ban");
+  const can = (roles: string[]) => defineAbilityFor({ id: "u1", roles: roles as never, capabilities: capsOf(roles as never) }).can("ban", "Ban");
 
   it("staff e admin banem; member e caller não", () => {
     expect(can(["member"])).toBe(false);

@@ -150,8 +150,8 @@ describe("catálogo de capacidades (TASK-052.01)", () => {
   });
 
   it("capacidade da pessoa soma com o conjunto do papel, sem repetir regra", () => {
-    const caller = defineAbilityFor({ id: ME, roles: ["member", "caller"] });
-    const extra = defineAbilityFor({ id: ME, roles: ["member", "caller"], capabilities: ["events:run", "bans:manage"] });
+    const caller = defineAbilityFor({ id: ME, roles: ["member", "caller"], capabilities: CAPABILITY_SETS.caller });
+    const extra = defineAbilityFor({ id: ME, roles: ["member", "caller"], capabilities: [...CAPABILITY_SETS.caller, "events:run", "bans:manage"] });
     expect(extra.rules).toHaveLength(caller.rules.length + 1);
     expect(extra.can("ban", "Ban")).toBe(true);
   });
@@ -173,5 +173,40 @@ describe("catálogo de capacidades (TASK-052.01)", () => {
     expect(canMarkPaidInGame(holding("events:manage", paid), OTHER)).toBe(true);
     expect(canMarkPaidInGame(holding("splits:manage", paid), OTHER)).toBe(true);
     for (const set of [CAPABILITY_SETS.caller, CAPABILITY_SETS.staff]) expect(set).toContain(paid);
+  });
+});
+
+/**
+ * Permissão por pessoa (TASK-052.02): capacidade gravada só vale com papel, nome desconhecido não concede nada,
+ * e as três capacidades que definem e pagam o prêmio em Buffunfa dizem isso na frase (AC12).
+ */
+describe("capacidades gravadas por pessoa (TASK-052.02)", () => {
+  it("sem nenhum papel, capacidade gravada não vale nada (nem admin de fato)", () => {
+    const semPapel = defineAbilityFor({ id: ME, roles: [], capabilities: [...CAPABILITIES.map((c) => c.name)] });
+    expect(semPapel.rules).toEqual([]);
+    expect(semPapel.can("read", "Event")).toBe(false);
+  });
+
+  it("nome desconhecido é ignorado, e nada além do próprio nome muda a permissão", () => {
+    const comLixo = defineAbilityFor({ id: ME, roles: ["member"], capabilities: ["inventado:tudo", "toString", "__proto__"] });
+    expect(comLixo.rules.map((r) => JSON.stringify(r)).sort()).toEqual(member.rules.map((r) => JSON.stringify(r)).sort());
+    expect(comLixo.can("manage", "all")).toBe(false);
+  });
+
+  it("o extrato da guilda é de wallets:view; withdrawals:open sozinho não abre o extrato (item 10)", () => {
+    expect(holding("wallets:view").can("read", "GuildLedger")).toBe(true);
+    expect(holding("withdrawals:open").can("read", "GuildLedger")).toBe(false);
+    expect(holding("withdrawals:open").can("read", "Wallet")).toBe(true);
+  });
+
+  it("quem define e paga o prêmio em Buffunfa tem a frase dizendo isso (AC12)", () => {
+    for (const name of ["events:run", "events:manage", "splits:manage"]) {
+      expect(CAPABILITIES.find((c) => c.name === name)?.help, name).toMatch(/Buffunfa/);
+    }
+    expect(holding("events:run").can("distribute", asSubject("Event", { ownerId: ME }))).toBe(true);
+  });
+
+  it("withdrawals:open é o que a frase diz: saque já pago no jogo também pede pagar (AC11)", () => {
+    expect(CAPABILITIES.find((c) => c.name === "withdrawals:open")?.help).toMatch(/Pagar saques/);
   });
 });

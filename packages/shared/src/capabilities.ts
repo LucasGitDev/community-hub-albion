@@ -45,7 +45,7 @@ export const CAPABILITIES = catalog(
     name: "events:run",
     area: "events",
     label: "Conduzir os próprios eventos",
-    help: "Cria eventos e, nos que são seus, edita, inicia, finaliza, cancela, arquiva e divide o loot.",
+    help: "Cria eventos e, nos que são seus, edita, inicia, finaliza, cancela, arquiva, divide o loot e define e paga o prêmio em Buffunfa.",
     grant: (can, userId) => {
       // Só quem conduz cria evento (Q9); conduz e distribui os próprios (owner, Q21).
       can("create", "Event");
@@ -57,7 +57,7 @@ export const CAPABILITIES = catalog(
     name: "events:manage",
     area: "events",
     label: "Gerir qualquer evento",
-    help: "Cria eventos e conduz os de qualquer pessoa, inclusive trocar o dono e dividir o loot.",
+    help: "Cria eventos e conduz os de qualquer pessoa, inclusive trocar o dono, dividir o loot e definir e pagar o prêmio em Buffunfa.",
     grant: (can) => {
       can("manage", "Event");
       can("read", ["EventTemplate", "LootSplit"]);
@@ -74,7 +74,7 @@ export const CAPABILITIES = catalog(
     name: "splits:manage",
     area: "splits",
     label: "Dividir e estornar qualquer split",
-    help: "Divide o loot de qualquer evento e estorna um split já confirmado.",
+    help: "Divide o loot de qualquer evento, estorna um split já confirmado e define e paga o prêmio em Buffunfa de qualquer evento.",
     grant: (can) => {
       can("distribute", "Event");
       can("manage", "LootSplit");
@@ -93,8 +93,8 @@ export const CAPABILITIES = catalog(
     name: "wallets:view",
     area: "withdrawals",
     label: "Ver carteiras",
-    help: "Vê o saldo, o extrato e os saques de qualquer membro.",
-    grant: (can) => can("read", ["Wallet", "Withdrawal"]),
+    help: "Vê o saldo, o extrato da guilda e os saques de qualquer membro.",
+    grant: (can) => can("read", ["Wallet", "Withdrawal", "GuildLedger"]),
   },
   {
     name: "withdrawals:approve",
@@ -121,7 +121,7 @@ export const CAPABILITIES = catalog(
     name: "withdrawals:open",
     area: "withdrawals",
     label: "Abrir saque para outro membro",
-    help: "Vê o saldo de um membro e abre um saque no nome dele.",
+    help: "Vê o saldo de um membro e abre um saque no nome dele. Se o saque já for marcado como pago no jogo, também precisa de Pagar saques.",
     grant: (can) => {
       can("read", "Wallet");
       can(["read", "createFor"], "Withdrawal");
@@ -202,8 +202,9 @@ export type CapabilityName = (typeof CAPABILITIES)[number]["name"];
 export const CAPABILITY_BY_NAME: ReadonlyMap<string, CapabilityDefinition> = new Map(CAPABILITIES.map((c) => [c.name, c]));
 
 /**
- * Conjuntos prontos (PF3). Enquanto os papéis são o que está no banco, `defineAbilityFor` traduz o
- * papel no conjunto; na TASK-052.02 eles passam a só marcar as caixas.
+ * Conjuntos prontos (PF3). Hoje servem para duas coisas: a migração (0041) copia estes nomes para cada
+ * caller e staff, e marcar o conjunto na tela Papéis concede e tira as capacidades dele. Quem decide
+ * acesso é a capacidade gravada por pessoa, nunca o papel (TASK-052.02).
  */
 export const CAPABILITY_SETS = {
   caller: ["events:run", "splits:paid-in-game"],

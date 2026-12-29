@@ -1,6 +1,10 @@
+import { CAPABILITY_SETS } from "./capabilities.js";
 import { describe, expect, it } from "vitest";
 import { asSubject, canManageAnyEvent, canReadAnyWallet, defineAbilityFor, type Action, type SubjectType } from "./permissions.js";
 import type { Role } from "./roles.js";
+
+/** Capacidades que os conjuntos caller e staff davam antes (TASK-052.02): o teste monta a pessoa com elas. */
+const capsOf = (roles: readonly string[]): string[] => roles.flatMap((r) => (r === "caller" || r === "staff" ? [...CAPABILITY_SETS[r]] : []));
 
 const ME = "u-me";
 const OTHER = "u-other";
@@ -57,20 +61,20 @@ describe("matriz papel x permissão (Q13)", () => {
       // member é base de todo usuário logado; papel extra soma.
       const userRoles: Role[] = role === "member" ? ["member"] : ["member", role];
       it(`${role} ${expected[role] ? "pode" : "não pode"} ${action} ${subjectType} (${who})`, () => {
-        const ability = defineAbilityFor({ id: ME, roles: userRoles });
+        const ability = defineAbilityFor({ id: ME, roles: userRoles, capabilities: capsOf(userRoles) });
         expect(ability.can(action, target(subjectType, who))).toBe(expected[role]);
       });
     }
   }
 
   it("usuário sem papel não pode nada", () => {
-    const ability = defineAbilityFor({ id: ME, roles: [] });
+    const ability = defineAbilityFor({ id: ME, roles: [], capabilities: capsOf([]) });
     expect(ability.can("read", "Event")).toBe(false);
     expect(ability.can("read", asSubject("Wallet", { userId: ME }))).toBe(false);
   });
 
   it("papéis se somam: caller + staff tem regras dos dois", () => {
-    const ability = defineAbilityFor({ id: ME, roles: ["member", "caller", "staff"] });
+    const ability = defineAbilityFor({ id: ME, roles: ["member", "caller", "staff"], capabilities: capsOf(["member", "caller", "staff"]) });
     expect(ability.can("start", asSubject("Event", { ownerId: OTHER }))).toBe(true);
     expect(ability.can("update", "UserRole")).toBe(false);
   });
@@ -81,7 +85,7 @@ describe("matriz papel x permissão (Q13)", () => {
    * ou der `UserRole` à staff para "simplificar", este teste cai antes do deploy.
    */
   it("MemberProfile da staff não vaza para papéis nem afrouxa o banimento (TASK-047)", () => {
-    const staff = defineAbilityFor({ id: ME, roles: ["member", "staff"] });
+    const staff = defineAbilityFor({ id: ME, roles: ["member", "staff"], capabilities: capsOf(["member", "staff"]) });
     expect(staff.can("manage", "MemberProfile")).toBe(true);
     // Papéis continuam fora: é a porta que criaria outro admin.
     expect(staff.can("read", "UserRole")).toBe(false);
@@ -99,10 +103,10 @@ describe("matriz papel x permissão (Q13)", () => {
  */
 describe("canReadAnyWallet (TASK-099)", () => {
   it("só staff e admin enxergam carteira de qualquer pessoa", () => {
-    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member"] }))).toBe(false);
-    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "caller"] }))).toBe(false);
-    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "staff"] }))).toBe(true);
-    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "admin"] }))).toBe(true);
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member"], capabilities: capsOf(["member"]) }))).toBe(false);
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "caller"], capabilities: capsOf(["member", "caller"]) }))).toBe(false);
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "staff"], capabilities: capsOf(["member", "staff"]) }))).toBe(true);
+    expect(canReadAnyWallet(defineAbilityFor({ id: ME, roles: ["member", "admin"], capabilities: capsOf(["member", "admin"]) }))).toBe(true);
   });
 
   it("capacidade wallets:view concede o acesso sem ser staff", () => {
@@ -112,11 +116,11 @@ describe("canReadAnyWallet (TASK-099)", () => {
 
 describe("canManageAnyEvent (TASK-093: quem adiciona quem não está na call)", () => {
   it("é de quem gere qualquer evento (staff e admin), nunca de quem só conduz os próprios", () => {
-    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member"] }))).toBe(false);
-    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "caller"] }))).toBe(false);
-    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "staff"] }))).toBe(true);
-    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "admin"] }))).toBe(true);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member"], capabilities: capsOf(["member"]) }))).toBe(false);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "caller"], capabilities: capsOf(["member", "caller"]) }))).toBe(false);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "staff"], capabilities: capsOf(["member", "staff"]) }))).toBe(true);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "admin"], capabilities: capsOf(["member", "admin"]) }))).toBe(true);
     // Caller que também é staff vale como staff: a permissão vem do papel staff, não do nome do papel caller.
-    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "caller", "staff"] }))).toBe(true);
+    expect(canManageAnyEvent(defineAbilityFor({ id: ME, roles: ["member", "caller", "staff"], capabilities: capsOf(["member", "caller", "staff"]) }))).toBe(true);
   });
 });

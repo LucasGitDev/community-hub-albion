@@ -1,3 +1,4 @@
+import { CAPABILITY_SETS } from "./capabilities.js";
 import { describe, expect, it } from "vitest";
 import { asSubject, defineAbilityFor } from "./permissions.js";
 import {
@@ -21,6 +22,9 @@ import {
   shopPurchaseSchema,
   shopRefusalMessage,
 } from "./shop.js";
+
+/** Capacidades que os conjuntos caller e staff davam antes (TASK-052.02): o teste monta a pessoa com elas. */
+const capsOf = (roles: readonly string[]): string[] => roles.flatMap((r) => (r === "caller" || r === "staff" ? [...CAPABILITY_SETS[r]] : []));
 
 const item = (over: Partial<{ price: bigint; stock: number | null; published: boolean }> = {}) => ({ price: 100n, stock: null, published: true, ...over });
 
@@ -166,7 +170,7 @@ describe("loja: schemas (AC#1)", () => {
 });
 
 describe("loja: capacidades shop:manage e shop:fulfill (AC#6, F6-25)", () => {
-  const ability = (roles: ("member" | "staff")[]) => defineAbilityFor({ id: "u1", roles });
+  const ability = (roles: ("member" | "staff")[]) => defineAbilityFor({ id: "u1", roles, capabilities: capsOf(roles) });
 
   it("os nomes registrados para a F7 batem com as regras CASL de hoje", () => {
     const staff = ability(["member", "staff"]);
@@ -179,7 +183,7 @@ describe("loja: capacidades shop:manage e shop:fulfill (AC#6, F6-25)", () => {
   });
 
   it("o comprador cancela o próprio pedido; nunca o de outro (AC#6, F6-24)", () => {
-    const member = defineAbilityFor({ id: "u1", roles: ["member"] });
+    const member = defineAbilityFor({ id: "u1", roles: ["member"], capabilities: capsOf(["member"]) });
     expect(member.can("cancel", asSubject("ShopOrder", { userId: "u1" }))).toBe(true);
     expect(member.can("cancel", asSubject("ShopOrder", { userId: "u2" }))).toBe(false);
     // A staff encerra o pedido de qualquer um: depois de `claimed` é ela que cancela.
