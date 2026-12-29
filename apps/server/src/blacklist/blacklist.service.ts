@@ -144,7 +144,7 @@ export class BlacklistService {
     const result = await removeEntry(this.handle.db, { entryId, actorId });
     if (!result.ok) return result;
     const view = (await this.views([result.entry], canReadNotes))[0]!;
-    await this.publish("blacklist.removed", "Tirada da blacklist", actorId, result.entry, [{ name: "Motivo", value: "tirada pelo painel" }]);
+    await this.publish("blacklist.removed", "Tirada da blacklist", actorId, result.entry, [{ name: "Motivo", value: "tirada pela staff" }]);
     await this.emit({ kind: "removed", entryId, actorId });
     return { ok: true, entry: view };
   }
