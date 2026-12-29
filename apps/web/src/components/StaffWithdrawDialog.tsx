@@ -216,7 +216,7 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
           <label
             className={cn(
               "press flex items-start gap-3 rounded-lg border p-3 text-sm",
-              ownPaidBlock ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+              ownPaidBlock ? "cursor-not-allowed" : "cursor-pointer",
               payNow ? "border-warning/60 bg-warning/10" : !ownPaidBlock && "hover:bg-accent",
             )}
           >
@@ -226,15 +226,18 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
               disabled={!!ownPaidBlock}
               onChange={(e) => setPaidInGame(e.target.checked)}
               aria-describedby={ownPaidBlock ? "staff-withdraw-own-paid" : undefined}
-              className="mt-0.5 size-4 accent-[var(--primary)]"
+              className="mt-0.5 size-4 accent-[var(--primary)] disabled:opacity-50"
             />
-            <span>
-              <span className="font-medium">Já paguei no jogo</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                A prata já mudou de mão: o saque nasce entregue, debita na hora e não passa pela fila. Sem aprovação de ninguém — confira o valor.
+            <span className="min-w-0">
+              {/* Só a caixa e a descrição esmaecem: o motivo do bloqueio precisa ser lido com contraste cheio. */}
+              <span className={cn("block", ownPaidBlock && "opacity-60")}>
+                <span className="font-medium">Já paguei no jogo</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  A prata já mudou de mão: o saque nasce entregue, debita na hora e não passa pela fila. Sem aprovação de ninguém — confira o valor.
+                </span>
               </span>
               {ownPaidBlock && (
-                <span id="staff-withdraw-own-paid" className="mt-2 block border-l-2 border-warning pl-3 text-xs text-foreground">
+                <span id="staff-withdraw-own-paid" className="mt-2 block border-l-2 border-warning pl-3 text-sm text-foreground">
                   {ownPaidBlock}
                 </span>
               )}
