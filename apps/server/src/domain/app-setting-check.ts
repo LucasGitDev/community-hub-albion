@@ -5,7 +5,8 @@ import type { AppSettingDefinition, AppSettingType } from "@albion-hub/shared";
  * nesta guild; `undefined` = não deu para conferir agora (bot desligado, Discord fora ou prazo).
  */
 export interface SettingItemInspection {
-  kind: "text_channel" | "voice_channel" | "category" | "role" | "emoji" | "other";
+  /** `unseen`: o Discord negou o acesso (50001). O item pode existir, mas o bot não o vê; é aviso, não recusa. */
+  kind: "text_channel" | "voice_channel" | "category" | "role" | "emoji" | "other" | "unseen";
   /** Só cargo: é o @everyone da guild. */
   everyone?: boolean;
   /** Só cargo: gerenciado por integração (bot, assinatura). Não se dá nem se tira à mão. */
@@ -48,6 +49,9 @@ export function checkSettingValue(definition: AppSettingDefinition, inspection: 
     return { ok: true, warnings: ["Não consegui conferir no Discord agora: o valor foi gravado sem conferência."] };
   }
   if (inspection === null) return { ok: false, error: `Não achei esse item neste servidor. Escolha ${TYPE_LABEL[definition.type]} da lista.` };
+  if (inspection.kind === "unseen") {
+    return { ok: true, warnings: ["O bot não consegue ver este item no Discord. Dê ao cargo do bot Ver canal nele (ou acesso ao item) e salve de novo; sem isso a função não o usa."] };
+  }
 
   const expected = definition.type === "text_channel" ? "text_channel" : definition.type === "voice_channel" ? "voice_channel" : definition.type === "category" ? "category" : definition.type === "role" ? "role" : definition.type === "emoji" ? "emoji" : "other";
   if (inspection.kind !== expected) return { ok: false, error: `Esse item não é ${TYPE_LABEL[definition.type]}.` };
