@@ -19,7 +19,9 @@ async function login(page: Page, base: string, username: string, roles: string[]
 }
 
 async function snap(page: Page, name: string) {
-  await test.info().attach(name, { body: await page.screenshot({ fullPage: true, animations: "disabled" }), contentType: "image/png" });
+  const path = test.info().outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true, animations: "disabled" });
+  await test.info().attach(name, { path, contentType: "image/png" });
 }
 
 /** A central seleciona o evento mais novo por padrão; com testes em paralelo, escolher na mão é o certo. */
