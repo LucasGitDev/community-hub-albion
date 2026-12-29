@@ -39,7 +39,7 @@ const everyText = (view: ReturnType<typeof buildEventEmbed>) => JSON.stringify(v
 describe("prêmio por role no embed (TASK-090, ME2)", () => {
   it("com prêmio: a role que paga mostra o valor junto do nome, e a condição de 90% aparece uma vez", () => {
     const view = buildEventEmbed(input());
-    expect(fieldNames(view)).toContain("Tank (0/1) · 40 BUF");
+    expect(fieldNames(view)).toContain("Tank (0/1) · prêmio 40 BUF");
     // Role com zero não ganha sufixo nenhum.
     expect(fieldNames(view)).toContain("Healer (0/2)");
     expect(evento(view).split(NOTICE).length - 1).toBe(1);
@@ -48,7 +48,7 @@ describe("prêmio por role no embed (TASK-090, ME2)", () => {
 
   it("misto: só a role que paga aparece com valor, e a condição vale para o evento inteiro", () => {
     const view = buildEventEmbed(input({ roles: [role({ slotId: TANK, name: "Tank", slots: 1, buffunfaValue: 25n }), role({ slotId: HEALER, name: "Healer", slots: 2 })] }));
-    expect(fieldNames(view).filter((n) => n.includes("BUF"))).toEqual(["Tank (0/1) · 25 BUF"]);
+    expect(fieldNames(view).filter((n) => n.includes("BUF"))).toEqual(["Tank (0/1) · prêmio 25 BUF"]);
     expect(evento(view)).toContain(NOTICE);
   });
 
@@ -62,7 +62,7 @@ describe("prêmio por role no embed (TASK-090, ME2)", () => {
     const view = buildEventEmbed(input({ roles: [role({ slotId: TANK, name: "x".repeat(300), slots: 1, buffunfaValue: 40n })] }));
     const name = fieldNames(view)[1]!;
     expect(name.length).toBeLessThanOrEqual(256);
-    expect(name.endsWith("… (0/1) · 40 BUF")).toBe(true);
+    expect(name.endsWith("… (0/1) · prêmio 40 BUF")).toBe(true);
   });
 
   it("o rótulo do botão não muda: o prêmio fica no campo, não no controle", () => {

@@ -73,7 +73,7 @@ test("caller define o prêmio em rascunho; o membro vê antes de se inscrever; z
   // Nome acessível da role inclui o prêmio e a condição de presença; o texto de condição aparece uma vez no evento.
   const tank = row.getByRole("button", { name: /^Tank, 0 de 2 vagas\. Prêmio de 40 BUF com 90% de presença na call/ });
   await expect(tank).toBeVisible();
-  await expect(tank).toContainText("40 BUF");
+  await expect(tank).toContainText("prêmio 40 BUF");
   await expect(row.getByText("Prêmio em Buffunfa: precisa de 90% de presença na call.")).toHaveCount(1);
   // Zero: nome acessível igual ao de antes do prêmio, nenhum "BUF" no botão e nenhum prêmio na lista.
   const healer = row.getByRole("button", { name: /^Healer, / });
