@@ -72,6 +72,28 @@ describe.skipIf(!baseUrl)("permissões por pessoa (TASK-052.02, Postgres real)",
     expect(await capsOf(pessoa.id)).not.toContain("bans:manage");
   });
 
+  it("login (member) não espera trava de ninguém: sem transação nem trava para o papel base", async () => {
+    const admin = await user(["admin"]);
+    const novo = await upsertUserByDiscordId(handle.db, { discordId: nextDiscordId(), discordUsername: "novo-login" });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // Outra transação segura a linha de um admin até o fim do teste: grant com trava ficaria preso aqui.
+    const holder = handle.db.transaction(async (tx) => {
+      await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, admin.id)).for("update");
+      await held;
+    });
+    try {
+      const result = await Promise.race([
+        grantRoleDetailed(handle.db, novo.id, "member"), // login: sem quem concede
+        new Promise<"preso">((resolve) => setTimeout(() => resolve("preso"), 2000)),
+      ]);
+      expect(result).toMatchObject({ granted: true });
+    } finally {
+      release();
+      await holder;
+    }
+  });
+
   it("remover caller de quem também é staff não tira o que o staff ainda dá (AC9)", async () => {
     const pessoa = await user(["caller", "staff"]);
     expect(await capsOf(pessoa.id)).toEqual([...new Set([...CALLER, ...STAFF])].sort());

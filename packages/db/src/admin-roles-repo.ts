@@ -53,6 +53,11 @@ export interface RoleCapabilityChange {
  * de `users` travadas pela trava de moderação (quem concede e quem recebe).
  */
 export async function grantRoleWithCapabilities(db: Database, userId: string, role: Role, grantedBy: string | null = null): Promise<RoleCapabilityChange> {
+  // `member` é concedido a todo login: não tem capacidade, então não precisa de transação nem de trava.
+  if (role === "member") {
+    const marked = await db.insert(userRoles).values({ userId, role, grantedBy }).onConflictDoNothing().returning({ role: userRoles.role });
+    return { granted: marked.length > 0, capabilitiesAdded: [], capabilitiesRemoved: [] };
+  }
   return db.transaction(async (tx) => {
     await lockUsersForModeration(tx, grantedBy ? [grantedBy, userId] : [userId]);
     const marked = await tx.insert(userRoles).values({ userId, role, grantedBy }).onConflictDoNothing().returning({ role: userRoles.role });
