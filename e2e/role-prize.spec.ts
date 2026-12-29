@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login, ORIGIN } from "./session";
+import { login, ORIGIN, snap } from "./session";
 
 /**
  * Prêmio em Buffunfa por role (TASK-090, ME1 e ME2): o caller define o valor em rascunho, o membro vê o
@@ -41,12 +41,18 @@ test("caller define o prêmio em rascunho; o membro vê antes de se inscrever; z
   await page.goto("/staff/eventos");
   await page.getByRole("region", { name: "Eventos", exact: true }).getByRole("button", { name: new RegExp(eventName) }).click();
   const detail = page.getByRole("region", { name: eventName });
-  await expect(detail.getByRole("heading", { name: "Prêmio em Buffunfa por role" })).toBeVisible();
+  // Recolhido por padrão, para a lista de inscritos continuar à vista; o resumo diz quantas roles pagam.
+  const prize = detail.getByRole("group").filter({ hasText: "Prêmio em Buffunfa por role" });
+  await expect(prize.getByText("nenhuma role paga")).toBeVisible();
+  await prize.getByText("Prêmio em Buffunfa por role").click();
   const tankField = detail.getByRole("textbox", { name: "Buffunfa por presença na role Tank" });
   await tankField.fill("40");
   await tankField.press("Enter");
   await expect(page.getByText("Tank: 40 de Buffunfa")).toBeVisible();
+  // Aplicar não fecha o editor, e o resumo acompanha.
   await expect(tankField).toHaveValue("40");
+  await expect(prize.getByText("1 de 2 roles pagam")).toBeVisible();
+  await snap(page, "premio-por-role");
 
   // Inscrições abertas: a partir daqui o membro vê a lista.
   const opened = await page.request.post(`/api/events/${eventId}/transitions/open`, { headers: { Origin: ORIGIN }, data: {} });

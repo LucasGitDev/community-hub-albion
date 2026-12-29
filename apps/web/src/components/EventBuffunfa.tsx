@@ -1,5 +1,5 @@
-import { formatPresence, formatShare, type EventAttendanceDto, type EventDto, type EventRoleSlotDto } from "@albion-hub/shared";
-import { AlertTriangle, Check, Coins, Layers, Lock, Sparkles, Users } from "lucide-react";
+import { ATTENDANCE_MIN_PERCENT, formatPresence, formatShare, type EventAttendanceDto, type EventDto, type EventRoleSlotDto } from "@albion-hub/shared";
+import { AlertTriangle, Check, ChevronRight, Coins, Layers, Lock, Sparkles, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import * as attendanceApi from "@/api/attendance";
@@ -186,19 +186,27 @@ function RoleValues({ event, open, onChanged }: { event: EventDto; open: boolean
  * continua sendo o lugar do prêmio depois de finalizado.
  */
 export function RolePrizeEditor({ event, onChanged }: { event: EventDto; onChanged: () => void }) {
+  const paying = event.roles.filter((role) => role.buffunfaValue !== "0");
   return (
-    <div className="space-y-2">
-      <div>
-        <h3 className="text-sm font-medium">Prêmio em Buffunfa por role</h3>
-        <p className="text-xs text-muted-foreground">Vale para quem bater 90% de presença na call. Dá para mudar até a Buffunfa ser paga.</p>
+    // Recolhido: composição de 20 roles não pode empurrar a lista de inscritos para fora da tela.
+    <details className="group">
+      <summary className="-mx-1 flex cursor-pointer list-none items-center gap-2 rounded-md px-1 py-1 text-sm transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+        <h3 className="font-medium">Prêmio em Buffunfa por role</h3>
+        <span className="num ml-auto text-right text-xs text-muted-foreground">
+          {paying.length === 0 ? "nenhuma role paga" : `${paying.length} de ${event.roles.length} ${event.roles.length === 1 ? "role paga" : "roles pagam"}`}
+        </span>
+      </summary>
+      <div className="mt-2 space-y-2">
+        <p className="text-xs text-muted-foreground">Vale para quem bater {ATTENDANCE_MIN_PERCENT}% de presença na call. Dá para mudar até a Buffunfa ser paga.</p>
+        {event.roles.length > 1 && <AllRolesField eventId={event.id} roles={event.roles} onChanged={() => onChanged()} />}
+        <div className="grid gap-2">
+          {event.roles.map((role) => (
+            <RoleValueField key={`${role.id}:${role.buffunfaValue}`} eventId={event.id} role={role} open onChanged={() => onChanged()} />
+          ))}
+        </div>
       </div>
-      {event.roles.length > 1 && <AllRolesField eventId={event.id} roles={event.roles} onChanged={() => onChanged()} />}
-      <div className="grid gap-2">
-        {event.roles.map((role) => (
-          <RoleValueField key={`${role.id}:${role.buffunfaValue}`} eventId={event.id} role={role} open onChanged={() => onChanged()} />
-        ))}
-      </div>
-    </div>
+    </details>
   );
 }
 
