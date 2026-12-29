@@ -282,3 +282,34 @@ test("Cancelar do cadastro aberto a partir de Membros volta para Membros", async
   await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
   await expect(page).toHaveURL(/\/admin\/membros$/);
 });
+
+test("vindo de Membros, só cancelar aquele cadastro volta para lá: o conflito e os diálogos seguintes ficam na blacklist", async ({ page }) => {
+  const project = test.info().project.name;
+  const membro = u("rvvolta", project);
+  await login(page, "rv-volta-membro", membro);
+  await login(page, "rv-volta-admin", u("rv-volta-chefe", project), { roles: ["admin"] });
+  const dono = u("Dono Volta", project);
+  await seed(page, { displayName: dono, identifiers: [{ kind: "discord_id", value: discordId("rv-volta-membro") }] });
+
+  const abrirPeloMembro = async (): Promise<Locator> => {
+    await page.goto(`/admin/membros?busca=${encodeURIComponent(membro)}`);
+    await rowAction(page, page.getByRole("row").filter({ hasText: membro }), "Adicionar à blacklist");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Adicionar pessoa à blacklist" })).toBeVisible();
+    return dialog;
+  };
+
+  const cadastro = await abrirPeloMembro();
+  await cadastro.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL(/\/admin\/membros/);
+
+  // Conflito: cancelar a entrada aberta não pode sair da tela, senão o cadastro guardado se perde.
+  const segundo = await abrirPeloMembro();
+  await segundo.getByRole("button", { name: "Adicionar à blacklist" }).click();
+  await segundo.getByRole("button", { name: `Abrir a entrada de ${dono}` }).click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: `Editar ${dono}` })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Retomar cadastro" })).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/blacklist/);
+});
