@@ -22,7 +22,7 @@ describe("DiscordJsGuildGateway (TASK-014, client falso)", () => {
     const { gateway, setNickname, membersFetch, guildsFetch } = setup();
     await gateway.setNickname(MEMBER, "Lucas", "motivo");
     expect(guildsFetch).toHaveBeenCalledWith(GUILD);
-    expect(membersFetch).toHaveBeenCalledWith(MEMBER);
+    expect(membersFetch).toHaveBeenCalledWith({ user: MEMBER, force: true });
     expect(setNickname).toHaveBeenCalledWith("Lucas", "motivo");
   });
 
@@ -97,5 +97,38 @@ describe("BotModule.register", () => {
 
   it("exige DISCORD_MEMBER_ROLE_ID", () => {
     expect(() => BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: GUILD, DISCORD_MEMBER_ROLE_ID: undefined, DISCORD_STAFF_CHANNEL_ID: "423456789012345678", DISCORD_EVENTS_CHANNEL_ID: "523456789012345678", DISCORD_WAITING_VOICE_CHANNEL_ID: "623456789012345678", DISCORD_EVENT_CATEGORY_ID: "723456789012345678", DISCORD_BUFFUNFA_EMOJI_ID: undefined, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" })).toThrow("DISCORD_MEMBER_ROLE_ID");
+  });
+});
+
+describe("DiscordJsGuildGateway.setNickname: apelido já igual ao desejado (TASK-106, ajuste 1)", () => {
+  function comApelido(nickname: string | null, ownerId = OWNER) {
+    const setNicknameMember = vi.fn().mockResolvedValue(undefined);
+    const membersFetch = vi.fn().mockResolvedValue({ nickname, setNickname: setNicknameMember, roles: { add: vi.fn(), remove: vi.fn() } });
+    const guildsFetch = vi.fn().mockResolvedValue({ ownerId, members: { fetch: membersFetch } });
+    return { gateway: new DiscordJsGuildGateway({ guilds: { fetch: guildsFetch } }, GUILD), setNicknameMember, membersFetch };
+  }
+
+  it("dono com o apelido já igual: dá como feito e não recebe a recusa", async () => {
+    const { gateway, setNicknameMember } = comApelido("Dona da Guilda", OWNER);
+    await expect(gateway.setNickname(OWNER, "Dona da Guilda", "m")).resolves.toBeUndefined();
+    expect(setNicknameMember).not.toHaveBeenCalled();
+  });
+
+  it("membro com o apelido já igual: dá como feito sem chamar o Discord", async () => {
+    const { gateway, setNicknameMember } = comApelido("Lucas");
+    await gateway.setNickname(MEMBER, "Lucas", "m");
+    expect(setNicknameMember).not.toHaveBeenCalled();
+  });
+
+  it("dono com outro apelido continua recusado, com o código de sempre", async () => {
+    const { gateway, setNicknameMember } = comApelido("Antigo", OWNER);
+    await expect(gateway.setNickname(OWNER, "Novo", "m")).rejects.toMatchObject({ code: GUILD_OWNER_NICKNAME });
+    expect(setNicknameMember).not.toHaveBeenCalled();
+  });
+
+  it("lê o membro com force: o apelido que vale é o atual, não o do cache", async () => {
+    const { gateway, membersFetch } = comApelido(null);
+    await gateway.setNickname(MEMBER, "Lucas", "m");
+    expect(membersFetch).toHaveBeenCalledWith({ user: MEMBER, force: true });
   });
 });

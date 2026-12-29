@@ -23,6 +23,8 @@ export const GUILD_OWNER_NICKNAME = "GUILD_OWNER_NICKNAME";
 
 type RoleLike = { id: string; name: string; position: number; managed: boolean };
 type MemberLike = {
+  /** Apelido do servidor (null = sem apelido). Vem de `members.fetch` com `force`. */
+  nickname?: string | null;
   setNickname(nick: string, reason?: string): Promise<unknown>;
   roles: {
     add(roleId: string, reason?: string): Promise<unknown>;
@@ -50,10 +52,13 @@ export class DiscordJsGuildGateway implements DiscordGuildGateway {
 
   async setNickname(discordId: string, nick: string, reason: string): Promise<void> {
     const guild = await this.client.guilds.fetch(this.guildId);
+    // `force`: o apelido que vale é o atual do Discord, não o do cache. Se já é o desejado, está feito, até para o dono
+    // (ele muda o apelido à mão e a nova tentativa só confirma: TASK-106, ajuste 1).
+    const member = await guild.members.fetch({ user: discordId, force: true });
+    if (member.nickname === nick) return;
     if (guild.ownerId === discordId) {
       throw Object.assign(new Error("Dono da guild: Discord não permite bot alterar o apelido"), { code: GUILD_OWNER_NICKNAME });
     }
-    const member = await guild.members.fetch(discordId);
     await member.setNickname(nick, reason);
   }
 
