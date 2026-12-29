@@ -77,6 +77,11 @@ interface SubjectFields {
    * `Wallet`: `withdrawals:open` lê carteira para mostrar o saldo de quem vai sacar, e não pode abrir o extrato inteiro.
    */
   GuildLedger: Record<never, never>;
+  /**
+   * Configurações de funcionamento (TASK-122): canais, cargos, categoria, emoji e região. Subject próprio e sem
+   * capacidade que o conceda: só o `manage all` do admin alcança. Quem tem todas as capacidades recebe 403.
+   */
+  Settings: Record<never, never>;
 }
 
 export type SubjectType = keyof SubjectFields | "all";
