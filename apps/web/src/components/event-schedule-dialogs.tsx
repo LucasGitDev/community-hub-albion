@@ -1,11 +1,11 @@
 import type { EventDto } from "@albion-hub/shared";
 import { eventStatusLabel, REOPEN_CLOSING_PASSED_ERROR, REOPEN_STARTED_ERROR } from "@albion-hub/shared";
 import { CalendarClock, DoorOpen } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import * as api from "@/api/events";
 import { errorText } from "@/api/http";
-import { ScheduleFields } from "@/components/schedule-fields";
+import { NO_PARTIAL, type PartialFields, focusPartial, readPartial, ScheduleFields } from "@/components/schedule-fields";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -58,6 +58,25 @@ function StaleNotice({ openedStatus, currentStatus }: { openedStatus: EventDto["
   );
 }
 
+/** Motivo do botão desligado, acima dos botões e ligado a eles por aria-describedby. */
+function DisabledReason({ id, reason }: { id: string; reason: string | null }) {
+  if (!reason) return null;
+  return (
+    <p id={id} className="text-right text-sm text-muted-foreground">
+      {reason}
+    </p>
+  );
+}
+
+/** Aviso para leitor de tela de "Salvando…", com a região sempre no DOM para anunciar a troca. */
+function BusyStatus({ busy, text }: { busy: boolean; text: string }) {
+  return (
+    <span role="status" className="sr-only">
+      {busy ? text : ""}
+    </span>
+  );
+}
+
 /** Erro da API num lugar só: a frase vem pronta, e o foco vai para ela. */
 function SaveError({ error }: { error: { message: string } | null }) {
   const ref = useRef<HTMLParagraphElement>(null);
@@ -78,20 +97,37 @@ function SaveError({ error }: { error: { message: string } | null }) {
  */
 export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventDto; onClose: () => void; onSaved: () => void }) {
   const [draft, setDraft] = useState<ScheduleDraft>(() => draftFromEvent(event));
+  const [partial, setPartial] = useState<PartialFields>(NO_PARTIAL);
   const [openedStatus] = useState(event.status);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const startRef = useRef<HTMLInputElement>(null);
+  const closesRef = useRef<HTMLInputElement>(null);
+  const reasonId = useId();
 
   const body = scheduleBody(event, draft);
   const orderError = scheduleOrderError(draft, event);
   const invalid = scheduleInputInvalid(draft);
+  const hasPartial = partial.startsAt || partial.signupsCloseAt;
   const stale = event.status !== openedStatus;
-  const canSave = !busy && !stale && hasScheduleChange(body) && !orderError && !invalid;
+  const canSave = !busy && !stale && !hasPartial && hasScheduleChange(body) && !orderError && !invalid;
   const warnClosingPassed = closingPassedWhileOpen(event.status, draft, now, event);
+  const reason = busy || stale
+    ? null
+    : hasPartial
+      ? "Corrija o horário incompleto para salvar."
+      : (orderError ? "Corrija a ordem dos horários para salvar." : invalid ? "Corrija o horário digitado." : hasScheduleChange(body) ? null : "Mude um horário para salvar.");
 
   async function save() {
+    if (busy) return;
+    // Incompleto não é vazio: o campo ganha a mensagem e o foco, e nada sai na rede.
+    const flags = readPartial(startRef.current, closesRef.current);
+    if (flags.startsAt || flags.signupsCloseAt) {
+      setPartial(flags);
+      focusPartial(flags, startRef.current, closesRef.current);
+      return;
+    }
     if (!canSave) return;
     setBusy(true);
     setError(null);
@@ -109,7 +145,7 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
         showCloseButton={!busy}
         onEscapeKeyDown={guardDismiss(busy)}
         onPointerDownOutside={guardDismiss(busy)}
@@ -138,13 +174,16 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
           {/* Cada edição reconta o "agora": o aviso de fechamento passado vale para o horário que está na tela. */}
           <ScheduleFields
             value={draft}
-            onChange={(next) => {
+            partial={partial}
+            onChange={(next, flags) => {
               setDraft(next);
+              setPartial(flags);
               setNow(clockNow());
             }}
-            disabled={busy || stale}
+            locked={busy || stale}
             closeError={orderError}
             startsRef={startRef}
+            closesRef={closesRef}
           />
           {warnClosingPassed && (
             <p role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">
@@ -153,15 +192,21 @@ export function ScheduleEventDialog({ event, onClose, onSaved }: { event: EventD
             </p>
           )}
           <SaveError error={error} />
+          <BusyStatus busy={busy} text="Salvando…" />
+          <DisabledReason id={reasonId} reason={reason} />
           <DialogFooter>
             <Button type="button" variant="ghost" className="h-11 sm:h-9" disabled={busy} onClick={onClose}>
               Voltar
             </Button>
-            <Button type="submit" className="h-11 sm:h-9" disabled={!canSave}>
+            <Button
+              type="submit"
+              className="h-11 aria-disabled:pointer-events-none aria-disabled:opacity-50 sm:h-9"
+              aria-disabled={!canSave || undefined}
+              aria-describedby={reason ? reasonId : undefined}
+            >
               {busy ? "Salvando…" : "Salvar horário"}
             </Button>
           </DialogFooter>
-          {!hasScheduleChange(body) && !busy && !stale && <p className="text-right text-xs text-muted-foreground">Mude um horário para salvar.</p>}
         </form>
       </DialogContent>
     </Dialog>
@@ -196,14 +241,17 @@ export function ReopenEventDialog({
   successFocusId: string;
 }) {
   const [draft, setDraft] = useState<ScheduleDraft>(() => draftFromEvent(event));
+  const [partial, setPartial] = useState<PartialFields>(NO_PARTIAL);
   const [openedStatus] = useState(event.status);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [asks, setAsks] = useState(() => needsReopenSchedule(reopenBlockers(draftFromEvent(event), now, event)));
   const startRef = useRef<HTMLInputElement>(null);
+  const closesRef = useRef<HTMLInputElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const closeTargetRef = useRef<string>(returnFocusId);
+  const reasonId = useId();
 
   const blockers = reopenBlockers(draft, now, event);
   const needsSchedule = needsReopenSchedule(blockers);
@@ -214,10 +262,29 @@ export function ReopenEventDialog({
   const body = scheduleBody(event, draft);
   const orderError = scheduleOrderError(draft, event);
   const invalid = scheduleInputInvalid(draft);
+  const hasPartial = partial.startsAt || partial.signupsCloseAt;
   const stale = event.status !== openedStatus;
-  const canReopen = !busy && !stale && !needsSchedule && !orderError && !invalid;
+  const canReopen = !busy && !stale && !hasPartial && !needsSchedule && !orderError && !invalid;
+  // Frase que a API acabou de devolver aparece uma vez só: no alerta, não também na lista de bloqueios.
+  const candidates: (string | null)[] = [
+    blockers.startedPassed ? REOPEN_BLOCKER_TEXT.startedPassed : null,
+    blockers.closingPassed ? REOPEN_BLOCKER_TEXT.closingPassed : null,
+  ];
+  const listedBlockers = candidates.filter((t): t is string => t !== null && t !== error?.message);
+  const reason = busy || stale || !showSchedule
+    ? null
+    : hasPartial
+      ? "Corrija o horário incompleto para reabrir."
+      : (orderError ? "Corrija a ordem dos horários para reabrir." : invalid ? "Corrija o horário digitado." : needsSchedule ? "Escolha um horário ou deixe sem horário para liberar." : null);
 
   async function reopen() {
+    if (busy) return;
+    const flags = readPartial(startRef.current, closesRef.current);
+    if (flags.startsAt || flags.signupsCloseAt) {
+      setPartial(flags);
+      focusPartial(flags, startRef.current, closesRef.current);
+      return;
+    }
     if (!canReopen) return;
     setBusy(true);
     setError(null);
@@ -239,7 +306,7 @@ export function ReopenEventDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
         showCloseButton={!busy}
         onEscapeKeyDown={guardDismiss(busy)}
         onPointerDownOutside={guardDismiss(busy)}
@@ -272,37 +339,44 @@ export function ReopenEventDialog({
               {/* Cada edição reconta o "agora", para o bloqueio refletir o horário que está na tela. */}
               <ScheduleFields
                 value={draft}
-                onChange={(next) => {
+                partial={partial}
+                onChange={(next, flags) => {
                   setDraft(next);
+                  setPartial(flags);
                   setNow(clockNow());
                 }}
-                disabled={busy || stale}
+                locked={busy || stale}
                 closeError={orderError}
                 startsRef={startRef}
+                closesRef={closesRef}
               />
-              {(blockers.startedPassed || blockers.closingPassed) && (
+              {listedBlockers.length > 0 && (
                 <ul className="space-y-1.5 text-sm text-foreground">
-                  {blockers.startedPassed && <li>{REOPEN_BLOCKER_TEXT.startedPassed}</li>}
-                  {blockers.closingPassed && <li>{REOPEN_BLOCKER_TEXT.closingPassed}</li>}
+                  {listedBlockers.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
                 </ul>
               )}
             </>
           )}
           <SaveError error={error} />
+          <BusyStatus busy={busy} text="Reabrindo…" />
+          <DisabledReason id={reasonId} reason={reason} />
           <DialogFooter>
             <Button ref={backRef} type="button" variant="ghost" className="h-11 sm:h-9" disabled={busy} onClick={onClose}>
               Voltar
             </Button>
-            <Button type="submit" variant="outline" className="h-11 sm:h-9" disabled={!canReopen}>
+            <Button
+              type="submit"
+              variant="outline"
+              className="h-11 aria-disabled:pointer-events-none aria-disabled:opacity-50 sm:h-9"
+              aria-disabled={!canReopen || undefined}
+              aria-describedby={reason ? reasonId : undefined}
+            >
               <DoorOpen />
               {busy ? "Reabrindo…" : "Reabrir inscrições"}
             </Button>
           </DialogFooter>
-          {showSchedule && !canReopen && !busy && !stale && (
-            <p className="text-right text-xs text-muted-foreground">
-              {orderError ?? (invalid ? "Corrija o horário digitado." : "Escolha um horário ou deixe sem horário para liberar.")}
-            </p>
-          )}
         </form>
       </DialogContent>
     </Dialog>
