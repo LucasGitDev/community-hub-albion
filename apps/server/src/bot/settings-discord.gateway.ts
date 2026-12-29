@@ -19,6 +19,34 @@ export type SettingsGuildClientLike = { guilds: { fetch(id: string): Promise<Gui
 
 const TEXT_TYPES: readonly ChannelType[] = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
+/** Código do Discord para "não existe" (10003 canal, 10011 cargo, 10014 emoji) e o erro do discord.js para canal de outra guild. */
+const CHANNEL_NOT_FOUND = [10003, "GuildChannelUnowned"] as const;
+const ROLE_NOT_FOUND = [10011] as const;
+const EMOJI_NOT_FOUND = [10014] as const;
+/** Discord negou o acesso (Missing Access): o item pode existir, mas o bot não o vê. */
+const MISSING_ACCESS = 50001;
+
+const UNSEEN = Symbol("unseen");
+
+function errorCode(error: unknown): unknown {
+  return typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+}
+
+/**
+ * Busca um item pelo id. Só o "não existe" vira `null`; 50001 vira `UNSEEN`; qualquer outro erro (Discord fora,
+ * rede, prazo) sobe para quem chama, que decide o que mostrar. TASK-122, item 1.
+ */
+async function fetchItem(fetch: () => Promise<unknown>, notFound: readonly unknown[]): Promise<unknown> {
+  try {
+    return (await fetch()) ?? null;
+  } catch (error) {
+    const code = errorCode(error);
+    if (notFound.includes(code)) return null;
+    if (code === MISSING_ACCESS) return UNSEEN;
+    throw error;
+  }
+}
+
 /**
  * Leitura da guild para Configurações (TASK-122) pela conexão do bot. Nada aqui escreve no Discord. Cada chamada
  * tem prazo: Discord lento vira `null`/`undefined` na tela, nunca trava a requisição.
@@ -74,7 +102,8 @@ export class DiscordJsSettingsGateway implements SettingsDiscord {
   private async readItem(id: string): Promise<SettingItemInspection | null> {
     const guild = await this.client.guilds.fetch(this.guildId);
     const me = await guild.members.fetchMe();
-    const channel = (await guild.channels.fetch(id).catch(() => null)) as ChannelLike | null;
+    const channel = (await fetchItem(() => guild.channels.fetch(id), CHANNEL_NOT_FOUND)) as ChannelLike | null | typeof UNSEEN;
+    if (channel === UNSEEN) return { kind: "unseen" };
     if (channel) {
       const kind = TEXT_TYPES.includes(channel.type) ? "text_channel" : channel.type === ChannelType.GuildVoice ? "voice_channel" : channel.type === ChannelType.GuildCategory ? "category" : "other";
       const botPerms = me.permissionsIn(channel);
@@ -86,7 +115,8 @@ export class DiscordJsSettingsGateway implements SettingsDiscord {
         everyoneCanView: everyonePerms?.has(PermissionFlagsBits.ViewChannel) ?? false,
       };
     }
-    const role = (await guild.roles.fetch(id).catch(() => null)) as RoleLike | null;
+    const role = (await fetchItem(() => guild.roles.fetch(id), ROLE_NOT_FOUND)) as RoleLike | null | typeof UNSEEN;
+    if (role === UNSEEN) return { kind: "unseen" };
     if (role) {
       return {
         kind: "role",
@@ -96,8 +126,9 @@ export class DiscordJsSettingsGateway implements SettingsDiscord {
         aboveBot: role.comparePositionTo(me.roles.highest) > 0,
       };
     }
-    const emojis = (await guild.emojis.fetch(id).catch(() => null)) as EmojiLike | null;
-    if (emojis) return { kind: "emoji" };
+    const emoji = (await fetchItem(() => guild.emojis.fetch(id), EMOJI_NOT_FOUND)) as EmojiLike | null | typeof UNSEEN;
+    if (emoji === UNSEEN) return { kind: "unseen" };
+    if (emoji) return { kind: "emoji" };
     return null;
   }
 }

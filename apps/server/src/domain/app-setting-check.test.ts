@@ -18,6 +18,12 @@ describe("checkSettingValue (TASK-122, item 7)", () => {
     expect(res.ok && res.warnings[0]).toContain("acima do cargo do bot");
   });
 
+  it("item que o bot não vê (50001) grava com aviso de acesso, sem recusar", () => {
+    const res = checkSettingValue(def("DISCORD_STAFF_CHANNEL_ID"), { kind: "unseen" });
+    expect(res).toMatchObject({ ok: true });
+    expect(res.ok && res.warnings.join(" ")).toContain("não consegue ver este item");
+  });
+
   it("tipo errado e item inexistente são recusados", () => {
     expect(checkSettingValue(def("DISCORD_STAFF_CHANNEL_ID"), { kind: "voice_channel" })).toMatchObject({ ok: false });
     expect(checkSettingValue(def("DISCORD_STAFF_CHANNEL_ID"), null)).toMatchObject({ ok: false });
