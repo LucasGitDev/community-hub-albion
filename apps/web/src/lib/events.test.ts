@@ -8,11 +8,14 @@ import {
   canTransferOwner,
   eventFill,
   groupEvents,
+  missingBuffunfaFor,
   mySignupFor,
   mySignupLabel,
   nextPollDelay,
   nickOf,
+  relativeStart,
   roleViews,
+  safeEventPagePath,
 } from "./events";
 
 const CALLER = "11111111-1111-4111-8111-111111111111";
@@ -277,4 +280,32 @@ describe("polling (AC#4)", () => {
     expect(nextPollDelay({ visible: true, failures: 9 })).toBe(60_000);
   });
 
+});
+
+/** Página do evento (TASK-110): destino de login, horário relativo e a conta de "quanto falta". */
+describe("página do evento (TASK-110)", () => {
+  const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+  it("o destino de login aceita só /eventos/<uuid>", () => {
+    expect(safeEventPagePath(`/eventos/${ID}`)).toBe(`/eventos/${ID}`);
+    for (const value of [`//evil.example/eventos/${ID}`, `https://evil.example/eventos/${ID}`, `/eventos/${ID}?x=1`, "/carteira", undefined, 42]) {
+      expect(safeEventPagePath(value)).toBeNull();
+    }
+  });
+
+  it("horário relativo passa de minuto a hora e de hora a dia", () => {
+    const now = Date.parse("2026-12-29T12:00:00.000Z");
+    expect(relativeStart("2026-12-29T12:30:00.000Z", now)).toBe("em 30 minutos");
+    expect(relativeStart("2026-12-29T14:00:00.000Z", now)).toBe("em 2 horas");
+    expect(relativeStart("2026-12-27T12:00:00.000Z", now)).toBe("há 2 dias");
+  });
+
+  it("falta Buffunfa só para quem ainda não entrou e com saldo conhecido", () => {
+    const paid = { ...event(ID, "open"), entryFee: "50" };
+    expect(missingBuffunfaFor(paid, null, 20n)).toBe(30n);
+    expect(missingBuffunfaFor(paid, null, null)).toBeNull();
+    expect(missingBuffunfaFor(paid, null, 80n)).toBeNull();
+    expect(missingBuffunfaFor(paid, { status: "confirmed" } as EventSignupDto, 0n)).toBeNull();
+    expect(missingBuffunfaFor(event(ID, "open"), null, 0n)).toBeNull();
+  });
 });

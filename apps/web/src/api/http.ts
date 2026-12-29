@@ -1,3 +1,14 @@
+/** Erro de resposta não-2xx: a mensagem é a da API; o status deixa a tela decidir o que mostrar (ex.: 404 da página do evento). */
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "HttpError";
+  }
+}
+
 /**
  * Chamada à API do painel. A mensagem PT-BR que a API devolve é o texto que vai pro toast: quem
  * escreve o erro é quem conhece a regra, e a tela não inventa uma explicação paralela.
@@ -10,7 +21,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
-    throw new Error(typeof body?.message === "string" ? body.message : `Falha na requisição (HTTP ${res.status})`);
+    throw new HttpError(res.status, typeof body?.message === "string" ? body.message : `Falha na requisição (HTTP ${res.status})`);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }

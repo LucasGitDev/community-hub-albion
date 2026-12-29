@@ -2,6 +2,7 @@ import type {
   EventCreateInput,
   EventDto,
   EventMemberDto,
+  EventPageDto,
   EventSignupCandidateDto,
   EventSignupDto,
   EventSignupListItemDto,
@@ -17,6 +18,9 @@ import { api } from "./http";
 /** Uma chamada só por tela: eventos + ocupação de cada vaga + minha inscrição. É ela que o polling repete. */
 export const fetchEventBoard = (status?: readonly EventStatus[]): Promise<EventBoard> =>
   api<EventBoard>(`/api/events${status && status.length > 0 ? `?${status.map((s) => `status=${s}`).join("&")}` : ""}`);
+
+/** Página de um evento (TASK-110): o que a tela desenha numa chamada, no formato da lista. 404 = sem acesso ou inexistente. */
+export const fetchEventPage = (eventId: string): Promise<EventPageDto> => api<EventPageDto>(`/api/events/${eventId}/page`);
 
 /** Lista completa de um evento, com o nick de cada pessoa (tela do caller). Quem edita recebe `chargeOnAccept` na espera. */
 export const fetchEventRoster = (eventId: string): Promise<{ signups: EventSignupListItemDto[]; members: EventMemberDto[] }> =>
