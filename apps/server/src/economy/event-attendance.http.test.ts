@@ -368,4 +368,82 @@ describe.skipIf(!baseUrl)("Buffunfa por presença HTTP (TASK-057)", () => {
       expect(await getLedgerBalance(handle.db, membroId, "buffunfa")).toBe(before + 70n);
     });
   });
+
+  /** Evento do caller no estado pedido, criado pela API. Não passa pelo fechamento: só serve de cenário. */
+  async function eventAt(status: "draft" | "open" | "cancelled" | "archived"): Promise<EventDto> {
+    const created = await send("post", "/api/events", caller, { templateId, name: `Prêmio ${++seq}` });
+    expect(created.status).toBe(201);
+    const id = (created.body as EventDto).id;
+    const steps: Record<typeof status, string[]> = {
+      draft: [],
+      open: ["open"],
+      cancelled: ["cancel"],
+      archived: status === "archived" ? ["open", "start", "finish", "archive"] : [],
+    };
+    for (const step of steps[status]) expect((await go(caller, id, step)).status).toBe(200);
+    return (await eventOf(id)) as EventDto;
+  }
+
+  describe("prêmio por role (TASK-090): editável desde o rascunho, até pagar", () => {
+    const patchRoles = (cookie: string | null, id: string, value: number) => send("patch", `/api/events/${id}/attendance/roles`, cookie, { value });
+    const patchRole = (cookie: string | null, id: string, slotId: string, value: number) => send("patch", `/api/events/${id}/attendance/roles/${slotId}`, cookie, { value });
+
+    it("o caller define o prêmio em rascunho e em aberto, por role e no lote (AC#1)", async () => {
+      const draft = await eventAt("draft");
+      expect((await patchRole(caller, draft.id, draft.roles[0]!.id, 25)).status).toBe(200);
+      expect((await eventOf(draft.id)).roles.map((r) => r.buffunfaValue)).toEqual(["25", "0"]);
+
+      const open = await eventAt("open");
+      expect((await patchRoles(caller, open.id, 15)).status).toBe(200);
+      expect((await eventOf(open.id)).roles.map((r) => r.buffunfaValue)).toEqual(["15", "15"]);
+    });
+
+    it("cancelado e arquivado recusam com 409 e a frase de cada um (AC#1)", async () => {
+      const cancelado = await eventAt("cancelled");
+      const recusa1 = await patchRoles(caller, cancelado.id, 9);
+      expect(recusa1.status).toBe(409);
+      expect(recusa1.body.message).toBe("O evento está cancelado: o prêmio por role não muda mais.");
+      expect((await patchRole(caller, cancelado.id, cancelado.roles[0]!.id, 9)).status).toBe(409);
+
+      const arquivado = await eventAt("archived");
+      const recusa2 = await patchRoles(caller, arquivado.id, 9);
+      expect(recusa2.status).toBe(409);
+      expect(recusa2.body.message).toBe("O evento está arquivado: o prêmio por role não muda mais.");
+      expect((await eventOf(arquivado.id)).roles.map((r) => r.buffunfaValue)).toEqual(["10", "0"]);
+    });
+
+    it("membro comum e caller de outro evento recebem 403 nas duas rotas, também em rascunho (AC#8)", async () => {
+      const draft = await eventAt("draft");
+      const slotId = draft.roles[0]!.id;
+      expect((await patchRoles(member, draft.id, 5)).status).toBe(403);
+      expect((await patchRole(member, draft.id, slotId, 5)).status).toBe(403);
+      expect((await patchRoles(outroCaller, draft.id, 5)).status).toBe(403);
+      expect((await patchRole(outroCaller, draft.id, slotId, 5)).status).toBe(403);
+      expect((await eventOf(draft.id)).roles.map((r) => r.buffunfaValue)).toEqual(["10", "0"]);
+      // A staff pode: é o outro lado da mesma regra.
+      expect((await patchRole(staff, draft.id, slotId, 7)).status).toBe(200);
+    });
+
+    it("cada troca publica um registro na timeline com ator, evento e antes e depois; valor igual não publica (AC#7)", async () => {
+      const callerId = (await upsertUserByDiscordId(handle.db, { discordId: "750000000000000002", discordUsername: "u002" })).id;
+      const draft = await eventAt("draft");
+      timeline.clear();
+
+      expect((await patchRole(caller, draft.id, draft.roles[0]!.id, 25)).status).toBe(200);
+      const registro = timeline.only("event.role_buffunfa_changed");
+      expect(registro).toMatchObject({ recordId: draft.id, actor: { kind: "user", userId: callerId }, target: { id: draft.id } });
+      expect(registro.list?.items).toEqual(["Tank: 10 BUF → 25 BUF"]);
+
+      // Lote: uma entrada só, com as duas roles.
+      timeline.clear();
+      expect((await patchRoles(caller, draft.id, 40)).status).toBe(200);
+      expect(timeline.ofAction("event.role_buffunfa_changed")).toHaveLength(1);
+      expect(timeline.only("event.role_buffunfa_changed").list?.items).toEqual(["Tank: 25 BUF → 40 BUF", "Healer: 0 BUF → 40 BUF"]);
+
+      // Mesmo valor nas duas roles: a operação responde 200, mas não há o que publicar.
+      timeline.clear();
+      expect((await patchRoles(caller, draft.id, 40)).status).toBe(200);
+      expect(timeline.ofAction("event.role_buffunfa_changed")).toEqual([]);
+    });
+  });
 });

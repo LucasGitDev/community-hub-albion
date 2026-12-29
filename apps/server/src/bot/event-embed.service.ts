@@ -73,6 +73,8 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
       this.events.onEventEdited((e) => this.sync(e.event.id)),
       // Vagas de uma role mudaram (TASK-091): uma atualização só, já com as vagas e quem subiu da espera.
       this.events.onRoleSlotsChanged((e) => this.sync(e.event.id)),
+      // Prêmio por role mudou (TASK-090): o embed mostra o valor novo junto do nome da role.
+      this.events.onRoleBuffunfaChanged((e) => this.sync(e.event.id)),
       this.signups.onSignupChanged((e) => this.sync(e.eventId)),
     );
   }
@@ -258,6 +260,7 @@ function rolesWithMembers(event: EventDto, members: readonly EventSignupMember[]
     name: role.name,
     description: role.description,
     slots: role.slots,
+    buffunfaValue: BigInt(role.buffunfaValue),
     confirmed: members.filter((m) => m.slotId === role.id && m.status === "confirmed").map(person),
     waitlist: members.filter((m) => m.slotId === role.id && m.status === "waitlist").sort((a, b) => a.position - b.position).map(person),
   }));
