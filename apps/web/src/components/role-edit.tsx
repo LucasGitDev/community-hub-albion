@@ -108,7 +108,7 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
     setError(null);
     try {
       await api.addEventRole(eventId, { roleId: parsed.data.roleId, name: parsed.data.name, slots: parsed.data.slots, buffunfaValue: String(parsed.data.buffunfaValue ?? 0n) });
-      toast.success(`Role adicionada ao evento`);
+      toast.success("Role adicionada ao evento");
       onChanged();
       onClose();
     } catch (e) {
@@ -165,7 +165,7 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 items-start gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor={ids.slots}>Vagas</Label>
               <Input
@@ -245,7 +245,7 @@ export function RenameRoleDialog({ eventId, role, onClose, onChanged }: { eventI
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Renomear {role.name}</DialogTitle>
-          <DialogDescription>{role.confirmed + role.waitlist > 0 ? "Quem está inscrito já vê o nome novo." : "A role continua com as mesmas vagas."}</DialogDescription>
+          <DialogDescription>{role.confirmed + role.waitlist > 0 ? "Quem está inscrito continua na role e passa a ver o nome novo." : "A role continua com as mesmas vagas."}</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"
@@ -332,7 +332,7 @@ export function RemoveRoleDialog({ eventId, role, onClose, onChanged }: { eventI
             {active > 0 ? "Entendi" : "Cancelar"}
           </Button>
           {active === 0 && (
-            <Button variant="destructive" autoFocus className="h-11 sm:h-9" disabled={busy} onClick={() => void remove()}>
+            <Button variant="destructive" className="h-11 sm:h-9" disabled={busy} onClick={() => void remove()}>
               {busy && <Loader2 className="animate-spin" />}
               {busy ? "Removendo…" : "Remover role"}
             </Button>

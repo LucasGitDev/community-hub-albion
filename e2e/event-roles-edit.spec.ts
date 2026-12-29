@@ -15,10 +15,18 @@ const SHOTS = process.env.E2E_SHOTS_DIR;
 
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
-  const width = test.info().project.name === "mobile" ? 390 : 1440;
+  const mobile = test.info().project.name === "mobile";
+  const before = page.viewportSize()!;
+  const width = mobile ? 390 : 1440;
   mkdirSync(SHOTS, { recursive: true });
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: false });
+  await page.setViewportSize({ width, height: before.height });
+  // O tema é a classe `dark` no <html> (theme.tsx): trocar só ela mantém o diálogo aberto entre as duas capturas.
+  for (const theme of ["claro", "escuro"]) {
+    await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "escuro");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(SHOTS, `${name}-${theme}-${width}.png`), fullPage: false });
+  }
+  await page.setViewportSize(before);
 }
 
 async function memberContext(browser: Browser, index: string, username: string): Promise<BrowserContext> {
@@ -83,6 +91,10 @@ test("caller adiciona, renomeia com inscrito, recusa remover com inscrito e remo
   await add.getByLabel("Nome da role").fill("Guilda Livre");
   await add.getByLabel("Vagas").fill("2");
   await add.getByLabel("Prêmio (BUF)").fill("30");
+  // Vagas e prêmio na mesma linha: a dica do prêmio não pode empurrar o campo ao lado.
+  const slotsBox = (await add.getByLabel("Vagas").boundingBox())!;
+  const prizeBox = (await add.getByLabel("Prêmio (BUF)").boundingBox())!;
+  expect(Math.abs(slotsBox.y - prizeBox.y)).toBeLessThanOrEqual(2);
   await shot(page, "adicionar");
   await add.getByRole("button", { name: "Adicionar role", exact: true }).click();
   await expect(add).toHaveCount(0);
@@ -94,6 +106,7 @@ test("caller adiciona, renomeia com inscrito, recusa remover com inscrito e remo
   await page.getByRole("menuitem", { name: "Renomear" }).click();
   const rename = page.getByRole("dialog");
   await rename.getByLabel("Nome").fill("Escudo");
+  await shot(page, "renomear");
   await rename.getByRole("button", { name: "Salvar nome" }).click();
   await expect(rename).toHaveCount(0);
   const escudo = detail.getByRole("region", { name: "Role Escudo" });
@@ -114,11 +127,10 @@ test("caller adiciona, renomeia com inscrito, recusa remover com inscrito e remo
   await guilda.getByRole("button", { name: "Ações da role Guilda Livre" }).click();
   await page.getByRole("menuitem", { name: "Remover" }).click();
   const confirm = page.getByRole("dialog");
+  await shot(page, "remover");
   await confirm.getByRole("button", { name: "Remover role" }).click();
   await expect(detail.getByRole("region", { name: "Role Guilda Livre" })).toHaveCount(0);
 
   await shot(page, "lista-final");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await shot(page, "lista-final-escuro");
   await member.close();
 });
