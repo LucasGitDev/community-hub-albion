@@ -11,6 +11,7 @@ import { AppShell } from "./components/AppShell";
 import { AdminBlacklist } from "./pages/AdminBlacklist";
 import { AdminMembers } from "./pages/AdminMembers";
 import { AdminAccess } from "./pages/AdminAccess";
+import { AdminSettings } from "./pages/AdminSettings";
 import { Events } from "./pages/Events";
 import { WalletProvider } from "./api/WalletProvider";
 import { QueueProvider } from "./api/QueueProvider";
@@ -153,6 +154,15 @@ const router = createBrowserRouter(
               element={
                 <RequirePermission action="read" subject="Blacklist">
                   <AdminBlacklist />
+                </RequirePermission>
+              }
+            />
+            {/* Configurações de funcionamento (TASK-122): `read` em `Settings` só o admin tem. */}
+            <Route
+              path="/admin/configuracoes"
+              element={
+                <RequirePermission action="read" subject="Settings">
+                  <AdminSettings />
                 </RequirePermission>
               }
             />
