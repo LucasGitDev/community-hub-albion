@@ -11,7 +11,7 @@ import { formatAmount, type Currency } from "@albion-hub/shared";
 export const TIMELINE_PUBLISHER = Symbol("TIMELINE_PUBLISHER");
 
 /** Área da plataforma. Dá a cor do embed e o prefixo da ação. */
-export type TimelineDomain = "account" | "event" | "economy" | "shop" | "referral" | "maintenance" | "blacklist";
+export type TimelineDomain = "account" | "event" | "economy" | "shop" | "referral" | "maintenance" | "blacklist" | "settings";
 
 /**
  * Ação estável, em `dominio.verbo` (ex.: `event.signups_closed`, `economy.withdrawal_approved`).
@@ -98,6 +98,7 @@ const COLORS: Record<TimelineDomain, number> = {
   referral: 0x9b59b6,
   maintenance: 0xed4245,
   blacklist: 0x992d22,
+  settings: 0x95a5a6,
 };
 
 /** Limites do Discord por embed; a soma de todos os embeds de uma mensagem cabe em 6000. */
