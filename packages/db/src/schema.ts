@@ -207,7 +207,10 @@ export const blacklistEntries = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     displayName: text("display_name").notNull(),
-    /** Texto do mural (BL6/BL7). Nulo = nada escolhido: a entrada fica fora do mural. */
+    /**
+     * Texto do mural (BL6/BL7). Nulo = nenhum texto escolhido: a entrada aparece no mural mesmo assim, só com o nome
+     * e os identificadores do jogo (TASK-114.03, AC 1). Não há coluna nem regra de "fora do mural" por falta de texto.
+     */
     publicText: text("public_text"),
     /** Nota interna (BL7): só no painel, nunca no mural. */
     internalNote: text("internal_note"),
