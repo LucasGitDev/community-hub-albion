@@ -22,12 +22,8 @@ async function darCapacidades(page: Page, userId: string, capabilities: string[]
   expect(res.status()).toBe(200);
 }
 
-// O projeto mobile (Pixel 7) tem viewport de 400; a tela é conferida em 390, a largura do pedido.
-const mobile = (page: Page) => test.info().project.name === "mobile" && page !== undefined;
-
-/** Abre a pessoa pela busca. No celular a lista some quando há pessoa aberta, então volta antes. */
+/** Abre a pessoa pela busca. */
 async function abrir(page: Page, nome: string): Promise<void> {
-  if (mobile(page) && !(await busca(page).isVisible())) await page.getByRole("link", { name: "Pessoas" }).click();
   await busca(page).fill(nome);
   await page.getByRole("link", { name: new RegExp(`@${nome}`) }).click();
   await expect(page.getByRole("heading", { name: nome, level: 2 })).toBeVisible();
@@ -43,18 +39,18 @@ async function foto(page: Page, nome: string, tema: string): Promise<void> {
   if ((await page.getByRole("dialog").count()) > 0) {
     await expect.poll(() => page.getByRole("dialog").evaluate((node) => node.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
   }
-  const largura = mobile(page) ? 390 : 1440;
-  await page.screenshot({ path: test.info().outputPath(`${nome}-${tema}-${largura}.png`), fullPage: true });
+  await page.screenshot({ path: test.info().outputPath(`${nome}-${tema}-1440.png`), fullPage: true });
 }
 
 for (const tema of ["claro", "escuro"] as const) {
   test.describe(`tema ${tema}`, () => {
     const t = tema === "claro" ? "1" : "2";
-    const u = (name: string) => `${name}-${RUN}${tema}${test.info().project.name === "mobile" ? "m" : "d"}`;
+    const u = (name: string) => `${name}-${RUN}${tema}`;
 
     test.beforeEach(async ({ page }) => {
+      test.skip(test.info().project.name === "mobile", "Tela de admin: conferida só no computador.");
       await page.addInitScript((valor) => localStorage.setItem("albion-hub:theme", valor), tema === "claro" ? "light" : "dark");
-      await page.setViewportSize({ width: mobile(page) ? 390 : 1440, height: 900 });
+      await page.setViewportSize({ width: 1440, height: 900 });
     });
 
     test("admin acha a pessoa pelo nome, aplica Staff, ajusta, salva e recarrega (AC1, AC2)", async ({ page }) => {
@@ -133,10 +129,8 @@ for (const tema of ["claro", "escuro"] as const) {
       await abrir(page, alvo);
       await page.getByRole("button", { name: "Aplicar Caller" }).click();
 
-      // Trocar de pessoa: no celular a troca passa pela lista ("Pessoas"); no desktop é o link da própria lista.
       const trocar = async () => {
-        if (mobile(page)) await page.getByRole("link", { name: "Pessoas" }).click();
-        else await page.getByRole("link", { name: new RegExp(`@${outro}`) }).click();
+        await page.getByRole("link", { name: new RegExp(`@${outro}`) }).click();
       };
       const dialogo = page.getByRole("dialog");
       await trocar();

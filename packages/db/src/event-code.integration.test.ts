@@ -95,21 +95,22 @@ describe.skipIf(!baseUrl)("código do evento (TASK-061, Postgres real)", () => {
     }
   });
 
+  // Códigos fixos da lista negada: o sorteio nunca os devolve, então os 30 do teste anterior não colidem com eles.
   it("colisão sorteia outro código sem abortar a criação (AC#1)", async () => {
-    const first = await create("Primeiro", sequence("A2A2"));
-    const generator = sequence("A2A2", "A2A2", "A3A3");
+    const first = await create("Primeiro", sequence("C4C4"));
+    const generator = sequence("C4C4", "C4C4", "C4G4");
     const second = await create("Segundo", generator);
 
-    expect(first.code).toBe("A2A2");
-    expect(second.code).toBe("A3A3");
+    expect(first.code).toBe("C4C4");
+    expect(second.code).toBe("C4G4");
     expect(generator.calls()).toBe(3);
     // A transação sobreviveu aos conflitos: vagas e histórico do segundo evento foram gravados.
     expect(second.roles).toHaveLength(1);
   });
 
   it("esgotadas as tentativas, falha com erro claro e não deixa evento pela metade", async () => {
-    await create("Dono do código", sequence("A4A4"));
-    const generator = sequence("A4A4");
+    await create("Dono do código", sequence("K4C4"));
+    const generator = sequence("K4C4");
     await expect(create("Sem código", generator)).rejects.toThrow(`Não consegui sortear um código livre para o evento em ${EVENT_CODE_ATTEMPTS} tentativas.`);
     expect(generator.calls()).toBe(EVENT_CODE_ATTEMPTS);
     const [row] = await handle.db.execute<{ total: number }>(sql`select count(*)::int as total from events where name = 'Sem código'`);
