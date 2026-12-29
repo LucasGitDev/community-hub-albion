@@ -336,6 +336,7 @@ export {
   type RoleBuffunfaChange,
 type SetEventRoleBuffunfaResult,
 } from "./event-attendance-repo.js";
+export { addEventRole, removeEventRole, renameEventRole, type AddEventRoleResult, type RemoveEventRoleResult, type RenameEventRoleResult } from "./event-roles-edit-repo.js";
 export {
   declareReferral,
   findUserByDiscordId,
