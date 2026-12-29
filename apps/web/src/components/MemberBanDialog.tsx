@@ -400,7 +400,6 @@ function BannedBody({
     // Resultado de banir: relatório só quando algo ficou de fora, e "Tentar de novo" ou "Atualizar" conforme o caso.
     return (
       <>
-        {notice?.blacklist && <BlacklistReport view={notice.blacklist.view} publicText={notice.blacklist.publicText} />}
         {copy && (
           <Announce key={notice?.id} tone={copy.tone}>
             <DialogHeader className="text-left">
@@ -414,6 +413,8 @@ function BannedBody({
         )}
         {state !== "complete" && roles.length > 0 && <RoleReport roles={roles} />}
         {errorBlock}
+        {/* Depois do resultado principal: "foi banido" fica em primeiro, a blacklist é o detalhe. */}
+        {notice?.blacklist && <BlacklistReport view={notice.blacklist.view} publicText={notice.blacklist.publicText} />}
         <DialogFooter className={FOOTER}>
           {refreshButton}
           {retryButton}

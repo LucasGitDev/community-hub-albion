@@ -83,8 +83,8 @@ export function AdminMembers() {
   // Conferir o nick, editar nick/tag e as notas: admin e staff (TASK-047, G3).
   const canManage = ability.can("update", "MemberProfile");
   const canBan = ability.can("ban", "Ban");
-  // Adicionar à blacklist (TASK-114.02): a mesma regra da API, `manage` em Blacklist.
-  const canBlacklist = ability.can("read", "Blacklist");
+  // Adicionar à blacklist (TASK-114.02): a mesma regra da API, `manage` em Blacklist (a ação grava).
+  const canBlacklist = ability.can("manage", "Blacklist");
   // Abrir saque no nome de outro (TASK-083, SS3): staff e admin. Membro comum não vê nem consegue.
   const canOpenWithdrawal = ability.can("createFor", "Withdrawal");
   // Importar do Discord continua exigindo `manage`/`all` na API: o botão fica escondido para a staff em
@@ -301,7 +301,7 @@ export function AdminMembers() {
                   onWithdraw={() => setWithdrawing(m.id)}
                   canBlacklist={canBlacklist}
                   onBlacklist={() => {
-                    void navigate("/admin/blacklist", { state: { prefill: prefillFromMember(m) } });
+                    void navigate("/admin/blacklist", { state: { prefill: prefillFromMember(m), returnTo: "/admin/membros" } });
                   }}
                 />
               ))}
