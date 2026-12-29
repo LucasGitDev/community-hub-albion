@@ -19,7 +19,7 @@ export default defineConfig({
       {
         extends: false,
         resolve: { alias: { "@": fileURLToPath(new URL("./apps/web/src", import.meta.url)) } },
-        test: { name: "default", include: ["apps/**/src/**/*.test.ts", "packages/**/src/**/*.test.ts", "scripts/**/*.test.mjs"], exclude: ["apps/server/**", "**/node_modules/**"], testTimeout: TEST_TIMEOUT, hookTimeout: TEST_TIMEOUT },
+        test: { name: "default", setupFiles: ["./scripts/vitest-block-network.mjs"], include: ["apps/**/src/**/*.test.ts", "packages/**/src/**/*.test.ts", "scripts/**/*.test.mjs"], exclude: ["apps/server/**", "**/node_modules/**"], testTimeout: TEST_TIMEOUT, hookTimeout: TEST_TIMEOUT },
       },
       {
         // Nest precisa de decorators + emitDecoratorMetadata, que oxc/esbuild não emitem: SWC só no server.
@@ -29,7 +29,7 @@ export default defineConfig({
             jsc: { target: "es2022", parser: { syntax: "typescript", decorators: true }, transform: { legacyDecorator: true, decoratorMetadata: true } },
           }),
         ],
-        test: { name: "server", include: ["apps/server/src/**/*.test.ts"], testTimeout: TEST_TIMEOUT, hookTimeout: TEST_TIMEOUT },
+        test: { name: "server", setupFiles: ["./scripts/vitest-block-network.mjs"], include: ["apps/server/src/**/*.test.ts"], testTimeout: TEST_TIMEOUT, hookTimeout: TEST_TIMEOUT },
       },
     ],
     coverage: {
