@@ -11,7 +11,7 @@ export const SALDO_COMMAND = {
   description: "Mostra seu saldo e os últimos lançamentos (só você vê)",
 } as const;
 
-/** Quantos lançamentos entram na resposta, por moeda: a mesma leitura do extrato, limitada a 5. */
+/** Quantos lançamentos entram na resposta, somando as duas moedas: a mesma leitura do extrato, limitada a 5. */
 export const SALDO_ENTRY_LIMIT = 5;
 
 export const SALDO_REPLIES = {
