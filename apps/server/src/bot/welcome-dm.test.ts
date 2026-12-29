@@ -171,7 +171,7 @@ describe.skipIf(!baseUrl)("boas-vindas com Postgres real (TASK-120)", () => {
       await new WelcomeListener(handle, gateway, GUILD, PUBLIC_URL).onMemberAdd([member("800000000000000010")] as never);
       expect(gateway.sendDirect).toHaveBeenCalledTimes(1);
       expect(gateway.sent[0]?.discordId).toBe("800000000000000010");
-      expect(gateway.sent[0]?.view.title).toBe("Bem-vindo à Ravens");
+      expect(gateway.sent[0]?.view.title).toBe("Boas-vindas a Ravens");
       expect(await findUserIdByDiscordId(handle.db, "800000000000000010")).toBeNull();
     });
 

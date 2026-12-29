@@ -41,11 +41,11 @@ export function buildWelcomeEmbed(input: { guildName: string; publicUrl: string 
   const guild = escapeDiscordText(input.guildName.slice(0, GUILD_NAME_MAX));
   const panel = input.publicUrl ? `: ${input.publicUrl}` : ".";
   return {
-    title: `Bem-vindo à ${guild}`,
+    title: `Boas-vindas a ${guild}`,
     description: "Antes de tudo, registre o nick do seu personagem do Albion. É com ele que o painel e os eventos reconhecem você.",
     color: 0x3498db,
     fields: [
-      { name: "O que fazer agora", value: `Clique em **Registrar meu nick** e digite o nick exatamente como aparece no jogo.` },
+      { name: "O que fazer agora", value: `Clique em **Registrar meu nick** e digite o nick do seu personagem. Só leva alguns segundos.` },
       { name: "Depois do registro", value: "A staff aprova o pedido. Seu apelido no servidor vira o nick do jogo, e o cargo Membro libera o acesso." },
       { name: "Próximos passos", value: `Inscreva-se nos eventos pelo canal de eventos no Discord e acompanhe sua prata no painel${panel}` },
       { name: "Pelo servidor", value: "O comando /registrar no servidor faz o mesmo." },

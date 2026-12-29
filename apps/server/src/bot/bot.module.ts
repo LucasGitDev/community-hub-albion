@@ -59,7 +59,6 @@ export class BotModule {
       | "DISCORD_BUFFUNFA_EMOJI_ID"
       | "BUFFUNFA_EMOJI_FILE"
       | "DISCORD_BLACKLIST_CHANNEL_ID"
-    >,
     > & {
       /** Link do painel nas boas-vindas (TASK-120): opcional aqui, o embed só deixa de citar o link sem ela. */
       PUBLIC_URL?: string;

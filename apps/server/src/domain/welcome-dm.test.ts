@@ -9,10 +9,10 @@ const everything = (view: ReturnType<typeof buildWelcomeEmbed>) =>
 describe("embed de boas-vindas no privado (TASK-120, NJ5)", () => {
   it("título com o nome do servidor e o que fazer primeiro, em PT-BR", () => {
     const view = buildWelcomeEmbed({ guildName: "Ravens", publicUrl: PUBLIC_URL });
-    expect(view.title).toBe("Bem-vindo à Ravens");
+    expect(view.title).toBe("Boas-vindas a Ravens");
     const text = everything(view);
     expect(text).toContain("nick do seu personagem do Albion");
-    expect(text).toContain("como aparece no jogo");
+    expect(text).toContain("nick do seu personagem");
   });
 
   it("explica o depois: aprovação, apelido vira o nick e cargo Membro libera o acesso", () => {
@@ -54,7 +54,7 @@ describe("embed de boas-vindas no privado (TASK-120, NJ5)", () => {
 
   it("escapa o nome do servidor: markdown e menções não viram formatação nem notificação", () => {
     const view = buildWelcomeEmbed({ guildName: "*Cool* @everyone <@1>", publicUrl: PUBLIC_URL });
-    expect(view.title).toBe("Bem-vindo à \\*Cool\\* \\@everyone \\<\\@1\\>");
+    expect(view.title).toBe("Boas-vindas a \\*Cool\\* \\@everyone \\<\\@1\\>");
     expect(view.title).not.toMatch(/(^|[^\\])\*/);
   });
 
