@@ -259,6 +259,30 @@ describe.skipIf(!baseUrl)("embed de pedido de nick com botões (TASK-015, Postgr
     log.mockRestore();
   });
 
+  it("trocar o canal da staff com pedido pendente: o id do canal antigo falha uma vez, posta no novo e a seguinte edita o id novo (TASK-122, item 4)", async () => {
+    const log = logger(embeds);
+    const member = await user(["member"]);
+    const { request } = await requests.request(member.id, "Antes");
+    const oldId = (await rowOf(request.id)).discordMessageId;
+    expect(oldId).toMatch(/^777/);
+
+    // Canal novo: a mensagem antiga não existe nele.
+    gateway.editNickRequest.mockRejectedValueOnce(discordError(10008, "Unknown Message"));
+    gateway.postNickRequest.mockClear();
+    await requests.request(member.id, "Depois");
+    expect(gateway.postNickRequest).toHaveBeenCalledTimes(1);
+    const newId = (await rowOf(request.id)).discordMessageId;
+    expect(newId).toMatch(/^777/);
+    expect(newId).not.toBe(oldId);
+
+    // Próxima mudança edita o id novo, sem postar de novo.
+    gateway.postNickRequest.mockClear();
+    await requests.request(member.id, "Depois2");
+    expect(lastEdit()![0]).toBe(newId);
+    expect(gateway.postNickRequest).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("decidido sem mensagem não publica; erro de banco é logado; onModuleDestroy remove os hooks", async () => {
     const log = logger(embeds);
     const member = await user(["member"]);
