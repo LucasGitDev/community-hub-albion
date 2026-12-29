@@ -7,6 +7,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Unreleased]
 
+### Eventos e inscrição
+
+- Cada evento tem página própria, com horário, roles, quem está em cada uma e a sua situação. O botão "Abrir no painel" na mensagem do Discord leva direto para ela.
+- Quem abre o link sem estar logado entra e volta para o evento.
+
 ### Gestão (staff e admin)
 
 - Tela Configurações: o admin escolhe canais, cargo Membro, categoria de voz, emoji e região do Albion pelo nome, e a mudança vale na hora.
