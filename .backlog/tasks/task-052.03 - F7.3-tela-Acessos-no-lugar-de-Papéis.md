@@ -1,10 +1,10 @@
 ---
 id: TASK-052.03
 title: 'F7.3: tela Acessos no lugar de Papéis'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:33'
-updated_date: '2026-12-28 13:51'
+updated_date: '2026-12-29 15:34'
 labels: []
 milestone: m-7
 dependencies:
@@ -53,6 +53,12 @@ ordinal: 1900
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Rota /admin/acessos com lista e detalhe, no lugar de Papéis. 2. Caixas por área com frase, conjuntos Caller e Staff e requisitos entre permissões. 3. Salvar o conjunto inteiro, com aviso ao sair. 4. Marca de papel acompanha o conjunto. 5. Menu e botões conferidos com uma capacidade só.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
