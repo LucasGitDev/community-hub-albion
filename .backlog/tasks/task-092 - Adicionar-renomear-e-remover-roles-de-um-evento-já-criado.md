@@ -1,9 +1,10 @@
 ---
 id: TASK-092
 title: 'Adicionar, renomear e remover roles de um evento já criado'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:25'
+updated_date: '2026-12-29 12:58'
 labels: []
 milestone: m-12
 dependencies:
@@ -51,3 +52,9 @@ Atenção: a inscrição referencia a role do evento com exclusão em cascata, e
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. removed_at em event_role_slots no lugar de apagar, com índice de nome só entre as vivas. 2. Adicionar, renomear e remover no serviço de eventos, com a linha do evento travada; remover recusa com inscrição ativa. 3. Timeline e embed refeitos depois do commit; botão de role removida responde com frase clara. 4. Diálogos na Central, com e2e em desktop e celular.
+<!-- SECTION:PLAN:END -->

@@ -1,9 +1,10 @@
 ---
 id: TASK-114.04
 title: 'Blacklist: aviso à staff e comando no Discord'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 16:31'
+updated_date: '2026-12-29 12:58'
 labels: []
 milestone: m-12
 dependencies:
@@ -43,3 +44,9 @@ Decisões BL5 e BL8. Aviso no canal da staff e comando /blacklist.
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Tabela de avisos com reserva atômica de 24 h por pessoa e tipo. 2. Aviso no canal da staff ao entrar no servidor, registrar nick e se inscrever, fora do caminho da resposta e sem a nota interna. 3. Comando /blacklist adicionar, consultar e tirar, chamando o BlacklistService do painel com a mesma permissão.
+<!-- SECTION:PLAN:END -->
