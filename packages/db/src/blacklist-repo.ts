@@ -333,6 +333,15 @@ export async function listBlacklistEntries(db: Database, query: ListBlacklistQue
   };
 }
 
+/**
+ * Todas as entradas ativas, com os identificadores, para o mural do Discord (TASK-114.03). SEM paginação de propósito:
+ * o mural reconcilia a lista inteira com o canal, e uma página parcial faria a sincronização apagar mensagens válidas.
+ */
+export async function listActiveEntriesForMural(db: Database): Promise<EntryRow[]> {
+  const rows = await db.select().from(blacklistEntries).where(eq(blacklistEntries.active, true)).orderBy(asc(blacklistEntries.createdAt), asc(blacklistEntries.id));
+  return loadEntriesWith(db, rows);
+}
+
 /** Por onde uma pessoa coincide com uma entrada ativa, e qual identificador da entrada casou (a 114.04 usa). */
 export interface BlacklistHit {
   entry: EntryRow;
