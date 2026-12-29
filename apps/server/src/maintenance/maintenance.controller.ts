@@ -102,9 +102,9 @@ export class MaintenanceController {
 
   /** Revalida o nick do jogador na API do Albion e grava o resultado (AC#3). Mesma regra do painel. */
   @Post("albion-check")
-  async recheckNick(@Body() body: unknown): Promise<{ albion: AlbionCheckDto }> {
+  async recheckNick(@Body() body: unknown): Promise<{ albion: AlbionCheckDto; gameNick: string | null }> {
     const userId = parseUserId(body);
-    const albion = await this.albionCheck.recheck(userId);
+    const { albion, gameNick } = await this.albionCheck.recheck(userId);
     await this.publish(userId, (target) => ({
       action: "maintenance.albion_rechecked",
       summary: `Nick revalidado no Albion por manutenção: ${target.name}`,
@@ -114,7 +114,7 @@ export class MaintenanceController {
         ...(albion.guildName ? [{ name: "Guilda", value: albion.guildName }] : []),
       ],
     }));
-    return { albion };
+    return { albion, gameNick };
   }
 
   /**

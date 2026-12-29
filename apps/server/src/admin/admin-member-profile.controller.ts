@@ -25,6 +25,7 @@ import { SameOriginGuard } from "../auth/same-origin.guard.js";
 import type { AuthContext } from "../auth/session.service.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import { AlbionCheckService, type AlbionCheckDto } from "../members/albion-check.service.js";
+import { OfficialNickService } from "../members/official-nick.service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,6 +58,7 @@ export class AdminMemberProfileController {
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(AlbionCheckService) private readonly albionCheck: AlbionCheckService,
+    @Inject(OfficialNickService) private readonly official: OfficialNickService,
   ) {}
 
   /**
@@ -68,8 +70,8 @@ export class AdminMemberProfileController {
   @Post("albion-check")
   @UseGuards(SameOriginGuard)
   @Authorize("update", "MemberProfile")
-  async check(@Param("userId") rawUserId: string): Promise<{ albion: AlbionCheckDto }> {
-    return { albion: await this.albionCheck.recheck(parseUserId(rawUserId)) };
+  async check(@Param("userId") rawUserId: string, @CurrentAuth() auth: AuthContext): Promise<{ albion: AlbionCheckDto; gameNick: string | null }> {
+    return this.albionCheck.recheck(parseUserId(rawUserId), auth.user.id);
   }
 
   /**
@@ -90,19 +92,21 @@ export class AdminMemberProfileController {
     const guildTag = validateGuildTag(body?.guildTag);
     if (!guildTag.ok) throw new BadRequestException(guildTag.error);
 
-    const result = await updateMemberProfile(this.handle.db, userId, { nick: nick.nick, guildTag: guildTag.guildTag });
+    // Grafia do jogo quando a consulta confirma o nick (TASK-118, item 4); senão, o que a staff digitou.
+    const nickToSave = await this.official.resolve(nick.nick);
+    const result = await updateMemberProfile(this.handle.db, userId, { nick: nickToSave, guildTag: guildTag.guildTag });
     if (!result.ok) {
       if (result.reason === "not_found") throw new NotFoundException("Usuário não encontrado.");
       throw new ConflictException("Outro membro já usa esse nick.");
     }
 
     const description = describeMemberProfileChange({
-      nick: { from: result.before.gameNick, to: nick.nick },
+      nick: { from: result.before.gameNick, to: nickToSave },
       guildTag: { from: result.before.guildTag, to: guildTag.guildTag },
     });
     // Salvar sem mudar nada não vira linha no histórico: o registro é da mudança, não do clique.
     const note = description ? await addUserNote(this.handle.db, { userId, authorId: auth.user.id, body: description, kind: "system" }) : null;
-    return { nick: nick.nick, guildTag: guildTag.guildTag, note: note ? toNoteDto(note) : null };
+    return { nick: nickToSave, guildTag: guildTag.guildTag, note: note ? toNoteDto(note) : null };
   }
 
   /** Histórico do membro, mais antigo primeiro (AC#3). */
