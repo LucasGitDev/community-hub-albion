@@ -1,9 +1,10 @@
 ---
 id: TASK-114.02
 title: 'Blacklist: tela no painel'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 16:31'
+updated_date: '2026-12-29 00:15'
 labels: []
 milestone: m-12
 dependencies:
@@ -44,3 +45,9 @@ Decisões BL3, BL4, BL7 e BL8. Página da staff com a lista, busca e formulário
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Página da staff sobre a API da 114.01: lista paginada com busca e filtro, adicionar de fora ou a partir de membro, editar e tirar com confirmação mostrando antes e depois do texto público, e texto público no diálogo de banir. Sem prometer mural já ativo: ele chega na 114.03.
+<!-- SECTION:PLAN:END -->

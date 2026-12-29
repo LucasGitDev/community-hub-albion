@@ -4,7 +4,7 @@ title: 'Blacklist: dados, regras e entrada pelo banimento'
 status: Done
 assignee: []
 created_date: '2026-12-28 16:31'
-updated_date: '2026-12-29 00:06'
+updated_date: '2026-12-29 00:15'
 labels: []
 milestone: m-12
 dependencies: []
@@ -56,6 +56,8 @@ Tabelas de entrada e identificadores com unicidade só entre ativas, regra de co
 
 <!-- SECTION:NOTES:BEGIN -->
 Gate em f79492a: lint 0, race 0, typecheck ok, 2294 testes, cobertura de branch 87,61%, e2e 271 ok e 0 falhas, imagem ok, 0 vulnerabilidades altas. Evidência: blacklist.test.ts (coincidência e veto), blacklist.integration.test.ts (unicidade, corridas, migration com banidos, banir e desbanir), blacklist.http.test.ts (papéis, conflito, hierarquia, timeline sem nota). Sem UI, então sem screenshot nem skill de design. Revisão de segurança: três achados médios corrigidos com teste (corrida do último admin, hierarquia ao tirar e ao editar); baixo sobre bans:manage na TASK-052.02; baixo sistêmico: erro do banco põe os parâmetros no log, inclusive notas. Para a 114.03: BlacklistService.onChange é aguardado por quem banir ou editar, então o ouvinte do mural só pode enfileirar.
+
+Em produção às 21:15 de 2026-12-28 (db3e3c8): banco ok, bot online.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
