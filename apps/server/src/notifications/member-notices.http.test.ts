@@ -204,4 +204,24 @@ describe.skipIf(!baseUrl)("avisos no privado de saque e loja (TASK-109)", () => 
       expect(notifier.notices).toEqual([]);
     });
   });
+
+  it("notificador que lança não muda a resposta nem a gravação (AC#3)", async () => {
+    const staff = await member(["member", "staff"]);
+    const saque = await pending(1_000_000n, "400000");
+    const pedido = await ordered("Bolsa que falha");
+    const original = notifier.notify.bind(notifier);
+    notifier.notify = () => {
+      throw new Error("notificador quebrado");
+    };
+    try {
+      const aprovado = await post(`/api/withdrawals/${saque.id}/approve`, staff.cookie, {});
+      expect(aprovado.status).toBe(200);
+      expect(aprovado.body.status).toBe("approved");
+      const pego = await post(`/api/shop/orders/${pedido.order.id}/claim`, pedido.staff.cookie, {});
+      expect(pego.status).toBe(200);
+      expect(pego.body.status).toBe("claimed");
+    } finally {
+      notifier.notify = original;
+    }
+  });
 });
