@@ -71,7 +71,8 @@ const checks = {
   e2e() {
     // TASK-046: a porta do e2e vem do ambiente (E2E_PORT) e `sh` repassa process.env ao Playwright.
     // Sem a variável o comportamento é o de sempre (4173); com ela, dois worktrees rodam em paralelo.
-    const { code } = sh("pnpm exec playwright test");
+    // TASK-105: `scripts/e2e.mjs` cria o banco desta rodada e o apaga no fim.
+    const { code } = sh("node scripts/e2e.mjs");
     const stats = readJson(`${OUT}/playwright.json`)?.stats;
     const port = process.env.E2E_PORT ? ` na porta ${process.env.E2E_PORT}` : "";
     const value = stats ? `${stats.expected} ok, ${stats.unexpected} falha(s), ${stats.flaky} flaky${port}` : "—";
