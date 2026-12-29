@@ -280,3 +280,16 @@ export interface BanBlacklistView {
   /** Identificadores que ficaram de fora porque já estão em outra entrada, ou entradas que não foram juntadas. */
   leftOut: string[];
 }
+
+/**
+ * Situação do mural no Discord (TASK-114.03), para a tela da staff. Sempre em português e sem erro cru do Discord:
+ * - `off`: mural desligado, com o motivo (sem canal configurado ou bot desligado);
+ * - `pending`: ligado, mas a primeira sincronização ainda não terminou;
+ * - `ok`: última sincronização deu certo, com a hora e quantas pessoas estão no mural;
+ * - `error`: a última passada falhou (motivo em frase), com a hora da última tentativa e da última que deu certo.
+ */
+export type BlacklistMuralStatusView =
+  | { state: "off"; reason: string }
+  | { state: "pending" }
+  | { state: "ok"; syncedAt: string; count: number }
+  | { state: "error"; reason: string; lastAttemptAt: string; lastOkAt: string | null };
