@@ -8,6 +8,9 @@ export function albionRegionOf(value: string | null): AlbionRegion | null {
   return value !== null && (ALBION_REGIONS as readonly string[]).includes(value) ? (value as AlbionRegion) : null;
 }
 
+/** Quantas leituras o `reload` tenta quando o banco muda no meio. Passou disso, fica o retrato e a próxima passada tenta. */
+const RELOAD_ATTEMPTS = 3;
+
 /** Valores que a env trazia no boot (semente). Chaves sem valor não geram linha. */
 export const APP_SETTINGS_SEED = Symbol("APP_SETTINGS_SEED");
 export type AppSettingsSeed = Partial<Record<AppSettingKey, string | undefined>>;
@@ -29,6 +32,8 @@ export class AppSettingsService implements OnModuleInit {
   private readonly logger = new Logger("AppSettings");
   private snapshot = new Map<string, string | null>();
   private seeded = new Set<string>();
+  /** Quantas gravações pelo `update` já aconteceram. `reload` compara antes e depois da leitura (TASK-122, item 2). */
+  private writes = 0;
 
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
@@ -52,10 +57,18 @@ export class AppSettingsService implements OnModuleInit {
   async reload(): Promise<void> {
     try {
       await this.fillFromEnv();
-      const rows = await listAppSettingRows(this.handle.db);
-      const next = new Map<string, string | null>();
-      for (const row of rows) next.set(row.key, row.value);
-      this.snapshot = next;
+      for (let attempt = 0; attempt < RELOAD_ATTEMPTS; attempt++) {
+        const writesBefore = this.writes;
+        const rows = await listAppSettingRows(this.handle.db);
+        // Gravação que terminou durante a leitura: as linhas lidas podem ser de antes dela. Relê.
+        if (this.writes !== writesBefore) continue;
+        // Sem await entre a conferência e a troca: o `update` não se intercala aqui.
+        const next = new Map<string, string | null>();
+        for (const row of rows) next.set(row.key, row.value);
+        this.snapshot = next;
+        return;
+      }
+      this.logger.warn("Configurações: gravações seguidas durante a leitura. Mantenho o retrato atual; a próxima passada confere de novo.");
     } catch (error) {
       this.logger.warn(`Configurações: não consegui ler o banco (${error instanceof Error ? error.message : String(error)}). Tento de novo na próxima passada.`);
     }
@@ -67,6 +80,8 @@ export class AppSettingsService implements OnModuleInit {
     if (!definition) throw new Error(`Configuração desconhecida: ${key}`);
     if (value !== null && !isValidAppSettingFormat(definition.type, value)) throw new Error(`Formato inválido para ${key}`);
     const result = await setAppSetting(this.handle.db, { key, value, updatedBy });
+    // Contador e retrato no mesmo bloco síncrono, logo após o commit.
+    this.writes++;
     this.snapshot.set(key, result.current);
     return { definition, previous: result.previous, current: result.current, changed: result.changed };
   }
