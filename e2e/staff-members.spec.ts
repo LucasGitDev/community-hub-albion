@@ -199,10 +199,15 @@ test.describe("não aplicado no Discord (TASK-106)", () => {
   test("tentando: botão ocupado e um envio só, mesmo com clique duplo", async ({ page }) => {
     await login(page, "71000000000000204", "naoaplicou4", ["staff"]);
     let chamadas = 0;
-    await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] }, { status: 200, body: { person: null, results: [{ action: "nickname", outcome: "applied" }] }, delayMs: 700, onCall: () => chamadas++ });
+    await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] }, { status: 200, body: { person: null, results: [{ action: "nickname", outcome: "applied" }] }, delayMs: 2000, onCall: () => chamadas++ });
     await page.goto("/staff/membros");
     const botao = page.getByRole("button", { name: "Tentar de novo" });
-    const fundo = (alvo: ReturnType<typeof page.getByRole>) => alvo.evaluate((el) => getComputedStyle(el).backgroundColor);
+    // Lê a cor só depois de a transição do botão acabar: no meio dela o valor muda a cada quadro.
+    const fundo = (alvo: ReturnType<typeof page.getByRole>) =>
+      alvo.evaluate(async (el) => {
+        await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+        return getComputedStyle(el).backgroundColor;
+      });
     await botao.dblclick();
     // Ocupado sem perder o foco: aria-disabled mantém o botão focável e o envio único vem da guarda.
     await expect(page.getByRole("button", { name: "Tentando…" })).toHaveAttribute("aria-disabled", "true");
