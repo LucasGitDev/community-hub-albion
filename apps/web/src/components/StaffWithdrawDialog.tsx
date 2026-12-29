@@ -241,7 +241,7 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
                 aria-describedby={ownPaidBlock ? "staff-withdraw-paid-desc staff-withdraw-own-paid" : "staff-withdraw-paid-desc"}
                 className={cn("mt-0.5 size-4 accent-[var(--primary)]", ownPaidBlock && "opacity-50")}
               />
-              <span className="font-medium text-muted-foreground">Já paguei no jogo</span>
+              <span className={cn("font-medium", ownPaidBlock && "text-muted-foreground")}>Já paguei no jogo</span>
             </label>
             <p id="staff-withdraw-paid-desc" className="mt-0.5 pl-7 text-xs text-muted-foreground">
               A prata já mudou de mão: o saque nasce entregue, debita na hora e não passa pela fila. Sem aprovação de ninguém — confira o valor.
