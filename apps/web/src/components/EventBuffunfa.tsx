@@ -193,7 +193,7 @@ export function RolePrizeEditor({ event, onChanged }: { event: EventDto; onChang
         <p className="text-xs text-muted-foreground">Vale para quem bater 90% de presença na call. Dá para mudar até a Buffunfa ser paga.</p>
       </div>
       {event.roles.length > 1 && <AllRolesField eventId={event.id} roles={event.roles} onChanged={() => onChanged()} />}
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2">
         {event.roles.map((role) => (
           <RoleValueField key={`${role.id}:${role.buffunfaValue}`} eventId={event.id} role={role} open onChanged={() => onChanged()} />
         ))}

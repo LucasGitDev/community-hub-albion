@@ -259,7 +259,7 @@ function EventRow({
                 )}
               >
                 {role.name}
-                {showPrize && role.buffunfaValue > NO_ENTRY_FEE && <span className="num text-xs font-medium text-brand">· {formatAmount(role.buffunfaValue, "buffunfa")}</span>}
+                {showPrize && role.buffunfaValue > NO_ENTRY_FEE && <span className="num text-xs font-semibold">· {formatAmount(role.buffunfaValue, "buffunfa")}</span>}
                 <span className="num">
                   {role.confirmed}/{role.slots}
                 </span>
@@ -322,7 +322,7 @@ function RoleButton({
       className={cn("h-11 gap-1.5 sm:h-8", role.full && !role.mine && "border-dashed text-muted-foreground")}
     >
       <span className="truncate">{role.name}</span>
-      {prize > NO_ENTRY_FEE && <span className="num text-xs font-medium text-brand">· {formatAmount(prize, "buffunfa")}</span>}
+      {prize > NO_ENTRY_FEE && <span className="num text-xs font-semibold">· {formatAmount(prize, "buffunfa")}</span>}
       <span className="num tabular-nums">
         {role.confirmed}/{role.slots}
       </span>
