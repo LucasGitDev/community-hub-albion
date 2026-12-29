@@ -76,6 +76,11 @@ export interface DecideNickRequestInput {
   decision: NickDecision;
   deciderUserId: string;
   note: string | null;
+  /**
+   * Grafia oficial do jogo, consultada antes da transação (TASK-118, NJ1). Só vale se for o mesmo nick do pedido
+   * travado, ignorando maiúsculas: o pedido pode ter mudado enquanto a consulta esperava. Senão vale o do pedido.
+   */
+  officialNick?: string | null;
 }
 
 export type DecideNickRequestResult =
@@ -88,23 +93,27 @@ export type DecideNickRequestResult =
  */
 export async function decideNickRequest(db: Database, input: DecideNickRequestInput): Promise<DecideNickRequestResult> {
   return db.transaction(async (tx) => {
+    // Nick do pedido travado agora: a grafia oficial só entra se ainda for o mesmo nick (TASK-118, NJ1).
+    let lockedNick: string | null = null;
     if (input.decision === "approved") {
       // Banido não recebe nick nem o cargo Membro (TASK-113, item 7). Ordem de travas: primeiro o pedido, depois o
       // usuário. Recusar trava o pedido e depois o usuário (no fluxo original), então aprovar tem de seguir a mesma
       // ordem: travar o usuário antes causaria deadlock entre aprovar e recusar. O banimento trava só o usuário.
       const [pending] = await tx
-        .select({ userId: nickRequests.userId })
+        .select({ userId: nickRequests.userId, nick: nickRequests.nick })
         .from(nickRequests)
         .where(and(eq(nickRequests.id, input.requestId), eq(nickRequests.status, "pending")))
         .for("update");
       if (pending) {
+        lockedNick = pending.nick;
         const [owner] = await tx.select({ bannedAt: users.bannedAt }).from(users).where(eq(users.id, pending.userId)).for("update");
         if (owner?.bannedAt) return { ok: false, reason: "banned" };
       }
     }
+    const official = input.decision === "approved" && lockedNick && input.officialNick && input.officialNick.toLowerCase() === lockedNick.toLowerCase() ? input.officialNick : null;
     const [request] = await tx
       .update(nickRequests)
-      .set({ status: input.decision, decidedAt: sql`now()`, decidedBy: input.deciderUserId, decisionNote: input.note, updatedAt: sql`now()` })
+      .set({ status: input.decision, decidedAt: sql`now()`, decidedBy: input.deciderUserId, decisionNote: input.note, updatedAt: sql`now()`, ...(official ? { nick: official } : {}) })
       .where(and(eq(nickRequests.id, input.requestId), eq(nickRequests.status, "pending")))
       .returning();
     if (!request) {
@@ -127,6 +136,12 @@ export interface NickRequestEmbedData {
   request: NickRequest;
   requester: { discordId: string; gameNick: string | null };
   decider: { discordId: string } | null;
+}
+
+/** Pedido pelo id, sem travar (a decisão de nick consulta a grafia oficial antes da transação, TASK-118). */
+export async function getNickRequest(db: Database, requestId: string): Promise<NickRequest | null> {
+  const [row] = await db.select().from(nickRequests).where(eq(nickRequests.id, requestId));
+  return row ?? null;
 }
 
 /** Pedido com Discord id de quem pediu e de quem decidiu (montar/atualizar o embed da staff, TASK-015). */

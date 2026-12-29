@@ -96,6 +96,7 @@ export {
 export { addUserNote, listUserNotes, type AddUserNoteInput, type UserNote } from "./user-notes-repo.js";
 export {
   decideNickRequest,
+  getNickRequest,
   getNickRequestEmbedData,
   getNickStatus,
   listPendingNickRequests,
