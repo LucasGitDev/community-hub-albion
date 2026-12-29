@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { createDb, createSession, getLedgerBalance, getWithdrawalBalance, grantRole, insertLedgerEntry, runMigrations, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { createDb, createSession, getLedgerBalance, getWithdrawalBalance, grantRole, insertLedgerEntry, revokeRole, runMigrations, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import type { Role } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
 import request from "supertest";
@@ -445,6 +445,108 @@ describe.skipIf(!baseUrl)("saque HTTP (TASK-030, Q11/Q12/Q24/Q25)", () => {
       timeline.clear();
       await post("/api/withdrawals", staff.cookie, { userId: member.id, amount: "999999999", reason: "não cabe" }).expect(409);
       expect(timeline.entries).toEqual([]);
+    });
+  });
+
+  describe("ninguém aprova nem paga o próprio saque, exceto admin (SS7, TASK-116)", () => {
+    const OWN_APPROVE = "Outra pessoa da staff precisa aprovar este saque: ninguém aprova o próprio saque, exceto admin.";
+    const OWN_SETTLE = "Outra pessoa da staff precisa pagar este saque: ninguém marca como pago o próprio saque, exceto admin.";
+    const OWN_PAID = "Outra pessoa da staff precisa registrar o pagamento deste saque: ninguém registra como pago um saque para si mesmo, exceto admin.";
+
+    /** Pede o próprio saque pelo painel: nasce pending, reservando o saldo, e fica na fila. */
+    async function ownPending(roles: Role[], silver = 500_000n) {
+      const me = await actor(roles, silver);
+      const res = await post("/api/me/withdrawals", me.cookie, { amount: "200000" }).expect(201);
+      return { me, id: (res.body as { withdrawals: { id: string }[] }).withdrawals[0]!.id };
+    }
+
+    const statusOf = async (id: string, cookie: string) => (await get(`/api/withdrawals/${id}`, cookie).expect(200)).body as { status: string };
+
+    it("staff não aprova o próprio pedido: 403 com a frase, nada lançado, saque segue pendente e nada na timeline", async () => {
+      const { me, id } = await ownPending(["member", "staff"]);
+      timeline.clear();
+      const res = await post(`/api/withdrawals/${id}/approve`, me.cookie, {}).expect(403);
+      expect(res.body).toMatchObject({ message: OWN_APPROVE, statusCode: 403 });
+      expect(await statusOf(id, me.cookie)).toMatchObject({ status: "pending" });
+      expect(await getLedgerBalance(handle.db, me.id, "silver")).toBe(500_000n);
+      expect(await getWithdrawalBalance(handle.db, me.id)).toMatchObject({ balance: 500_000n, reserved: 200_000n, available: 300_000n });
+      expect(timeline.entries).toEqual([]);
+    });
+
+    it("staff não paga o próprio saque já aprovado por outra pessoa: 403, sem liquidar e sem lançamento novo", async () => {
+      const { me, id } = await ownPending(["member", "staff"]);
+      const other = await actor(["member", "staff"]);
+      await post(`/api/withdrawals/${id}/approve`, other.cookie, {}).expect(200);
+      timeline.clear();
+      const res = await post(`/api/withdrawals/${id}/settle`, me.cookie, { note: "paguei no jogo" }).expect(403);
+      expect(res.body).toMatchObject({ message: OWN_SETTLE });
+      expect(await statusOf(id, me.cookie)).toMatchObject({ status: "approved" });
+      expect(await getLedgerBalance(handle.db, me.id, "silver")).toBe(300_000n);
+      expect(timeline.entries).toEqual([]);
+    });
+
+    it("staff não abre para si um saque 'já paguei no jogo': 403, nenhum saque criado e nada publicado", async () => {
+      const me = await actor(["member", "staff"], 900_000n);
+      timeline.clear();
+      const res = await post("/api/withdrawals", me.cookie, { userId: me.id, amount: "900000", reason: "entreguei em Martlock", paidInGame: true }).expect(403);
+      expect(res.body).toMatchObject({ message: OWN_PAID });
+      expect((await get("/api/me/withdrawals", me.cookie).expect(200)).body.withdrawals).toEqual([]);
+      expect(await getLedgerBalance(handle.db, me.id, "silver")).toBe(900_000n);
+      expect(timeline.entries).toEqual([]);
+    });
+
+    it("staff abre para si sem 'já paguei': 201, nasce pending e fica na fila", async () => {
+      const me = await actor(["member", "staff"], 500_000n);
+      const res = await post("/api/withdrawals", me.cookie, { userId: me.id, amount: "100000", reason: "pediu no jogo" }).expect(201);
+      expect(res.body).toMatchObject({ status: "pending", openedByUserId: me.id, requestNote: "pediu no jogo" });
+    });
+
+    it("staff pede e recusa o próprio saque: 201 e 200 continuam livres", async () => {
+      const { me, id } = await ownPending(["member", "staff"]);
+      const res = await post(`/api/withdrawals/${id}/reject`, me.cookie, { note: "mudei de ideia" }).expect(200);
+      expect(res.body).toMatchObject({ status: "rejected", decidedByUserId: me.id });
+    });
+
+    it("staff aprova o pedido de outra pessoa da staff, e a outra paga", async () => {
+      const { id } = await ownPending(["member", "staff"]);
+      const other = await actor(["member", "staff"]);
+      timeline.clear();
+      await post(`/api/withdrawals/${id}/approve`, other.cookie, {}).expect(200);
+      expect(timeline.only("economy.withdrawal_approved")).toMatchObject({ actor: { kind: "user", userId: other.id } });
+      await post(`/api/withdrawals/${id}/settle`, other.cookie, { note: "transferi" }).expect(200);
+    });
+
+    it("admin aprova e paga o próprio saque, e abre para si já pago, com a timeline registrando quem", async () => {
+      const { me, id } = await ownPending(["member", "admin"]);
+      timeline.clear();
+      await post(`/api/withdrawals/${id}/approve`, me.cookie, {}).expect(200);
+      expect(timeline.only("economy.withdrawal_approved")).toMatchObject({ actor: { kind: "user", userId: me.id } });
+      // Dono e ator são a mesma pessoa: a timeline não repete o alvo.
+      expect(timeline.only("economy.withdrawal_approved").target).toBeUndefined();
+      await post(`/api/withdrawals/${id}/settle`, me.cookie, { note: "transferi agora" }).expect(200);
+      expect(timeline.only("economy.withdrawal_settled")).toMatchObject({ actor: { kind: "user", userId: me.id } });
+      await post("/api/withdrawals", me.cookie, { userId: me.id, amount: "100000", reason: "paguei", paidInGame: true }).expect(201);
+    });
+
+    it("papel lido no banco, não na sessão: admin que perdeu o papel no meio leva 403; staff que virou admin passa", async () => {
+      const demoted = await ownPending(["member", "staff", "admin"]);
+      // O cookie continua válido e a sessão antiga diria admin: o papel já foi tirado no banco.
+      await revokeRole(handle.db, demoted.me.id, "admin");
+      await post(`/api/withdrawals/${demoted.id}/approve`, demoted.me.cookie, {}).expect(403);
+      expect(await statusOf(demoted.id, demoted.me.cookie)).toMatchObject({ status: "pending" });
+
+      const promoted = await ownPending(["member", "staff"]);
+      await grantRole(handle.db, promoted.me.id, "admin");
+      await post(`/api/withdrawals/${promoted.id}/approve`, promoted.me.cookie, {}).expect(200);
+    });
+
+    it("ordem das recusas: saque inexistente e transição inválida respondem como antes (404 e 409)", async () => {
+      const { me, id } = await ownPending(["member", "staff"]);
+      await post(`/api/withdrawals/00000000-0000-4000-8000-000000000000/approve`, me.cookie, {}).expect(404);
+      const other = await actor(["member", "staff"]);
+      await post(`/api/withdrawals/${id}/approve`, other.cookie, {}).expect(200);
+      const again = await post(`/api/withdrawals/${id}/approve`, me.cookie, {}).expect(409);
+      expect(again.body.message).toContain("aprovado");
     });
   });
 });
