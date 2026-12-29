@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { bumpNickSyncFailure, clearNickSyncFailure, findDiscordIdByUserId, getBanStatus, listNickSyncFailures, listNickSyncFailuresOfUser, type DbHandle } from "@albion-hub/db";
-import { NICK_SYNC_ACTION_LABELS, nickSyncReasonMessage, type NickSyncAction, type NickSyncReason } from "@albion-hub/shared";
+import { NICK_SYNC_ACTION_LABELS, nickSyncOutcomeText, type NickSyncOutcome, type NickSyncRetryResult } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { toNickSyncPersons } from "../members/nick-sync-view.js";
@@ -34,30 +34,30 @@ export class NickSyncRetryService implements NickSyncRetrier {
       if ((await getBanStatus(this.handle.db, userId)) !== null) return { ok: false, reason: "banned" };
 
       const pending = await listNickSyncFailuresOfUser(this.handle.db, userId);
-      const results: { action: NickSyncAction; outcome: "applied" | NickSyncReason }[] = [];
+      const results: NickSyncRetryResult[] = [];
       for (const row of pending) {
         const result = await this.nickSync.attempt({ userId, discordId, action: row.action, auditReason: NICK_RETRY_AUDIT_REASON });
         if (result.kind === "failed") {
           await bumpNickSyncFailure(this.handle.db, { userId, action: row.action, reason: result.reason });
-          results.push({ action: row.action, outcome: result.reason });
         } else {
+          // Aplicado, nada a aplicar ou banido no meio: em todos os casos a linha sai. O que muda é o que a staff é informada.
           await clearNickSyncFailure(this.handle.db, { userId, action: row.action });
-          results.push({ action: row.action, outcome: "applied" });
         }
+        results.push({ action: row.action, outcome: outcomeOf(result) });
       }
       if (results.length > 0) await this.publishRetry(actorId, userId, results);
-      return { ok: true, person: await this.personOf(userId) };
+      return { ok: true, person: await this.personOf(userId), results };
     });
   }
 
   /** O estado que sobrou da pessoa (null = nada mais a aplicar). Banido aqui não entra na conta: é quem chama que decide. */
   private async personOf(userId: string) {
-    const rows = await listNickSyncFailures(this.handle.db, { userId, includeBanned: true });
+    const rows = await listNickSyncFailures(this.handle.db, { userId, includeHidden: true });
     return toNickSyncPersons(rows)[0] ?? null;
   }
 
   /** Uma linha por passada: quem pediu (ator), de quem é (alvo) e o resultado de cada ação. */
-  private publishRetry(actorId: string, userId: string, results: { action: NickSyncAction; outcome: "applied" | NickSyncReason }[]): Promise<void> {
+  private publishRetry(actorId: string, userId: string, results: NickSyncRetryResult[]): Promise<void> {
     return publishAfterCommit(this.timeline, this.logger, async () => {
       const people = await loadTimelinePeople(this.handle.db, [actorId, userId]);
       const target = people.target(userId);
@@ -66,11 +66,14 @@ export class NickSyncRetryService implements NickSyncRetrier {
         summary: `Nova tentativa no Discord: ${target.name}`,
         actor: people.actor(actorId),
         target,
-        details: results.map((r) => ({
-          name: NICK_SYNC_ACTION_LABELS[r.action],
-          value: r.outcome === "applied" ? "aplicado" : nickSyncReasonMessage(r.outcome),
-        })),
+        details: results.map((r) => ({ name: NICK_SYNC_ACTION_LABELS[r.action], value: nickSyncOutcomeText(r.outcome) })),
       };
     });
   }
+}
+
+/** Resultado de uma tentativa como a staff lê: `failed` vira o motivo; o resto diz o que houve de fato. */
+function outcomeOf(result: { kind: "applied" } | { kind: "banned" } | { kind: "skipped" } | { kind: "failed"; reason: NickSyncOutcome }): NickSyncOutcome {
+  if (result.kind === "failed") return result.reason;
+  return result.kind;
 }
