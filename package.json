@@ -23,7 +23,8 @@
     "ship": "node scripts/local-pipeline.mjs",
     "ship:gate": "node scripts/local-pipeline.mjs gate",
     "ship:deploy": "node scripts/local-pipeline.mjs deploy",
-    "ship:pr": "node scripts/local-pipeline.mjs gate --report"
+    "ship:pr": "node scripts/local-pipeline.mjs gate --report",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
