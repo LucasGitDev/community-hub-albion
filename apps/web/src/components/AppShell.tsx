@@ -1,6 +1,6 @@
 import { canReadAnyWallet, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
 import { NavLink, Outlet, useLocation } from "react-router";
-import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, PackageCheck, ReceiptText, ScrollText, Shield, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
+import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, PackageCheck, ReceiptText, ScrollText, Shield, ShieldBan, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -61,6 +61,8 @@ export function AppShell() {
       { to: "/staff/splits", label: "Loot splits", icon: <ScrollText />, can: ["read", "LootSplit"] },
       // `read`/`MemberProfile` (TASK-047): admin e staff gerem a ficha do membro. `UserRole` é só papéis.
       { to: "/admin/membros", label: "Membros do painel", icon: <UsersRound />, can: ["read", "MemberProfile"] },
+      // TASK-114.02: a mesma regra da API. `manage` em Blacklist (capacidade blacklist:manage) concede `read`.
+      { to: "/admin/blacklist", label: "Blacklist", icon: <ShieldBan />, can: ["read", "Blacklist"] },
       { to: "/admin/papeis", label: "Papéis", icon: <KeyRound />, can: ["read", "UserRole"] },
     ] satisfies NavItem[]
   ).filter(allowed);

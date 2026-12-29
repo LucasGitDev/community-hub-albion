@@ -7,6 +7,7 @@ import "./index.css";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAnyWalletReader, RequireAuth, RequirePermission } from "./auth/guards";
 import { AppShell } from "./components/AppShell";
+import { AdminBlacklist } from "./pages/AdminBlacklist";
 import { AdminMembers } from "./pages/AdminMembers";
 import { AdminRoles } from "./pages/AdminRoles";
 import { Events } from "./pages/Events";
@@ -136,6 +137,15 @@ createRoot(document.getElementById("root")!).render(
                    admin logo abaixo. Member e caller continuam fora. */
                 <RequirePermission action="read" subject="MemberProfile">
                   <AdminMembers />
+                </RequirePermission>
+              }
+            />
+            {/* Blacklist de pessoas (TASK-114.02, BL8): `read` em `Blacklist` é o que a API exige (`manage` concede). */}
+            <Route
+              path="/admin/blacklist"
+              element={
+                <RequirePermission action="read" subject="Blacklist">
+                  <AdminBlacklist />
                 </RequirePermission>
               }
             />
