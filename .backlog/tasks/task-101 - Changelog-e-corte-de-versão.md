@@ -1,16 +1,17 @@
 ---
 id: TASK-101
 title: Changelog e corte de versão
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:50'
+updated_date: '2026-12-29 20:31'
 labels: []
 milestone: m-12
 dependencies:
   - TASK-100
 documentation:
   - doc-007
-priority: medium
+priority: high
 type: chore
 ordinal: 2600
 ---
@@ -41,3 +42,9 @@ Segunda parte do processo de deploy da albion-tesouraria: CHANGELOG.md com seç�
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. CHANGELOG e versão 1.0.0 com o que já está no ar. 2. pnpm release corta a versão e cria a tag no commit certo. 3. Página Novidades com aviso discreto no menu. 4. RELEASING.md e regra no CLAUDE.md.
+<!-- SECTION:PLAN:END -->

@@ -4,6 +4,7 @@ title: 'Página própria do evento, com botão no Discord'
 status: To Do
 assignee: []
 created_date: '2026-12-28 13:51'
+updated_date: '2026-12-29 20:31'
 labels: []
 milestone: m-12
 dependencies: []
@@ -12,7 +13,7 @@ references:
   - apps/server/src/domain/event-embed.ts
 documentation:
   - doc-009
-priority: medium
+priority: high
 type: feature
 ordinal: 2500
 ---

@@ -4,7 +4,7 @@ title: 'F7.3: tela Acessos no lugar de Papéis'
 status: In Progress
 assignee: []
 created_date: '2026-12-28 13:33'
-updated_date: '2026-12-29 15:34'
+updated_date: '2026-12-29 20:31'
 labels: []
 milestone: m-7
 dependencies:
@@ -64,4 +64,6 @@ ordinal: 1900
 
 <!-- SECTION:NOTES:BEGIN -->
 Da revisão da TASK-052.01: o menu da fila de saques exige aprovar, então quem só recusa ou só paga não o vê; abrir saque e banir dependem de ver membros para chegar à pessoa pela tela; marcar pago no jogo sozinha não serve sem poder dividir o evento, e a tela precisa dizer isso.
+
+2026-12-29: tela de admin conferida só no computador, por decisão do usuário.
 <!-- SECTION:NOTES:END -->
