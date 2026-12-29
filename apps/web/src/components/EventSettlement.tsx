@@ -906,6 +906,10 @@ function SettlementTable({
   caption: string;
 }) {
   const owner = ownerNick ?? "o caller do evento";
+  // Um id-base por tabela; os de cada linha saem da chave (snowflake, única na tabela). Nada repete na página.
+  const baseId = useId();
+  const seloId = (key: string) => `${baseId}-selo-${key}`;
+  const dicaId = (key: string) => `${baseId}-dica-${key}`;
   return (
     <div className="overflow-hidden rounded-xl border">
       <Table>
@@ -930,9 +934,19 @@ function SettlementTable({
                 <span className="ml-2 inline-flex flex-wrap gap-1.5 align-middle">
                   {!row.signedUp && <Pill tone="warning">apareceu sem inscrição</Pill>}
                   {/* Não é erro: quem ficou na espera não tem vaga, então 0% é a regra, e o caller sobe na mão. */}
-                  {row.waitlisted === true && <Pill tone="neutral">ficou na espera</Pill>}
+                  {row.waitlisted === true && (
+                    <span id={seloId(row.key)} className="inline-flex">
+                      <Pill tone="neutral">ficou na espera</Pill>
+                    </span>
+                  )}
                   {!row.hasAccount && <Pill tone="neutral">sem conta no painel</Pill>}
                 </span>
+                {/* Quem está na espera e ainda em 0%: diz por que o número é zero, sem parecer erro. Some ao subir. */}
+                {row.waitlisted === true && row.presenceBp === 0 && (
+                  <span id={dicaId(row.key)} className="block text-xs text-muted-foreground">
+                    Não foi aceito no evento, então conta 0%. Para incluir, digite a presença.
+                  </span>
+                )}
                 <span className="num block text-xs text-muted-foreground">
                   <span className="block sm:hidden">{row.presenceMs > 0 ? `${formatPresence(row.presenceMs)} na call` : "não entrou na call"}</span>
                   {/* A medição só é dita quando **discorda** do número digitado: repetir "medido 100%"
@@ -949,7 +963,14 @@ function SettlementTable({
               <TableCell className="num hidden text-right text-muted-foreground sm:table-cell">{formatPresence(row.presenceMs)}</TableCell>
               <TableCell className="px-1 text-right align-top sm:px-3">
                 {onPresenceChange ? (
-                  <PresenceInput nick={row.nick} row={row} onChange={(bp) => onPresenceChange(row.key, bp)} />
+                  <PresenceInput
+                    nick={row.nick}
+                    row={row}
+                    describedBy={
+                      row.waitlisted === true ? (row.presenceBp === 0 ? `${seloId(row.key)} ${dicaId(row.key)}` : seloId(row.key)) : undefined
+                    }
+                    onChange={(bp) => onPresenceChange(row.key, bp)}
+                  />
                 ) : (
                   <span className="num font-medium">{formatShare(row.presenceBp)}</span>
                 )}
@@ -1021,7 +1042,18 @@ function SettlementTable({
  * quando é notícia, porque repetir "medido 100%" embaixo de um 100% seria ruído em toda linha. É o
  * que dá ao caller o direito de discordar do relógio sem ficar às cegas.
  */
-function PresenceInput({ nick, row, onChange }: { nick: string; row: SettlementRow; onChange: (presenceBp: number) => void }) {
+function PresenceInput({
+  nick,
+  row,
+  describedBy,
+  onChange,
+}: {
+  nick: string;
+  row: SettlementRow;
+  /** Ids do selo (e da dica, quando existe) que descrevem o campo. Ausente = nada a descrever. */
+  describedBy?: string;
+  onChange: (presenceBp: number) => void;
+}) {
   const [text, setText] = useState(() => (row.presenceBp / 100).toString().replace(".", ","));
   const parsed = parsePercentBp(text || "0");
 
@@ -1029,6 +1061,7 @@ function PresenceInput({ nick, row, onChange }: { nick: string; row: SettlementR
     <span className="inline-flex items-center gap-1">
       <Input
         aria-label={`Presença de ${nick} em porcentagem`}
+        aria-describedby={describedBy}
         inputMode="decimal"
         value={text}
         aria-invalid={parsed === null}
