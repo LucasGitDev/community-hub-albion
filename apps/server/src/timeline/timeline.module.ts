@@ -1,12 +1,12 @@
 import { type DynamicModule, Logger, Module, type Provider } from "@nestjs/common";
 import { Client } from "discord.js";
-import type { Env } from "../config/env.js";
+import { AppSettingsService } from "../settings/app-settings.service.js";
 import { TIMELINE_PUBLISHER, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { DiscordTimelinePublisher, type TimelineClientLike } from "./discord-timeline.publisher.js";
 import { NoopTimelinePublisher } from "./noop-timeline.publisher.js";
 
 export interface TimelineModuleOptions {
-  /** Sem bot não há cliente do Discord: a timeline fica desligada mesmo com o canal configurado. */
+  /** Sem bot não há cliente do Discord: a timeline fica desligada. */
   bot: boolean;
   /** Dublê para testes de integração (ex.: `FakeTimelinePublisher`) — substitui qualquer implementação. */
   publisher?: TimelinePublisher;
@@ -33,35 +33,34 @@ export function guardTimeline(inner: TimelinePublisher, logger: Pick<Logger, "wa
 }
 
 /**
- * `TIMELINE_PUBLISHER` global e sempre presente (TASK-076). Os serviços injetam sem saber se a
- * timeline está ligada: com bot e `DISCORD_TIMELINE_CHANNEL_ID`, é o Discord; senão, no-op (T6).
+ * `TIMELINE_PUBLISHER` global e sempre presente (TASK-076). Com o bot ligado, é o Discord, e o canal sai de
+ * Configurações a cada envio (TASK-122): ligar ou desligar no painel vale sem reiniciar. Sem bot, no-op (T6).
  */
 @Module({})
 export class TimelineModule {
-  static register(env: Pick<Env, "DISCORD_TIMELINE_CHANNEL_ID">, options: TimelineModuleOptions): DynamicModule {
-    return { module: TimelineModule, global: true, providers: [timelineProvider(env, options)], exports: [TIMELINE_PUBLISHER] };
+  static register(options: TimelineModuleOptions): DynamicModule {
+    return { module: TimelineModule, global: true, providers: [timelineProvider(options)], exports: [TIMELINE_PUBLISHER] };
   }
 }
 
-function timelineProvider(env: Pick<Env, "DISCORD_TIMELINE_CHANNEL_ID">, options: TimelineModuleOptions): Provider {
+function timelineProvider(options: TimelineModuleOptions): Provider {
   const logger = new Logger("Timeline");
   if (options.publisher) return { provide: TIMELINE_PUBLISHER, useValue: guardTimeline(options.publisher, logger) };
-  const channelId = env.DISCORD_TIMELINE_CHANNEL_ID;
-  if (!options.bot || !channelId) {
+  if (!options.bot) {
     return {
       provide: TIMELINE_PUBLISHER,
       useFactory: () => {
-        logger.log(channelId ? "Timeline desligada: bot do Discord desativado" : "Timeline desligada: DISCORD_TIMELINE_CHANNEL_ID vazio");
+        logger.log("Timeline desligada: bot do Discord desativado");
         return new NoopTimelinePublisher();
       },
     };
   }
   return {
     provide: TIMELINE_PUBLISHER,
-    useFactory: (client: TimelineClientLike) => {
-      logger.log(`Timeline ligada no canal ${channelId}`);
-      return guardTimeline(new DiscordTimelinePublisher(client, channelId, logger), logger);
+    useFactory: (client: TimelineClientLike, settings: AppSettingsService) => {
+      logger.log("Timeline pronta: canal escolhido em Configurações");
+      return guardTimeline(new DiscordTimelinePublisher(client, () => settings.get("DISCORD_TIMELINE_CHANNEL_ID"), logger), logger);
     },
-    inject: [Client],
+    inject: [Client, AppSettingsService],
   };
 }

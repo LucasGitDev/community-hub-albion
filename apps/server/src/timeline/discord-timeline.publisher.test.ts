@@ -28,7 +28,7 @@ function setup(send: (payload: unknown) => Promise<unknown>, fetch?: TimelineCli
     },
   };
   let clock = 0;
-  const publisher = new DiscordTimelinePublisher(client, CHANNEL, { warn: (m: string) => void warnings.push(m) }, { now: () => clock, sleep: async (ms) => void (clock += ms) });
+  const publisher = new DiscordTimelinePublisher(client, () => CHANNEL, { warn: (m: string) => void warnings.push(m) }, { now: () => clock, sleep: async (ms) => void (clock += ms) });
   return { publisher, payloads, warnings, fetched };
 }
 
@@ -80,7 +80,7 @@ describe("DiscordTimelinePublisher (TASK-076)", () => {
     const missing = setup(async () => ({}), async () => Promise.reject(Object.assign(new Error("Unknown Channel"), { code: 10003 })));
     missing.publisher.publish(entry(1));
     await missing.publisher.idle();
-    expect(missing.warnings[0]).toContain("DISCORD_TIMELINE_CHANNEL_ID");
+    expect(missing.warnings[0]).toContain("Configurações");
     const voice = setup(async () => ({}), async () => ({}));
     voice.publisher.publish(entry(1));
     await voice.publisher.idle();
@@ -95,7 +95,7 @@ describe("DiscordTimelinePublisher (TASK-076)", () => {
 
   it("logger quebrado também não derruba nada", async () => {
     const client: TimelineClientLike = { channels: { fetch: async () => Promise.reject(new Error("down")) } };
-    const publisher = new DiscordTimelinePublisher(client, CHANNEL, { warn: () => { throw new Error("log off"); } });
+    const publisher = new DiscordTimelinePublisher(client, () => CHANNEL, { warn: () => { throw new Error("log off"); } });
     expect(() => publisher.publish({ ...entry(1), at: new Date("invalida") })).not.toThrow();
     publisher.publish(entry(2));
     await expect(publisher.idle()).resolves.toBeUndefined();

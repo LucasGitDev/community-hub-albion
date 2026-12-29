@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { Client } from "discord.js";
 import type { NickEmbedView } from "../domain/nick-embed.js";
 import { DiscordChannelGateway, type ChannelClientLike } from "./discord-channel.gateway.js";
+import type { ChannelPort } from "./channel-port.js";
 
 export const STAFF_CHANNEL_GATEWAY = Symbol("STAFF_CHANNEL_GATEWAY");
 export const DISCORD_STAFF_CHANNEL_ID = Symbol("DISCORD_STAFF_CHANNEL_ID");
@@ -20,9 +21,9 @@ export type { ChannelClientLike } from "./discord-channel.gateway.js";
 export class DiscordJsStaffChannelGateway extends DiscordChannelGateway implements StaffChannelGateway {
   constructor(
     @Inject(Client) client: ChannelClientLike,
-    @Inject(DISCORD_STAFF_CHANNEL_ID) channelId: string,
+    @Inject(DISCORD_STAFF_CHANNEL_ID) channelId: ChannelPort,
   ) {
-    super(client, channelId, "STAFF_CHANNEL_NOT_TEXT");
+    super(client, channelId, "STAFF_CHANNEL_NOT_TEXT", "O canal da staff");
   }
 
   postNickRequest(view: NickEmbedView): Promise<string> {

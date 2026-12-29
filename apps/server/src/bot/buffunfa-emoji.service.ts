@@ -5,6 +5,7 @@ import { Once } from "necord";
 import { BUFFUNFA_EMOJI_NAME } from "../domain/buffunfa-emoji.js";
 import { describeDiscordError } from "../domain/discord-errors.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
+import type { ChannelPort } from "./channel-port.js";
 
 export const BUFFUNFA_EMOJI_ID = Symbol("BUFFUNFA_EMOJI_ID");
 export const BUFFUNFA_EMOJI_FILE = Symbol("BUFFUNFA_EMOJI_FILE");
@@ -42,9 +43,9 @@ export class DiscordJsGuildEmojiGateway implements GuildEmojiGateway {
 /**
  * Resolve o emoji da Buffunfa no boot (F6-28).
  *
- * Precedência: **env > descoberto na guild > texto puro**. O env ganha porque é o que o dono da
- * instalação controla à mão; a busca por nome existe para o caso comum de o emoji já estar lá; e a
- * criação a partir do PNG versionado é a conveniência, não a regra.
+ * Precedência: **configurado > descoberto na guild > texto puro**. O configurado (Configurações, TASK-122)
+ * ganha porque é o que o admin escolheu à mão; a busca por nome existe para o caso comum de o emoji já estar
+ * lá; e a criação a partir do PNG versionado é a conveniência, não a regra.
  *
  * **Nada aqui derruba o bot.** Falta de permissão, slot cheio, arquivo ausente — tudo vira um aviso no
  * log e o id fica `null`, o que faz a saída ser `340 BUF`. Bot que não sobe por causa de emoji é
@@ -57,13 +58,13 @@ export class BuffunfaEmojiService {
 
   constructor(
     @Inject(BUFFUNFA_EMOJI_GATEWAY) private readonly emojis: GuildEmojiGateway,
-    @Optional() @Inject(BUFFUNFA_EMOJI_ID) private readonly envId: string | null = null,
+    @Optional() @Inject(BUFFUNFA_EMOJI_ID) private readonly configuredId: ChannelPort | null = null,
     @Optional() @Inject(BUFFUNFA_EMOJI_FILE) private readonly file: string | null = null,
   ) {}
 
-  /** Id vigente, ou null quando a saída é o texto puro. Quem exibe valor pergunta aqui, nunca ao env. */
+  /** Id vigente, ou null quando a saída é o texto puro. Lido na hora: o que está escolhido em Configurações vale já. */
   get emojiId(): string | null {
-    return this.id;
+    return this.configuredId?.() ?? this.id;
   }
 
   @Once("clientReady")
@@ -72,9 +73,10 @@ export class BuffunfaEmojiService {
   }
 
   private async resolve(): Promise<string | null> {
-    if (this.envId) {
-      this.logger.log(`Emoji da Buffunfa vindo do env: ${this.envId}`);
-      return this.envId;
+    const configured = this.configuredId?.() ?? null;
+    if (configured) {
+      this.logger.log(`Emoji da Buffunfa vindo de Configurações: ${configured}`);
+      return configured;
     }
     try {
       const found = (await this.emojis.list()).find((e) => e.name === BUFFUNFA_EMOJI_NAME);
@@ -92,7 +94,7 @@ export class BuffunfaEmojiService {
     } catch (error) {
       // Permissão negada, slot cheio, arquivo ilegível: o bot segue, só sem emoji (F6-28).
       this.logger.warn(
-        `Não foi possível preparar o emoji :${BUFFUNFA_EMOJI_NAME}: (${describeDiscordError(error)}). A Buffunfa sai como texto (340 BUF); crie o emoji à mão e configure DISCORD_BUFFUNFA_EMOJI_ID.`,
+        `Não foi possível preparar o emoji :${BUFFUNFA_EMOJI_NAME}: (${describeDiscordError(error)}). A Buffunfa sai como texto (340 BUF); crie o emoji à mão e escolha-o em Configurações.`,
       );
       return null;
     }

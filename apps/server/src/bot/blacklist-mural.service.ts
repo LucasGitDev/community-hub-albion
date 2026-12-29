@@ -7,6 +7,7 @@ import { type BlacklistMuralSource } from "../blacklist/blacklist-mural.token.js
 import { DB_HANDLE } from "../db/db.module.js";
 import { Routine } from "../scheduling/routine.js";
 import { DISCORD_BLACKLIST_CHANNEL_ID, MURAL_CHANNEL_GATEWAY, type MuralChannelGateway } from "./blacklist-mural.gateway.js";
+import type { ChannelPort } from "./channel-port.js";
 import { MuralPassError, REASON_DB, REASON_WRITE, reconcileMural, toMuralDesired } from "./blacklist-mural.reconcile.js";
 
 export const BLACKLIST_MURAL_CLOCK = Symbol("BLACKLIST_MURAL_CLOCK");
@@ -15,7 +16,7 @@ export const BLACKLIST_MURAL_INTERVAL_MS = Symbol("BLACKLIST_MURAL_INTERVAL_MS")
 export const DEFAULT_BLACKLIST_MURAL_INTERVAL_MS = 10 * 60_000;
 export const BLACKLIST_MURAL_ROUTINE = "blacklist-mural";
 
-const NO_CHANNEL_REASON = "Falta configurar o canal do mural na configuração do servidor.";
+const NO_CHANNEL_REASON = "Escolha o canal do mural em Configurações.";
 
 /**
  * Mural da blacklist no canal do Discord (TASK-114.03, BL6). O canal é a fonte do que está publicado: cada passada
@@ -44,7 +45,7 @@ export class BlacklistMuralService implements BlacklistMuralSource, OnModuleInit
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(BlacklistService) private readonly blacklist: BlacklistService,
     @Inject(MURAL_CHANNEL_GATEWAY) private readonly gateway: MuralChannelGateway,
-    @Inject(DISCORD_BLACKLIST_CHANNEL_ID) private readonly channelId: string | null,
+    @Inject(DISCORD_BLACKLIST_CHANNEL_ID) private readonly channelPort: ChannelPort,
     @Inject(BLACKLIST_MURAL_CLOCK) private readonly clock: () => Date,
     @Inject(BLACKLIST_MURAL_INTERVAL_MS) private readonly intervalMs: number,
     @Inject(SchedulerRegistry) registry: SchedulerRegistry,
@@ -53,7 +54,6 @@ export class BlacklistMuralService implements BlacklistMuralSource, OnModuleInit
   }
 
   onModuleInit(): void {
-    if (!this.channelId) return;
     // Só agenda: o pedido vira passada em background e o ouvinte volta antes de qualquer chamada ao Discord.
     this.unsubscribe = this.blacklist.onChange(() => {
       void this.request();
@@ -62,7 +62,7 @@ export class BlacklistMuralService implements BlacklistMuralSource, OnModuleInit
 
   /** Chamado quando o bot fica pronto: liga o timer e roda a primeira passada. Idempotente. */
   botReady(): void {
-    if (!this.channelId || this.ready) return;
+    if (this.ready) return;
     this.ready = true;
     this.routine.start(this.intervalMs, () => this.request());
     void this.request();
@@ -80,7 +80,7 @@ export class BlacklistMuralService implements BlacklistMuralSource, OnModuleInit
    * Nunca lança: a promessa devolvida só serve para quem quer esperar (testes).
    */
   request(): Promise<void> {
-    if (!this.ready) return Promise.resolve();
+    if (!this.ready || !this.channelPort()) return Promise.resolve();
     if (this.current) {
       this.again = true;
       return this.current;
@@ -105,7 +105,7 @@ export class BlacklistMuralService implements BlacklistMuralSource, OnModuleInit
   }
 
   status(): BlacklistMuralStatusView {
-    if (!this.channelId) return { state: "off", reason: NO_CHANNEL_REASON };
+    if (!this.channelPort()) return { state: "off", reason: NO_CHANNEL_REASON };
     if (!this.last) return { state: "pending" };
     if (this.last.ok) return { state: "ok", syncedAt: this.last.at.toISOString(), count: this.last.count };
     return {
@@ -118,6 +118,8 @@ export class BlacklistMuralService implements BlacklistMuralSource, OnModuleInit
 
   /** Uma passada. Nunca lança: o resultado vai para `status()` e para o log. */
   private async pass(): Promise<void> {
+    // Sem canal escolhido o mural fica desligado: nada a reconciliar, nada a registrar (TASK-122, configuração viva).
+    if (!this.channelPort()) return;
     const at = this.clock();
     try {
       const entries = await listActiveEntriesForMural(this.handle.db);

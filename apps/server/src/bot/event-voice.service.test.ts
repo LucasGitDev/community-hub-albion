@@ -62,7 +62,7 @@ function fakeVoice() {
   const mentions: { channelId: string; discordIds: string[]; content: string }[] = [];
 
   const gateway: EventVoiceGateway = {
-    waitingChannelId: WAITING,
+    waitingChannelId: () => WAITING,
     readCallConnect: async () => null,
     grantConnect: async () => {},
     revokeConnect: async () => {},

@@ -124,7 +124,7 @@ describe.skipIf(!baseUrl)("DiscordMemberSync (TASK-014, Postgres real + gateway 
     const event = { decision: "approved" as const, previousGameNick: null, deciderUserId: "x", request: { id: "r1", userId: "00000000-0000-0000-0000-000000000000", nick: "X" } };
     await sync.sync(event as never);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("não encontrado"));
-    const broken = new DiscordMemberSync(decisions, { db: { select: () => { throw new Error("db down"); } } } as never, new DiscordNickSync({ db: { select: () => { throw new Error("db down"); } } } as never, gateway, ROLE), timeline, ROLE);
+    const broken = new DiscordMemberSync(decisions, { db: { select: () => { throw new Error("db down"); } } } as never, new DiscordNickSync({ db: { select: () => { throw new Error("db down"); } } } as never, gateway, () => ROLE), timeline, () => ROLE);
     const brokenLog = vi.spyOn((broken as unknown as { logger: { error: (m: string) => void } }).logger, "error").mockImplementation(() => {});
     await expect(broken.sync(event as never)).resolves.toBeUndefined();
     expect(brokenLog).toHaveBeenCalledWith(expect.stringContaining("db down"));

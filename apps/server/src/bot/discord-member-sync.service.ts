@@ -8,6 +8,7 @@ import { NickDecisionService, type NickDecidedEvent } from "../members/nick-deci
 import { loadTimelinePeople, publishAfterCommit } from "../timeline/timeline-people.js";
 import { DiscordNickSync } from "./discord-nick-sync.js";
 import { DISCORD_MEMBER_ROLE_ID } from "./discord-member-role.token.js";
+import type { ChannelPort } from "./channel-port.js";
 
 export { DISCORD_MEMBER_ROLE_ID } from "./discord-member-role.token.js";
 
@@ -26,7 +27,7 @@ export class DiscordMemberSync implements OnModuleInit, OnModuleDestroy {
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(DiscordNickSync) private readonly nickSync: DiscordNickSync,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
-    @Inject(DISCORD_MEMBER_ROLE_ID) private readonly memberRoleId: string,
+    @Inject(DISCORD_MEMBER_ROLE_ID) private readonly memberRolePort: ChannelPort,
   ) {}
 
   onModuleInit(): void {
@@ -39,7 +40,9 @@ export class DiscordMemberSync implements OnModuleInit, OnModuleDestroy {
   }
 
   async sync(event: NickDecidedEvent): Promise<void> {
-    const planned = planMemberSync({ decision: event.decision, nick: event.request.nick }, this.memberRoleId);
+    // Sem cargo Membro escolhido, a passada segue só com o apelido (TASK-122: falta de configuração não derruba nada).
+    const memberRoleId = this.memberRolePort();
+    const planned = planMemberSync({ decision: event.decision, nick: event.request.nick }, memberRoleId ?? "").filter((a) => a.kind !== "addRole" || memberRoleId !== null);
     if (planned.length === 0) return;
     const actions: NickSyncAction[] = planned.map((a) => (a.kind === "setNickname" ? "nickname" : "member_role"));
     const userId = event.request.userId;

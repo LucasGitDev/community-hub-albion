@@ -6,6 +6,8 @@ import { DISCORD_GUILD_MEMBERS_GATEWAY, type DiscordGuildMembersGateway } from "
 import type { AlbionPlayerLookup } from "../domain/albion-lookup.js";
 import { emptyImportSummary, planMemberImport, type MemberImportSummary } from "../domain/member-import.js";
 import { DISCORD_MEMBER_ROLE_ID } from "../bot/discord-member-sync.service.js";
+import type { ChannelPort } from "../bot/channel-port.js";
+import { configMissingError } from "../domain/discord-errors.js";
 import { ALBION_PLAYER_LOOKUP } from "./albion-lookup.token.js";
 
 /**
@@ -27,10 +29,12 @@ export class DiscordMemberImportService {
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(DISCORD_GUILD_MEMBERS_GATEWAY) private readonly members: DiscordGuildMembersGateway,
     @Inject(ALBION_PLAYER_LOOKUP) private readonly albion: AlbionPlayerLookup,
-    @Inject(DISCORD_MEMBER_ROLE_ID) private readonly memberRoleId: string,
+    @Inject(DISCORD_MEMBER_ROLE_ID) private readonly memberRolePort: ChannelPort,
   ) {}
 
   async import(): Promise<MemberImportSummary> {
+    const memberRoleId = this.memberRolePort();
+    if (!memberRoleId) throw configMissingError("O cargo Membro");
     const summary = emptyImportSummary();
     const guildMembers = await this.members.listMembers();
     /** nick (sem caixa) → usuários importados com ele: a conferência é gravada uma vez por nick. */
@@ -39,7 +43,7 @@ export class DiscordMemberImportService {
     const consulted = new Map<string, AlbionLookupResult | null>();
 
     for (const member of guildMembers) {
-      const plan = planMemberImport(member, this.memberRoleId);
+      const plan = planMemberImport(member, memberRoleId);
       if (plan.kind === "skip") {
         summary.skipped++;
         continue;

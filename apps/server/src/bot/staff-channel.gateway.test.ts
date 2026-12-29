@@ -40,7 +40,7 @@ describe("DiscordJsStaffChannelGateway (TASK-015, client falso)", () => {
     const send = vi.fn().mockResolvedValue({ id: "777" });
     const edit = vi.fn().mockResolvedValue(undefined);
     const fetch = vi.fn().mockResolvedValue({ send, messages: { edit } });
-    const gateway = new DiscordJsStaffChannelGateway({ channels: { fetch } }, CHANNEL);
+    const gateway = new DiscordJsStaffChannelGateway({ channels: { fetch } }, () => CHANNEL);
     expect(await gateway.postNickRequest(view)).toBe("777");
     expect(fetch).toHaveBeenCalledWith(CHANNEL);
     await gateway.editNickRequest("777", view);
@@ -50,7 +50,7 @@ describe("DiscordJsStaffChannelGateway (TASK-015, client falso)", () => {
   it("canal inexistente ou sem texto: erro com código claro", async () => {
     for (const channel of [null, { messages: { edit: vi.fn() } }]) {
       const client: ChannelClientLike = { channels: { fetch: vi.fn().mockResolvedValue(channel) } };
-      await expect(new DiscordJsStaffChannelGateway(client, CHANNEL).postNickRequest(view)).rejects.toMatchObject({ code: "STAFF_CHANNEL_NOT_TEXT" });
+      await expect(new DiscordJsStaffChannelGateway(client, () => CHANNEL).postNickRequest(view)).rejects.toMatchObject({ code: "STAFF_CHANNEL_NOT_TEXT" });
     }
   });
 
@@ -69,9 +69,7 @@ describe("DiscordJsStaffChannelGateway (TASK-015, client falso)", () => {
     expect(modal.matcher(rejectButtonId(id))).toBe(false);
   });
 
-  it("BotModule exige DISCORD_STAFF_CHANNEL_ID", () => {
-    expect(() => BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: "123456789012345678", DISCORD_MEMBER_ROLE_ID: "323456789012345678", DISCORD_STAFF_CHANNEL_ID: undefined, DISCORD_EVENTS_CHANNEL_ID: "523456789012345678", DISCORD_WAITING_VOICE_CHANNEL_ID: "623456789012345678", DISCORD_EVENT_CATEGORY_ID: "723456789012345678", DISCORD_BUFFUNFA_EMOJI_ID: undefined, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" })).toThrow(
-      "DISCORD_STAFF_CHANNEL_ID",
-    );
+  it("BotModule sobe sem canal da staff escolhido (TASK-122): a função pede configuração, não derruba o boot", () => {
+    expect(() => BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: "123456789012345678", BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" })).not.toThrow();
   });
 });

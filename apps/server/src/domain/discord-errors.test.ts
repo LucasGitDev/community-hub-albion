@@ -20,9 +20,9 @@ describe("describeDiscordError", () => {
     expect(describeDiscordError(Object.assign(new Error("Dono"), { code: "GUILD_OWNER_NICKNAME" }))).toContain("manualmente");
   });
 
-  it("10003/canal inválido orienta DISCORD_STAFF_CHANNEL_ID; 10008 mensagem apagada (TASK-015)", () => {
-    expect(describeDiscordError(discordError(10003, "Unknown Channel"))).toContain("DISCORD_STAFF_CHANNEL_ID");
-    expect(describeDiscordError(Object.assign(new Error("voz"), { code: "STAFF_CHANNEL_NOT_TEXT" }))).toContain("DISCORD_STAFF_CHANNEL_ID");
+  it("10003/canal inválido orienta a escolher outro em Configurações; 10008 mensagem apagada (TASK-015)", () => {
+    expect(describeDiscordError(discordError(10003, "Unknown Channel"))).toContain("Configurações");
+    expect(describeDiscordError(Object.assign(new Error("voz"), { code: "STAFF_CHANNEL_NOT_TEXT" }))).toContain("Configurações");
     expect(describeDiscordError(discordError(10008, "Unknown Message"))).toContain("não existe mais");
   });
 

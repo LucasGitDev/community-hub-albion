@@ -91,12 +91,12 @@ describe("DiscordJsGuildGateway.readMemberRoles (TASK-113)", () => {
 
 describe("BotModule.register", () => {
   it("exporta a porta da guild: o banimento (AuthModule) precisa dela para tirar cargos (TASK-113)", () => {
-    const dynamic = BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: GUILD, DISCORD_MEMBER_ROLE_ID: "323456789012345678", DISCORD_STAFF_CHANNEL_ID: "423456789012345678", DISCORD_EVENTS_CHANNEL_ID: "523456789012345678", DISCORD_WAITING_VOICE_CHANNEL_ID: "623456789012345678", DISCORD_EVENT_CATEGORY_ID: "723456789012345678", DISCORD_BUFFUNFA_EMOJI_ID: undefined, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" });
+    const dynamic = BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: GUILD, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" });
     expect(dynamic.exports).toContain(DISCORD_GUILD_GATEWAY);
   });
 
-  it("exige DISCORD_MEMBER_ROLE_ID", () => {
-    expect(() => BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: GUILD, DISCORD_MEMBER_ROLE_ID: undefined, DISCORD_STAFF_CHANNEL_ID: "423456789012345678", DISCORD_EVENTS_CHANNEL_ID: "523456789012345678", DISCORD_WAITING_VOICE_CHANNEL_ID: "623456789012345678", DISCORD_EVENT_CATEGORY_ID: "723456789012345678", DISCORD_BUFFUNFA_EMOJI_ID: undefined, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" })).toThrow("DISCORD_MEMBER_ROLE_ID");
+  it("sobe sem nenhuma configuração de canal ou cargo: o que falta é aviso na tela, não erro de boot (TASK-122)", () => {
+    expect(() => BotModule.register({ DISCORD_TOKEN: "a.b.c", GUILD_ID: GUILD, BUFFUNFA_EMOJI_FILE: "/tmp/buffunfa.png" })).not.toThrow();
   });
 });
 

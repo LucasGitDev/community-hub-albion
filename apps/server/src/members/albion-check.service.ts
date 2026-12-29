@@ -18,7 +18,7 @@ export interface AlbionCheckDto {
  * namespace de manutenção (TASK-048). Um comportamento, um lugar — se a regra mudar, muda para os dois.
  *
  * A consulta nunca derruba a requisição: o cliente já devolve `unavailable` no lugar de lançar (timeout de
- * 5s, sem retry). `disabled` (sem `ALBION_REGION`) é 503 com texto em PT-BR, porque aí não há nada para
+ * 5s, sem retry). `disabled` (sem região escolhida em Configurações) é 503 com texto em PT-BR, porque aí não há nada para
  * gravar e mostrar "não encontrado" seria mentira — Q14/Q15: a conferência é ajuda, nunca bloqueio.
  */
 @Injectable()
@@ -40,7 +40,7 @@ export class AlbionCheckService {
     if (!this.albion) throw new ServiceUnavailableException("Consulta ao Albion indisponível neste servidor.");
 
     const result = await this.albion.lookup(member.gameNick);
-    if (result.status === "disabled") throw new ServiceUnavailableException("Conferência no Albion desligada neste servidor (ALBION_REGION não configurado).");
+    if (result.status === "disabled") throw new ServiceUnavailableException("Conferência no Albion desligada neste servidor (escolha a região do Albion em Configurações).");
 
     const checkedAt = new Date(result.checkedAt);
     const check = {

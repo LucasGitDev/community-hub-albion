@@ -22,6 +22,7 @@ import { TemplatesModule } from "./templates/templates.module.js";
 import type { TimelinePublisher } from "./domain/timeline.js";
 import type { DiscordGuildGateway } from "./bot/discord-guild.gateway.js";
 import { TimelineModule } from "./timeline/timeline.module.js";
+import { SettingsModule, settingsSeedFromEnv } from "./settings/settings.module.js";
 import type { MemberNotifier } from "./domain/member-notice.js";
 import { MemberNotifierModule } from "./notifications/member-notifier.module.js";
 import { MemberNotificationsModule } from "./notifications/member-notifications.module.js";
@@ -55,7 +56,7 @@ export class AppModule {
   static register(env: Env, options: AppModuleOptions = { bot: true }): DynamicModule {
     return {
       module: AppModule,
-      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), MemberNotifierModule.register({ bot: options.bot, publicUrl: env.PUBLIC_URL ?? null, notifier: options.memberNotifier }), MemberNotificationsModule.register(env), BlacklistModule, ...(options.bot ? [] : [BlacklistMuralOffModule]), EconomyModule.register(env), AuthModule.register(env, options.memberImporter, options.discordGuild), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env, { readApplicationFlags: options.readApplicationFlags }), CleanupModule.register(), NickRecheckModule.register(), WithdrawalStaleModule.register({ publicUrl: env.PUBLIC_URL ?? null })] : []), ...maintenance(env)],
+      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), SettingsModule.register(settingsSeedFromEnv(env)), TimelineModule.register({ bot: options.bot, publisher: options.timeline }), MemberNotifierModule.register({ bot: options.bot, publicUrl: env.PUBLIC_URL ?? null, notifier: options.memberNotifier }), MemberNotificationsModule.register(env), BlacklistModule, ...(options.bot ? [] : [BlacklistMuralOffModule]), EconomyModule.register(env), AuthModule.register(env, options.memberImporter, options.discordGuild), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env, { readApplicationFlags: options.readApplicationFlags }), CleanupModule.register(), NickRecheckModule.register(), WithdrawalStaleModule.register({ publicUrl: env.PUBLIC_URL ?? null })] : []), ...maintenance(env)],
       controllers: [HealthController, VersionController],
     };
   }

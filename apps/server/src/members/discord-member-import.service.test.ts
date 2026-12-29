@@ -56,7 +56,7 @@ describe.skipIf(!baseUrl)("DiscordMemberImportService (TASK-042, Postgres real +
         { provide: DB_HANDLE, useValue: handle },
         { provide: DISCORD_GUILD_MEMBERS_GATEWAY, useValue: gateway },
         { provide: ALBION_PLAYER_LOOKUP, useValue: albion },
-        { provide: DISCORD_MEMBER_ROLE_ID, useValue: MEMBER_ROLE },
+        { provide: DISCORD_MEMBER_ROLE_ID, useValue: () => MEMBER_ROLE },
       ],
     }).compile();
     moduleRef.useLogger(false);
@@ -206,7 +206,7 @@ describe.skipIf(!baseUrl)("DiscordMemberImportService (TASK-042, Postgres real +
       { db: { transaction: () => Promise.reject(new Error("db down")) } } as never,
       gateway as never,
       albion as never,
-      MEMBER_ROLE,
+      () => MEMBER_ROLE,
     );
     vi.spyOn((broken as unknown as { logger: { error: (m: string) => void } }).logger, "error").mockImplementation(() => {});
 

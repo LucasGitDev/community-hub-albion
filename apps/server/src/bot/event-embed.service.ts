@@ -112,7 +112,7 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
     const { event, view } = loaded;
     if (!isRepublishable(event.status)) return { ok: false, reason: "ineligible", status: event.status };
 
-    if (channel.id === this.gateway.mainChannelId) {
+    if (channel.id === this.gateway.mainChannelId()) {
       const original = await this.syncOriginal(loaded);
       if (!original.ok) return original.error === undefined ? { ok: false, reason: "main_unpublished" } : { ok: false, reason: "discord", error: original.error };
       if (original.posted) await this.publishRepublished(event, channel, actorUserId, event.id);

@@ -7,14 +7,14 @@ const players = (...list: { Id: string; Name: string; GuildName: string }[]) => 
 
 function make(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, extra: { now?: () => number; timeoutMs?: number } = {}) {
   const fetchMock = vi.fn(fetchImpl);
-  const lookup = new FetchAlbionPlayerLookup({ region: "americas", fetch: fetchMock as unknown as typeof fetch, now: () => NOW, ...extra });
+  const lookup = new FetchAlbionPlayerLookup({ region: () => "americas", fetch: fetchMock as unknown as typeof fetch, now: () => NOW, ...extra });
   return { lookup, fetchMock };
 }
 
 describe("FetchAlbionPlayerLookup (TASK-016, Q14/Q15)", () => {
   it("região ausente: disabled sem chamar a API", async () => {
     const fetchMock = vi.fn();
-    const lookup = new FetchAlbionPlayerLookup({ region: undefined, fetch: fetchMock });
+    const lookup = new FetchAlbionPlayerLookup({ region: () => null, fetch: fetchMock });
     expect(await lookup.lookup("Nick")).toEqual({ status: "disabled" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -47,7 +47,7 @@ describe("FetchAlbionPlayerLookup (TASK-016, Q14/Q15)", () => {
 
   it("informa o motivo da indisponibilidade pro log", async () => {
     const reasons: string[] = [];
-    const lookup = new FetchAlbionPlayerLookup({ region: "asia", fetch: (async () => json({}, 502)) as typeof fetch, onUnavailable: (r) => reasons.push(r) });
+    const lookup = new FetchAlbionPlayerLookup({ region: () => "asia", fetch: (async () => json({}, 502)) as typeof fetch, onUnavailable: (r) => reasons.push(r) });
     await lookup.lookup("Nick");
     expect(reasons).toEqual(["HTTP 502"]);
   });
@@ -74,7 +74,7 @@ describe("FetchAlbionPlayerLookup (TASK-016, Q14/Q15)", () => {
     let now = NOW;
     let status = 503;
     const fetchMock = vi.fn(async () => (status === 200 ? players() : json({}, status)));
-    const lookup = new FetchAlbionPlayerLookup({ region: "europe", fetch: fetchMock as unknown as typeof fetch, now: () => now, maxEntries: 2 });
+    const lookup = new FetchAlbionPlayerLookup({ region: () => "europe", fetch: fetchMock as unknown as typeof fetch, now: () => now, maxEntries: 2 });
     await lookup.lookup("Nick");
     await lookup.lookup("Nick");
     expect(fetchMock).toHaveBeenCalledTimes(1);

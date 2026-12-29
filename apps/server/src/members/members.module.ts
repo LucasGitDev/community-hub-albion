@@ -5,6 +5,7 @@ import { AuthorizeGuard } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
 import { SessionService } from "../auth/session.service.js";
 import { FetchAlbionPlayerLookup } from "../domain/albion-lookup.js";
+import { AppSettingsService, albionRegionOf } from "../settings/app-settings.service.js";
 import { ALBION_PLAYER_LOOKUP } from "./albion-lookup.token.js";
 import { AccountService } from "./account.service.js";
 import { AlbionCheckService } from "./albion-check.service.js";
@@ -34,10 +35,11 @@ export class MembersModule {
         NickRegistrationService,
         OfficialNickService,
         ReferralService,
-        { provide: ALBION_PLAYER_LOOKUP, useFactory: () => new FetchAlbionPlayerLookup({
-            region: env.ALBION_REGION,
+        // Região vem de Configurações (TASK-122), lida a cada consulta: trocar no painel vale sem reiniciar.
+        { provide: ALBION_PLAYER_LOOKUP, useFactory: (settings: AppSettingsService) => new FetchAlbionPlayerLookup({
+            region: () => albionRegionOf(settings.get("ALBION_REGION")),
             onUnavailable: (reason) => new Logger("AlbionPlayerLookup").warn(`API do Albion indisponível: ${reason}`),
-          }) },
+          }), inject: [AppSettingsService] },
       ],
       exports: [AccountService, AlbionCheckService, NickCorrectionService, NickDecisionService, NickRequestService, NickRegistrationService, OfficialNickService, ReferralService, ALBION_PLAYER_LOOKUP],
     };
