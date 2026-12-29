@@ -135,12 +135,16 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     await m.settled();
     const entradaDoBan = (await blacklist.list({ status: "active", limit: 100 }, true)).entries.find((e) => e.linkedUser?.id === alvo.id);
     expect(entradaDoBan).toBeDefined();
-    expect(titled(gateway, entradaDoBan!.displayName)).toHaveLength(1);
+    // Sem nick do jogo, a entrada leva o @ do Discord como nome: no canal entra a frase neutra.
+    expect(entradaDoBan!.displayName).toBe("@mural-banido");
+    const doBan = () => gateway.ownMessages().filter((message) => message.post?.content.description === "texto do banimento");
+    expect(doBan().map((message) => message.post?.content.title)).toEqual(["Pessoa sem nick do jogo"]);
+    expect(JSON.stringify(gateway.ownMessages())).not.toContain("mural-banido");
     expect(JSON.stringify(gateway.ownMessages())).not.toContain("motivo interno do banimento");
 
     await bans.unban(alvo.id, admin.id);
     await m.settled();
-    expect(titled(gateway, entradaDoBan!.displayName)).toHaveLength(0);
+    expect(doBan()).toHaveLength(0);
   });
 
   it("reiniciar o servidor (serviço novo, mesmo canal) não duplica o que já está publicado", async () => {
