@@ -45,7 +45,7 @@ describe.skipIf(!baseUrl)("prêmio por role refaz o embed e publica na timeline 
     },
   };
   const gateway = {
-    mainChannelId: MAIN,
+    mainChannelId: () => MAIN,
     postEvent: vi.fn<EventsChannelGateway["postEvent"]>(),
     editEvent: vi.fn<EventsChannelGateway["editEvent"]>(),
     postCopy: vi.fn<EventsChannelGateway["postCopy"]>(),

@@ -50,7 +50,7 @@ describe.skipIf(!baseUrl)("DiscordMemberSync (TASK-014, Postgres real + gateway 
         { provide: ALBION_PLAYER_LOOKUP, useValue: { lookup: async () => ({ status: "disabled" }) } },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },
         { provide: DISCORD_GUILD_GATEWAY, useValue: gateway },
-        { provide: DISCORD_MEMBER_ROLE_ID, useValue: ROLE },
+        { provide: DISCORD_MEMBER_ROLE_ID, useValue: () => ROLE },
       ],
     }).compile();
     moduleRef.useLogger(false);

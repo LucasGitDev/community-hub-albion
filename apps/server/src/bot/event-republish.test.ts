@@ -169,7 +169,7 @@ describe.skipIf(!baseUrl)("republicar o embed do evento em outro canal (TASK-062
         { provide: AUTH_ENV, useValue: { BOOTSTRAP_ADMIN_DISCORD_IDS: [] } },
         { provide: Client, useValue: discord.client },
         { provide: DISCORD_GUILD_ID, useValue: GUILD },
-        { provide: DISCORD_EVENTS_CHANNEL_ID, useValue: MAIN },
+        { provide: DISCORD_EVENTS_CHANNEL_ID, useValue: () => MAIN },
         { provide: EVENTS_CHANNEL_GATEWAY, useClass: DiscordJsEventsChannelGateway },
       ],
     }).compile();

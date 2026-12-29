@@ -46,7 +46,7 @@ describe.skipIf(!baseUrl)("horário e reabertura refazem o embed e a timeline (T
   let posted = 0;
   const timeline = new FakeTimelinePublisher();
   const gateway = {
-    mainChannelId: MAIN,
+    mainChannelId: () => MAIN,
     postEvent: vi.fn<EventsChannelGateway["postEvent"]>(),
     editEvent: vi.fn<EventsChannelGateway["editEvent"]>(),
     postCopy: vi.fn<EventsChannelGateway["postCopy"]>(),
