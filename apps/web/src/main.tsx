@@ -1,13 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { canOpenEventCentral, canSeeWithdrawalQueue } from "@albion-hub/shared";
+import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from "react-router";
 import { Toaster } from "sonner";
 import "@fontsource-variable/geist";
 import "./index.css";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAbility, RequireAnyWalletReader, RequireAuth, RequirePermission } from "./auth/guards";
 import { AppShell } from "./components/AppShell";
-import { canOpenEventCentral, canSeeWithdrawalQueue } from "@albion-hub/shared";
 import { AdminBlacklist } from "./pages/AdminBlacklist";
 import { AdminMembers } from "./pages/AdminMembers";
 import { AdminRoles } from "./pages/AdminRoles";
@@ -30,12 +30,13 @@ import { StaffWithdrawals } from "./pages/StaffWithdrawals";
 import { Wallet } from "./pages/Wallet";
 import { ThemeProvider, useTheme } from "./theme/theme";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <ThemeProvider>
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
+/**
+ * Roteador de dados (e não `BrowserRouter`): a tela Acessos bloqueia a saída com mudança pendente, e
+ * `useBlocker` só existe aqui (TASK-052.03, AC3). As rotas seguem como JSX, só mudou quem as monta.
+ */
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <>
           <Route path="/entrar" element={<Login />} />
           <Route
             element={
@@ -162,8 +163,15 @@ createRoot(document.getElementById("root")!).render(
             />
           </Route>
           <Route path="*" element={<Navigate to="/carteira" replace />} />
-        </Routes>
-      </BrowserRouter>
+    </>,
+  ),
+);
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <ThemeProvider>
+    <AuthProvider>
+      <RouterProvider router={router} />
       <ThemedToaster />
     </AuthProvider>
     </ThemeProvider>
