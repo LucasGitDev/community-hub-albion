@@ -342,12 +342,13 @@ function AttendanceTable({ dto }: { dto: EventAttendanceDto }) {
   return (
     <div className="overflow-hidden rounded-xl border">
       <Table>
-        <caption className="sr-only">Quem recebe Buffunfa por presença neste evento</caption>
+        <caption className="sr-only">{dto.paidAt ? "Quem recebeu Buffunfa por presença neste evento" : "Quem recebe Buffunfa por presença neste evento"}</caption>
         <TableHeader>
           <TableRow className="bg-muted/40 hover:bg-muted/40">
             <TableHead className="w-full">Participante</TableHead>
             <TableHead className="hidden text-right sm:table-cell">Tempo na call</TableHead>
-            <TableHead className="text-right">Presença</TableHead>
+            {/* Pago: o valor é o do lançamento, e a presença é a de agora, que pode ter mudado desde então. */}
+            <TableHead className="text-right">{dto.paidAt ? "Presença atual" : "Presença"}</TableHead>
             <TableHead className="text-right">Buffunfa</TableHead>
           </TableRow>
         </TableHeader>
@@ -362,12 +363,12 @@ function AttendanceTable({ dto }: { dto: EventAttendanceDto }) {
                   {skip && (
                     <span className="ml-2 inline-flex max-w-full align-middle">
                       {/* Quebra linha: o motivo longo não pode empurrar a coluna de Buffunfa para fora da tela no celular. */}
-                      <Pill tone="neutral" className="h-auto whitespace-normal py-0.5 text-left">
+                      <Pill tone="neutral" className="h-auto rounded-md whitespace-normal py-0.5 text-left">
                         {skip}
                       </Pill>
                     </span>
                   )}
-                  {line.presenceEditedAfterPayment && <span className="block text-xs text-muted-foreground">presença editada depois do pagamento</span>}
+                  {line.presenceEditedAfterPayment && <span className="block text-xs text-muted-foreground">presença mudou depois do pagamento; vale o que foi pago</span>}
                   <span className="num block text-xs text-muted-foreground sm:hidden">
                     {line.presenceMs > 0 ? `${formatPresence(line.presenceMs)} na call` : "não entrou na call"}
                   </span>
