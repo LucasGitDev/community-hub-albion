@@ -15,7 +15,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "dr
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
 import { memberNick } from "./member-nick.js";
-import { ledgerEntries, users, withdrawals } from "./schema.js";
+import { ledgerEntries, userRoles, users, withdrawals } from "./schema.js";
 
 /**
  * Saque de prata (TASK-030). Só existe em prata: Buffunfa não tem saque (F6-6), então toda soma daqui
@@ -211,6 +211,8 @@ export type OpenWithdrawalForMemberResult =
   | { ok: false; reason: "unknown_user" }
   /** Dono banido: saldo congelado (TASK-050). Lido dentro da transação, com a linha já travada. */
   | { ok: false; reason: "banned"; banReason: string }
+  /** "Já paguei no jogo" para si mesmo sem ser admin (SS7, TASK-116). Nada é gravado. */
+  | { ok: false; reason: "own_withdrawal" }
   | ({ ok: false } & WithdrawalRefusal);
 
 /**
@@ -245,6 +247,7 @@ export async function openWithdrawalForMember(db: Database, input: OpenWithdrawa
      */
     const [owner] = await tx.select({ bannedAt: users.bannedAt, banReason: users.banReason }).from(users).where(eq(users.id, input.userId));
     if (owner?.bannedAt) return { ok: false as const, reason: "banned" as const, banReason: owner.banReason ?? "" };
+    if (input.paidInGame && (await isOwnWithdrawalByNonAdmin(tx, input.userId, input.actorUserId))) return { ok: false as const, reason: "own_withdrawal" as const };
     const balance = await getWithdrawalBalance(tx, input.userId);
     const refusal = checkWithdrawalRequest(input.amount, balance.balance, balance.reserved);
     if (refusal) return { ok: false as const, ...refusal };
@@ -320,7 +323,9 @@ export type WithdrawalDecisionResult =
   | { ok: false; reason: "note_required" }
   | { ok: false; reason: "invalid"; from: WithdrawalViewStatus }
   /** Dono banido: saldo congelado (TASK-050). Só a aprovação é barrada — recusar continua valendo. */
-  | { ok: false; reason: "banned"; banReason: string };
+  | { ok: false; reason: "banned"; banReason: string }
+  /** Quem age é o dono do saque e não é admin (SS7, TASK-116). Aprovar e pagar; recusar segue livre. */
+  | { ok: false; reason: "own_withdrawal" };
 
 /** Trava usuário → saque (sempre nessa ordem) e devolve a linha atual do saque. */
 async function lockWithdrawal(tx: Tx, id: string): Promise<(Row & { view: WithdrawalViewStatus }) | null> {
@@ -329,6 +334,21 @@ async function lockWithdrawal(tx: Tx, id: string): Promise<(Row & { view: Withdr
   await lockUser(tx, owner.userId);
   const [row] = await tx.select(columns).from(withdrawals).where(eq(withdrawals.id, id)).for("update");
   return row ? { ...row, view: viewStatus(row) } : null;
+}
+
+/**
+ * SS7 (TASK-116): quem age é o dono do saque e **não é admin**. O papel é lido de `user_roles` agora, dentro
+ * da transação, e não da sessão: a sessão pode ser antiga, e um papel tirado depois do login não pode valer.
+ * Não trava nada a mais — a linha do usuário já está presa por `lockUser`/`lockWithdrawal`, na mesma ordem de
+ * sempre (usuário → saque), então não cria espera nova.
+ */
+async function isOwnWithdrawalByNonAdmin(tx: Tx, ownerUserId: string, actorUserId: string): Promise<boolean> {
+  if (ownerUserId !== actorUserId) return false;
+  const [admin] = await tx
+    .select({ userId: userRoles.userId })
+    .from(userRoles)
+    .where(and(eq(userRoles.userId, actorUserId), eq(userRoles.role, "admin")));
+  return !admin;
 }
 
 const trimmed = (note: string | null | undefined) => (typeof note === "string" && note.trim() ? note.trim() : null);
@@ -346,6 +366,7 @@ export async function approveWithdrawal(db: Database, id: string, options: Decid
     const current = await lockWithdrawal(tx, id);
     if (!current) return { ok: false as const, reason: "not_found" as const };
     if (!canTransitionWithdrawal(current.view, "approved")) return { ok: false as const, reason: "invalid" as const, from: current.view };
+    if (await isOwnWithdrawalByNonAdmin(tx, current.userId, options.actorUserId)) return { ok: false as const, reason: "own_withdrawal" as const };
     /**
      * Saldo de banido é congelado (TASK-050). A leitura mora **dentro** desta transação, com a linha do
      * usuário já travada por `lockWithdrawal`: conferir antes, fora daqui, deixaria a janela em que um
@@ -411,6 +432,7 @@ export async function settleWithdrawal(db: Database, id: string, options: Decide
     const current = await lockWithdrawal(tx, id);
     if (!current) return { ok: false as const, reason: "not_found" as const };
     if (!canTransitionWithdrawal(current.view, "settled")) return { ok: false as const, reason: "invalid" as const, from: current.view };
+    if (await isOwnWithdrawalByNonAdmin(tx, current.userId, options.actorUserId)) return { ok: false as const, reason: "own_withdrawal" as const };
     const [row] = await tx
       .update(withdrawals)
       .set({ status: "settled", settledBy: options.actorUserId, settledAt: at, settlementNote: note, updatedAt: at })
