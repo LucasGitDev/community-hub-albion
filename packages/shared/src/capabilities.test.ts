@@ -67,8 +67,8 @@ const EXPECTED: Record<CapabilityName, { can: Check[]; cannot: Check[] }> = {
     cannot: [["approve", "Withdrawal"], ["reject", "Withdrawal"], ["createFor", "Withdrawal"], ["create", "InGamePayment"]],
   },
   "withdrawals:open": {
-    can: [["read", "Wallet", "other"], ["read", "Withdrawal", "other"], ["createFor", "Withdrawal"]],
-    cannot: [["approve", "Withdrawal"], ["reject", "Withdrawal"], ["settle", "Withdrawal"]],
+    can: [["read", "Wallet", "other"], ["createFor", "Withdrawal"]],
+    cannot: [["read", "Withdrawal", "other"], ["approve", "Withdrawal"], ["reject", "Withdrawal"], ["settle", "Withdrawal"]],
   },
   "requests:review": {
     can: [["read", "MemberRequest", "other"], ["approve", "MemberRequest"], ["reject", "MemberRequest"]],
@@ -157,8 +157,10 @@ describe("catálogo de capacidades (TASK-052.01)", () => {
   });
 
   it("aprovar, recusar, pagar ou só ver: qualquer uma enxerga a fila; o básico do membro não (AC#5)", () => {
-    for (const name of ["wallets:view", "withdrawals:approve", "withdrawals:reject", "withdrawals:pay", "withdrawals:open"])
+    for (const name of ["wallets:view", "withdrawals:approve", "withdrawals:reject", "withdrawals:pay"])
       expect(canReadAnyWithdrawal(holding(name))).toBe(true);
+    // Abrir saque para outro não mostra a fila: a frase da permissão só promete o saldo.
+    expect(canReadAnyWithdrawal(holding("withdrawals:open"))).toBe(false);
     expect(canReadAnyWithdrawal(member)).toBe(false);
     expect(canReadAnyWithdrawal(holding("events:run"))).toBe(false);
   });
