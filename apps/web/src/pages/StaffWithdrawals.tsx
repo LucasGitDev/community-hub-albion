@@ -46,8 +46,10 @@ const sum = (list: QueueItem[]) => list.reduce((s, w) => s + w.amount, 0n);
 
 export function StaffWithdrawals() {
   const { items, loading, error, refresh, apply } = useWithdrawalQueue();
-  const { user } = useCurrentUser();
+  const { user, ability } = useCurrentUser();
   const [tab, setTab] = useState<WithdrawalViewStatus>("pending");
+  // Abrir saque no nome de outro (withdrawals:open) é createFor; sem ele o botão não aparece (AC7).
+  const canOpen = ability.can("createFor", "Withdrawal");
   // Abrir saque por um membro (TASK-083, SS5): aqui não existe linha de onde tirar o nome, então o
   // diálogo começa perguntando quem é.
   const [opening, setOpening] = useState(false);
@@ -63,10 +65,12 @@ export function StaffWithdrawals() {
         title="Fila de saques"
         description="Aprovar debita o saldo do membro na hora. Marque como entregue depois de transferir a prata in-game."
         action={
-          <Button onClick={() => setOpening(true)}>
-            <Plus />
-            Abrir saque por um membro
-          </Button>
+          canOpen ? (
+            <Button onClick={() => setOpening(true)}>
+              <Plus />
+              Abrir saque por um membro
+            </Button>
+          ) : undefined
         }
       />
 
@@ -155,6 +159,11 @@ interface RowProps {
 }
 
 function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
+  // Cada botão pede a própria ação (AC7): quem só recusa não vê "Aprovar", quem só paga não vê "Recusar".
+  const { ability } = useCurrentUser();
+  const canApprove = ability.can("approve", "Withdrawal");
+  const canReject = ability.can("reject", "Withdrawal");
+  const canSettle = ability.can("settle", "Withdrawal");
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -237,7 +246,7 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
         </span>
       </div>
 
-      {w.status === "pending" && (
+      {w.status === "pending" && (canApprove || canReject) && (
         <div className="space-y-2 lg:w-72">
           {approveBlock && (
             <p id={approveHintId} className="flex items-start gap-2 text-sm">
@@ -259,23 +268,27 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
           <div className="flex flex-wrap gap-2 lg:justify-end">
             {!rejecting ? (
               <>
-                <Button variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
-                  Recusar
-                </Button>
-                {/* Travado por aria-disabled, não disabled: segue focável e o motivo chega ao teclado. O onClick barra de novo. */}
-                <Button
-                  disabled={busy}
-                  aria-disabled={approveBlock ? true : undefined}
-                  aria-describedby={approveBlock ? approveHintId : undefined}
-                  className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-                  onClick={() => {
-                    if (approveBlock) return;
-                    void run(() => approveWithdrawal(w.id), { title: "Saque aprovado", description: `${formatAmount(w.amount, "silver")} debitados de ${nick}.` });
-                  }}
-                >
-                  <Check />
-                  Aprovar saque
-                </Button>
+                {canReject && (
+                  <Button variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
+                    Recusar
+                  </Button>
+                )}
+                {canApprove && (
+                  /* Travado por aria-disabled, não disabled: segue focável e o motivo chega ao teclado. O onClick barra de novo. */
+                  <Button
+                    disabled={busy}
+                    aria-disabled={approveBlock ? true : undefined}
+                    aria-describedby={approveBlock ? approveHintId : undefined}
+                    className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    onClick={() => {
+                      if (approveBlock) return;
+                      void run(() => approveWithdrawal(w.id), { title: "Saque aprovado", description: `${formatAmount(w.amount, "silver")} debitados de ${nick}.` });
+                    }}
+                  >
+                    <Check />
+                    Aprovar saque
+                  </Button>
+                )}
               </>
             ) : (
               <>
@@ -295,7 +308,7 @@ function StaffRow({ w, viewer, onDone, onConflict }: RowProps) {
         </div>
       )}
 
-      {w.status === "approved" && (
+      {w.status === "approved" && canSettle && (
         <div className="space-y-2 lg:w-80">
           {settleBlock && (
             <p id={settleHintId} className="flex items-start gap-2 text-sm">

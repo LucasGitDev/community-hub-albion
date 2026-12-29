@@ -1,4 +1,4 @@
-import { canReadGuildLedger, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
+import { canOpenEventCentral, canReadGuildLedger, canSeeWithdrawalQueue, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, PackageCheck, ReceiptText, ScrollText, Shield, ShieldBan, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
 import type { ReactNode } from "react";
@@ -49,9 +49,11 @@ export function AppShell() {
   ];
   const management = (
     [
-      { to: "/staff/saques", label: "Fila de saques", icon: <Vault />, can: ["approve", "Withdrawal"], count: queue },
+      // Quem aprova, recusa ou paga vê a fila (AC7): o menu não exige só aprovar.
+      { to: "/staff/saques", label: "Fila de saques", icon: <Vault />, visible: canSeeWithdrawalQueue(ability), count: queue },
       { to: "/staff/pedidos", label: "Fila de pedidos", icon: <PackageCheck />, can: ["fulfill", "ShopOrder"], count: shopOpen },
-      { to: "/staff/eventos", label: "Central de eventos", icon: <CalendarPlus />, can: ["create", "Event"] },
+      // Quem cria evento, ou divide o de qualquer pessoa (AC7): sem criar, a Central mostra a lista sem o botão.
+      { to: "/staff/eventos", label: "Central de eventos", icon: <CalendarPlus />, visible: canOpenEventCentral(ability) },
       // TASK-099: o extrato da guilda, por `wallets:view` (`read Wallet` o membro também tem, para a própria).
       { to: "/staff/extrato", label: "Extrato da guilda", icon: <ReceiptText />, visible: canReadGuildLedger(ability) },
       { to: "/staff/templates", label: "Templates", icon: <LayoutTemplate />, can: ["update", "EventTemplate"] },

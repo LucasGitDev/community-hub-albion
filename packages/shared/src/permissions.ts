@@ -167,3 +167,16 @@ export const canReadGuildLedger = (ability: AppAbility): boolean => ability.can(
  * com `""`. `read Wallet` sozinho no decorator não basta — ele é verdadeiro para quem tem só a regra própria.
  */
 export const canReadAnyWallet = (ability: AppAbility): boolean => ability.can("read", asSubject("Wallet", { userId: "" }));
+
+/**
+ * Fila de saques (AC7, TASK-052.03): quem aprova, recusa ou paga vê a fila. Cada botão pede a própria ação, então
+ * quem só recusa não vê "Aprovar" e quem só paga não vê "Recusar".
+ */
+export const canSeeWithdrawalQueue = (ability: AppAbility): boolean =>
+  ability.can("approve", "Withdrawal") || ability.can("reject", "Withdrawal") || ability.can("settle", "Withdrawal");
+
+/**
+ * Central de eventos (AC7, TASK-052.03): quem cria evento, ou divide o de qualquer pessoa. Quem só divide vê a
+ * lista e as levas, mas não tem o botão de criar (esse pede `create Event`).
+ */
+export const canOpenEventCentral = (ability: AppAbility): boolean => ability.can("create", "Event") || canSettleAnyEvent(ability);
