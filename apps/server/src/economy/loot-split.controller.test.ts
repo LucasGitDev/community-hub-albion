@@ -44,3 +44,32 @@ describe("confirmar split sem poder marcar pago no jogo", () => {
     expect(confirm.mock.calls.map((c) => c[3])).toEqual([[], [LINE]]);
   });
 });
+
+/**
+ * Prévia do estorno (TASK-052.02, item 10): `splits:manage` dá o estorno, mas o saldo de quem perde é de
+ * `wallets:view`. Sem ela, a prévia sai sem saldo, e a tela segue funcionando.
+ */
+describe("prévia do estorno sem wallets:view", () => {
+  function previewSetup(capabilities: string[]) {
+    const reversalPreview = vi.fn().mockResolvedValue({ ok: true, preview: { people: [], totalCreditSilver: "0", totalPaidInGameSilver: "0" } });
+    const splits = { reversalPreview, get: vi.fn().mockResolvedValue({ id: SPLIT, eventId: EVENT } as LootSplitDto) };
+    const events = { get: vi.fn().mockResolvedValue({ id: EVENT, ownerUserId: ME } as EventDto) };
+    const controller = new LootSplitController(splits as unknown as LootSplitService, events as unknown as EventsService);
+    const auth = { user: { id: ME }, ability: defineAbilityFor({ id: ME, roles: ["member"], capabilities }) } as unknown as AuthorizedRequest["auth"];
+    const res = { setHeader: vi.fn() } as never;
+    return { reversalPreview, run: () => controller.reversalPreview(EVENT, SPLIT, auth, res) };
+  }
+
+  it("splits:manage sem wallets:view recebe a prévia sem saldo", async () => {
+    const { reversalPreview, run } = previewSetup(["splits:manage"]);
+    await run();
+    expect(reversalPreview).toHaveBeenCalledWith(expect.anything(), SPLIT, false);
+  });
+
+  it("com wallets:view a prévia traz o saldo", async () => {
+    const { reversalPreview, run } = previewSetup(["splits:manage", "wallets:view"]);
+    await run();
+    expect(reversalPreview).toHaveBeenCalledWith(expect.anything(), SPLIT, true);
+  });
+});
+

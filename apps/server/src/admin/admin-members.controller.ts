@@ -17,6 +17,8 @@ interface AdminMemberDto {
   gameNick: string | null;
   guildTag: string | null;
   roles: string[];
+  /** Alvo protegido de banir e desbanir (TASK-052.02, PF9): admin ou capacidade fora do conjunto Caller. */
+  protected: boolean;
   createdAt: string;
   albion: { status: string | null; playerId: string | null; guildName: string | null; checkedAt: string | null };
   /**

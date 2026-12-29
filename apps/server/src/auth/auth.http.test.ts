@@ -158,6 +158,7 @@ describe.skipIf(!baseUrl)("auth Discord OAuth HTTP (TASK-008, Postgres real + Di
     expect(me.status).toBe(200);
     expect(me.headers["cache-control"]).toBe("no-store");
     expect(me.body).toEqual({
+      capabilities: [],
       user: { id: session!.userId, discordId: MEMBER.id, username: "membro", displayName: "Membro Um", avatar: "abc" },
       roles: ["member"],
     });

@@ -203,6 +203,8 @@ export class WithdrawalsController {
   @Authorize("createFor", "Withdrawal")
   async openForMember(@Body() body: unknown, @CurrentAuth() auth: Auth, @Res({ passthrough: true }) res: Response): Promise<WithdrawalDto> {
     const { userId, amount, reason, paidInGame } = parseBody(withdrawalStaffOpenSchema, body);
+    // Saque já marcado como pago no jogo é pagamento: exige também `withdrawals:pay` (TASK-052.02, AC11).
+    if (paidInGame && !auth.ability.can("settle", "Withdrawal")) throw new ForbiddenException("Para abrir um saque já pago no jogo, é preciso também a permissão de pagar saques.");
     const result = await this.withdrawals.openForMember({ userId, actorUserId: auth.user.id, amount, reason, paidInGame });
     if (!result.ok) {
       if (result.reason === "unknown_user") throw new NotFoundException("Membro não encontrado.");

@@ -76,16 +76,20 @@ export function splitStatusError(status: EventDto["status"]): string {
 /** Prévia do estorno já em DTO (valores como string), ou a recusa que a rota traduz para 409. */
 export type ReversalPreviewOutcome = { ok: true; preview: LootSplitReversalPreviewDto } | Exclude<PreviewLootSplitReversalResult, { ok: true }>;
 
-function toReversalPreviewDto(preview: LootSplitReversalPreview): LootSplitReversalPreviewDto {
+/**
+ * `withBalances` é a leitura de carteira (`wallets:view`, TASK-052.02 item 10): sem ela, o saldo e a fila de
+ * saque de ninguém saem da prévia (`null`). Quem confirma o estorno continua vendo quem perde o quê.
+ */
+function toReversalPreviewDto(preview: LootSplitReversalPreview, withBalances: boolean): LootSplitReversalPreviewDto {
   return {
     people: preview.people.map((p) => ({
       userId: p.userId,
       nick: p.nick,
       creditSilver: p.creditSilver.toString(),
       paidInGameSilver: p.paidInGameSilver.toString(),
-      balanceSilver: p.balanceSilver.toString(),
-      balanceAfterSilver: p.balanceAfterSilver.toString(),
-      pendingWithdrawalSilver: p.pendingWithdrawalSilver.toString(),
+      balanceSilver: withBalances ? p.balanceSilver.toString() : null,
+      balanceAfterSilver: withBalances ? p.balanceAfterSilver.toString() : null,
+      pendingWithdrawalSilver: withBalances ? p.pendingWithdrawalSilver.toString() : null,
     })),
     totalCreditSilver: preview.totalCreditSilver.toString(),
     totalPaidInGameSilver: preview.totalPaidInGameSilver.toString(),
@@ -286,11 +290,11 @@ export class LootSplitService implements OnModuleInit {
    * Prévia do estorno (TASK-098): o que sai e o que volta, por pessoa, sem gravar nada. Arquivado recusa com a
    * mesma frase do estorno, para a tela não abrir uma prévia que o servidor não vai aceitar.
    */
-  async reversalPreview(event: EventDto, splitId: string): Promise<ReversalPreviewOutcome> {
+  async reversalPreview(event: EventDto, splitId: string, withBalances: boolean): Promise<ReversalPreviewOutcome> {
     assertEventEditable(event);
     const result = await previewLootSplitReversal(this.handle.db, splitId);
     if (!result.ok) return result;
-    return { ok: true, preview: toReversalPreviewDto(result.preview) };
+    return { ok: true, preview: toReversalPreviewDto(result.preview, withBalances) };
   }
 
   /** Única correção de um split confirmado (Q24): estorna todos os lançamentos dele, nunca edita. */

@@ -2,6 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
 import {
   asSubject,
   canMarkPaidInGame,
+  canReadAnyWallet,
   eventFeeUpdateSchema,
   eventPresenceUpdateSchema,
   firstIssue,
@@ -259,11 +260,13 @@ export class LootSplitController {
   async reversalPreview(
     @Param("eventId") eventId: string,
     @Param("splitId") splitId: string,
+    @CurrentAuth() auth: Auth,
     @Res({ passthrough: true }) res: Response,
   ): Promise<LootSplitReversalPreviewDto> {
     const event = await this.load(eventId);
     const split = await this.loadSplit(event, splitId);
-    const result = await this.splits.reversalPreview(event, split.id);
+    // Saldo e fila de saque só com `wallets:view` (TASK-052.02, item 10): `splits:manage` sozinho não os vê.
+    const result = await this.splits.reversalPreview(event, split.id, canReadAnyWallet(auth.ability));
     if (!result.ok) this.refuse(result);
     res.setHeader("Cache-Control", "no-store");
     return result.preview;

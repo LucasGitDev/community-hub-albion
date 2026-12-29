@@ -96,7 +96,7 @@ describe.skipIf(!baseUrl)("gestão de papéis por admin (TASK-011)", () => {
       summary: "Papel concedido: caller para novo-caller",
       actor: { kind: "user", userId: boss.id, name: "chefe", discordId: "500000000000000010" },
       target: { name: "novo-caller", id: target.id, discordId: "500000000000000011" },
-      details: [{ name: "Papel", value: "caller" }],
+      details: [{ name: "Papel", value: "caller" }, { name: "Entrou", value: "Conduzir os próprios eventos, Marcar pago no jogo" }],
     });
     // Conceder de novo não muda nada e não publica de novo.
     expect((await http().put(`/api/admin/users/${target.id}/roles/caller`).set("Cookie", boss.cookie).set("Origin", PUBLIC_URL)).status).toBe(204);
@@ -112,7 +112,7 @@ describe.skipIf(!baseUrl)("gestão de papéis por admin (TASK-011)", () => {
       summary: "Papel removido: caller para novo-caller",
       actor: { kind: "user", userId: boss.id },
       target: { id: target.id },
-      details: [{ name: "Papel", value: "caller" }],
+      details: [{ name: "Papel", value: "caller" }, { name: "Saiu", value: "Conduzir os próprios eventos, Marcar pago no jogo" }],
     });
     // Remover o que já não existe não publica.
     expect((await http().delete(`/api/admin/users/${target.id}/roles/caller`).set("Cookie", boss.cookie).set("Origin", PUBLIC_URL)).status).toBe(204);
