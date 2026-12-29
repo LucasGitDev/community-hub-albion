@@ -147,3 +147,10 @@ export function describeLedgerAuthor(entry: MemberLedgerEntryDto): string {
   if (isMaintenanceLedgerEntry(entry)) return "Manutenção";
   return "Sistema";
 }
+
+/**
+ * Rótulo PT-BR de uma linha do extrato, o mesmo que a tabela do painel mostra: o da origem, e o da manutenção
+ * quando o lançamento veio dela (TASK-107, comando /saldo). Fonte única para painel e Discord não divergirem.
+ */
+export const ledgerEntryLabel = (entry: Pick<LedgerEntryDto, "kind" | "referenceType" | "referenceId">): string =>
+  isMaintenanceLedgerEntry(entry) ? "Ajuste da manutenção" : LEDGER_ENTRY_KIND_LABELS[entry.kind];
