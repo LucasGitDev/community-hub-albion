@@ -30,6 +30,8 @@ export const AUTH_ENV = Symbol("AUTH_ENV");
 export interface MeResponse {
   user: { id: string; discordId: string; username: string; displayName: string | null; avatar: string | null };
   roles: string[];
+  /** Capacidades gravadas da pessoa (TASK-052.02). O painel monta a CASL com elas; a API continua a autoridade. */
+  capabilities: string[];
 }
 
 const single = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -108,10 +110,11 @@ export class AuthController {
   @Authorize()
   me(@CurrentAuth() auth: AuthContext, @Res({ passthrough: true }) res: Response): MeResponse {
     res.setHeader("Cache-Control", "no-store");
-    const { user, roles } = auth;
+    const { user, roles, capabilities } = auth;
     return {
       user: { id: user.id, discordId: user.discordId, username: user.discordUsername, displayName: user.displayName, avatar: user.avatar },
       roles,
+      capabilities,
     };
   }
 

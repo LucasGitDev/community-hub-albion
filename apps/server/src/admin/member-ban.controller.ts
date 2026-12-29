@@ -1,9 +1,11 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, HttpCode, NotFoundException, Param, Post, UseGuards } from "@nestjs/common";
 import { blacklistBanPublicTextSchema, validateBanReason, type BanBlacklistView, type BanRoleRemovalView, type BanRoleView, type BanView } from "@albion-hub/shared";
-import { Authorize, CurrentAuth } from "../auth/authorize.js";
+import { Authorize, CurrentAuth, type AuthorizedRequest } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
-import type { AuthContext } from "../auth/session.service.js";
+
 import { MemberBanService } from "../members/member-ban.service.js";
+
+type Auth = AuthorizedRequest["auth"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,8 +36,8 @@ export class MemberBanController {
   async ban(
     @Param("userId") rawUserId: string,
     @Body() body: { reason?: unknown; publicText?: unknown },
-    @CurrentAuth() auth: AuthContext,
-  ): Promise<{ ban: BanView; roleRemoval: BanRoleRemovalView; blacklist: BanBlacklistView }> {
+    @CurrentAuth() auth: Auth,
+  ): Promise<{ ban: BanView; roleRemoval: BanRoleRemovalView; blacklist: BanBlacklistView | null }> {
     const userId = parseUserId(rawUserId);
     const reason = validateBanReason(body?.reason);
     if (!reason.ok) throw new BadRequestException(reason.error);
@@ -48,7 +50,7 @@ export class MemberBanController {
       if (result.reason === "not_found") throw new NotFoundException("Usuário não encontrado.");
       if (result.reason === "self") throw new BadRequestException("Você não pode banir a si mesmo.");
       if (result.reason === "last_admin") throw new ConflictException("Não é possível banir o último admin.");
-      if (result.reason === "protected_target") throw new ForbiddenException("Só um admin pode banir alguém da staff ou outro admin.");
+      if (result.reason === "protected_target") throw new ForbiddenException("Só um admin pode banir alguém com permissões da staff ou outro admin.");
       throw new ConflictException("Esse membro já está banido.");
     }
 
@@ -56,7 +58,8 @@ export class MemberBanController {
     return {
       ban: { bannedAt: result.bannedAt.toISOString(), banReason: reason.reason, bannedByName: authorName },
       roleRemoval: result.roleRemoval,
-      blacklist: result.blacklist,
+      // Sem `blacklist:manage` a resposta não traz nada da blacklist (nomes de entradas, leftOut): TASK-052.02, item 10.
+      blacklist: auth.ability.can("manage", "Blacklist") ? result.blacklist : null,
     };
   }
 
@@ -68,7 +71,7 @@ export class MemberBanController {
   @HttpCode(200)
   @UseGuards(SameOriginGuard)
   @Authorize("ban", "Ban")
-  async retryRoles(@Param("userId") rawUserId: string, @CurrentAuth() auth: AuthContext): Promise<{ roleRemoval: BanRoleRemovalView }> {
+  async retryRoles(@Param("userId") rawUserId: string, @CurrentAuth() auth: Auth): Promise<{ roleRemoval: BanRoleRemovalView }> {
     const userId = parseUserId(rawUserId);
     const result = await this.bans.retryRoles(userId, auth.user.id);
     if (!result.ok) {
@@ -87,11 +90,12 @@ export class MemberBanController {
   @HttpCode(200)
   @UseGuards(SameOriginGuard)
   @Authorize("ban", "Ban")
-  async unban(@Param("userId") rawUserId: string, @CurrentAuth() auth: AuthContext): Promise<{ removedRoles: BanRoleView[] }> {
+  async unban(@Param("userId") rawUserId: string, @CurrentAuth() auth: Auth): Promise<{ removedRoles: BanRoleView[] }> {
     const userId = parseUserId(rawUserId);
     const result = await this.bans.unban(userId, auth.user.id);
     if (!result.ok) {
       if (result.reason === "not_found") throw new NotFoundException("Usuário não encontrado.");
+      if (result.reason === "protected_target") throw new ForbiddenException("Só um admin desbane alguém com permissões da staff ou outro admin.");
       throw new ConflictException("Esse membro não está banido.");
     }
     return { removedRoles: result.removedRoles };

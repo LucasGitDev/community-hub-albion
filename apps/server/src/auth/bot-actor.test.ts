@@ -1,6 +1,6 @@
 import "reflect-metadata";
-import { banUser, createDb, grantRole, runMigrations, unbanUser, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
-import { sql } from "drizzle-orm";
+import { banUser, createDb, grantRole, runMigrations, schema, unbanUser, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadBotActor } from "./bot-actor.js";
 
@@ -67,6 +67,24 @@ describe.skipIf(!baseUrl)("loadBotActor (TASK-112)", () => {
     expect((await loadBotActor(handle.db, { discordId: "820000000000000008" })).status).toBe("banned");
     await unbanUser(handle.db, alvo.id);
     expect(await loadBotActor(handle.db, { discordId: "820000000000000008" })).toMatchObject({ status: "ok", userId: alvo.id });
+  });
+
+  it("TASK-052.02: quem tem só a marca de staff, sem capacidades gravadas, não pode nada no bot", async () => {
+    const pessoa = await upsertUserByDiscordId(handle.db, { discordId: "820000000000000010", discordUsername: "marcada" });
+    await grantRole(handle.db, pessoa.id, "member");
+    await grantRole(handle.db, pessoa.id, "staff");
+    await handle.db.delete(schema.userCapabilities).where(eq(schema.userCapabilities.userId, pessoa.id));
+    const actor = await loadBotActor(handle.db, { discordId: "820000000000000010" });
+    expect(actor).toMatchObject({ status: "ok" });
+    if (actor.status !== "ok") throw new Error("ator devia estar ok");
+    expect(actor.ability.can("manage", "Event")).toBe(false);
+    expect(actor.ability.can("manage", "Blacklist")).toBe(false);
+    expect(actor.ability.can("manage", "Ban")).toBe(false);
+    // Com a capacidade gravada, a mesma pessoa passa a poder: o bot lê do banco a cada chamada.
+    await handle.db.insert(schema.userCapabilities).values({ userId: pessoa.id, capability: "bans:manage" });
+    const depois = await loadBotActor(handle.db, { discordId: "820000000000000010" });
+    if (depois.status !== "ok") throw new Error("ator devia estar ok");
+    expect(depois.ability.can("ban", "Ban")).toBe(true);
   });
 
   it("falha do banco propaga: quem chamou recusa, nunca libera", async () => {

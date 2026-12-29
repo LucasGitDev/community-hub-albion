@@ -1,5 +1,5 @@
 import { defineAbilityFor, type AppAbility } from "@albion-hub/shared";
-import { findUserIdByDiscordId, getBanStatus, listRoles, type Database } from "@albion-hub/db";
+import { findUserIdByDiscordId, getBanStatus, loadAccess, type Database } from "@albion-hub/db";
 
 /**
  * Texto efêmero para quem está banido e clicou ou digitou algo no bot (TASK-112). Sem o motivo: ele pode
@@ -28,6 +28,6 @@ export async function loadBotActor(db: Database, ref: BotActorRef): Promise<BotA
   if (!userId) return { status: "unregistered" };
   const ban = await getBanStatus(db, userId);
   if (ban) return { status: "banned", banReason: ban.banReason };
-  const roles = await listRoles(db, userId);
-  return { status: "ok", userId, ability: defineAbilityFor({ id: userId, roles }) };
+  const access = await loadAccess(db, userId);
+  return { status: "ok", userId, ability: defineAbilityFor({ id: userId, ...access }) };
 }

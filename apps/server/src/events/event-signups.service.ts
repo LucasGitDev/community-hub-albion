@@ -10,7 +10,7 @@ import {
   listMemberNicks,
   listUserEventSignups,
   listAddCandidates,
-  listRoles,
+  loadAccess,
   listWaitlistAcceptCharges,
   moveEventSignup,
   removeEventSignup,
@@ -194,11 +194,11 @@ export class EventSignupsService {
   }
 
   /**
-   * Gere qualquer evento (staff e admin)? Só esses adicionam quem não está na call (TASK-093). A permissão
-   * vem do papel, pela mesma pergunta que o resto do servidor usa, nunca do nome do papel.
+   * Gere qualquer evento (`events:manage` ou admin)? Só esses adicionam quem não está na call (TASK-093). A
+   * permissão vem do banco agora (TASK-052.02), pela mesma leitura que o resto do servidor usa.
    */
   private async mayAddAnyone(actorUserId: string): Promise<boolean> {
-    return canManageAnyEvent(defineAbilityFor({ id: actorUserId, roles: await listRoles(this.handle.db, actorUserId) }));
+    return canManageAnyEvent(defineAbilityFor({ id: actorUserId, ...(await loadAccess(this.handle.db, actorUserId)) }));
   }
 
   /** Canal de voz do evento: é onde "estar na call" é conferido. `null` quando o evento ainda não tem canal. */

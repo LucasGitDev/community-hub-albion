@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Inject, Logger, Query, Res } from "@nestjs/common";
 import { listGuildLedger, streamGuildLedger, type DbHandle, type GuildLedgerFilters, type GuildLedgerRow } from "@albion-hub/db";
 import {
-  canReadAnyWallet,
+  canReadGuildLedger,
   encodeGuildLedgerCursor,
   GUILD_LEDGER_PAGE_MAX,
   guildLedgerPeriod,
@@ -39,7 +39,7 @@ export const toGuildLedgerEntryDto = (row: GuildLedgerRow): GuildLedgerEntryDto 
  * recebe 403 antes de qualquer validação de query, então a resposta não ensina nada a um membro.
  */
 function readScope(auth: Auth, rawQuery: Record<string, unknown>): { query: GuildLedgerQuery; filters: GuildLedgerFilters } {
-  if (!canReadAnyWallet(auth.ability)) throw new ForbiddenException("Você não tem permissão para esta ação.");
+  if (!canReadGuildLedger(auth.ability)) throw new ForbiddenException("Você não tem permissão para esta ação.");
   const parsed = parseGuildLedgerQuery(rawQuery);
   if (!parsed.ok) throw new BadRequestException(parsed.error);
   const period = guildLedgerPeriod(parsed.query);
@@ -78,10 +78,9 @@ function waitDrain(res: Response, timeoutMs: number): Promise<void> {
  * Extrato geral da guilda (TASK-099): todos os lançamentos, de todas as pessoas, com os mesmos filtros nas
  * duas rotas. Leitura e nada mais: nenhum caminho de escrita no ledger passa por aqui.
  *
- * **Permissão.** `@Authorize("read", "Wallet")` sozinho não basta: membro e caller têm `read Wallet` para a
- * própria carteira, e o decorator só checa o tipo. Por isso o handler pergunta `canReadAnyWallet`, que
- * exige a regra sem condição de dono (staff e admin). Membro e caller recebem 403 nas duas rotas.
- */
+ * **Permissão.** Subject próprio `GuildLedger`, concedido por `wallets:view` e pelo admin (TASK-052.02, item 10).
+ * `withdrawals:open` lê carteira para mostrar o saldo de quem vai sacar, mas não basta para o extrato inteiro.
+ * Membro e caller recebem 403 nas duas rotas. */
 @Controller("admin")
 export class GuildLedgerController {
   private readonly logger = new Logger(GuildLedgerController.name);
@@ -92,7 +91,7 @@ export class GuildLedgerController {
   ) {}
 
   @Get("ledger")
-  @Authorize("read", "Wallet")
+  @Authorize("read", "GuildLedger")
   async list(@Query() query: Record<string, unknown>, @CurrentAuth() auth: Auth, @Res({ passthrough: true }) res: Response): Promise<GuildLedgerPageDto> {
     const scope = readScope(auth, query);
     const page = await listGuildLedger(this.handle.db, scope.filters, { limit: scope.query.limit, cursor: scope.query.cursor ?? null });
@@ -108,7 +107,7 @@ export class GuildLedgerController {
    * falhar no meio, a conexão é cortada: o download falha em vez de parecer completo.
    */
   @Get("ledger.csv")
-  @Authorize("read", "Wallet")
+  @Authorize("read", "GuildLedger")
   async csv(@Query() query: Record<string, unknown>, @CurrentAuth() auth: Auth, @Res() res: Response): Promise<void> {
     const scope = readScope(auth, query);
     // O CSV traz o filtro inteiro: paginação não se aplica, e ignorar em silêncio seria o erro que a query recusa.

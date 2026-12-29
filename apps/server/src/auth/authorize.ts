@@ -42,7 +42,7 @@ export class AuthorizeGuard implements CanActivate {
     // Banimento (TASK-050) corta o acesso na hora. As sessões já são apagadas ao banir; esta trava é a
     // segunda porta: qualquer sessão que sobreviva (banimento feito fora do fluxo, corrida) para aqui.
     if (auth.user.bannedAt) throw new ForbiddenException(BANNED_MESSAGE);
-    const ability = defineAbilityFor({ id: auth.user.id, roles: auth.roles });
+    const ability = defineAbilityFor({ id: auth.user.id, roles: auth.roles, capabilities: auth.capabilities });
     req.auth = { ...auth, ability };
     const policy = this.reflector.get<Policy | undefined>(POLICY, context.getHandler());
     // Checagem por tipo; regras com condição (dono) o handler confere com `ability` + asSubject.
