@@ -288,6 +288,13 @@
       "when": 1798550212721,
       "tag": "0040_user_capabilities",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798550217867,
+      "tag": "0041_backfill_capabilities_from_roles",
+      "breakpoints": true
     }
   ]
 }
