@@ -60,6 +60,8 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
       /** roleId → atraso antes de a remoção chegar (resposta tardia). */
       delayRemove: new Map<string, number>(),
       removeDelayMs: 0,
+      /** Chamado com a remoção já pedida ao Discord e ainda sem resposta. */
+      duringRemove: null as null | ((roleId: string) => Promise<void> | void),
       /** Chamado depois de cada remoção que deu certo. */
       afterRemove: null as null | ((roleId: string) => Promise<void> | void),
     };
@@ -69,6 +71,7 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
       async removeRole(_discordId, roleId, reason) {
         state.removeCalls.push({ roleId, reason });
         if (state.hangRemove.has(roleId)) return new Promise<void>(() => {});
+        await state.duringRemove?.(roleId);
         const delay = state.delayRemove.get(roleId);
         if (delay) await new Promise((r) => setTimeout(r, delay));
         if (state.removeDelayMs) await new Promise((r) => setTimeout(r, state.removeDelayMs));
@@ -270,6 +273,8 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
     hung.state.hangRemove.add("r-membro");
     const svc = service(hung.gateway, 30);
     await svc.run(firstTarget, () => {}).view;
+    // Só segue quando a passada está mesmo presa no Membro: com a máquina cheia, 30 ms não bastam para chegar lá.
+    await vi.waitFor(() => expect(hung.state.removeCalls.map((c) => c.roleId)).toContain("r-membro"), { timeout: 10_000 });
 
     await unbanUser(handle.db, alvo.id);
     const second = await banUser(handle.db, { userId: alvo.id, actorId: actor.id, reason: "segundo banimento" });
@@ -339,14 +344,11 @@ describe.skipIf(!baseUrl)("remoção de cargos do banimento (TASK-113)", () => {
   it("desbanido enquanto uma remoção está em andamento: o cargo que sai conta como removido no banimento antigo", async () => {
     const { target, alvo } = await banned();
     const discord = fakeDiscord();
-    // Membro demora 150 ms: a pessoa é desbanida no meio da chamada. A chamada já tinha começado, então termina.
-    discord.state.delayRemove.set("r-membro", 150);
-    const svc = service(discord.gateway);
-    const run = svc.run(target, () => {});
-    setTimeout(() => {
-      void unbanUser(handle.db, alvo.id);
-    }, 40);
-    const done = await run.done;
+    // A pessoa é desbanida no meio da chamada do Membro. A chamada já tinha começado, então termina.
+    discord.state.duringRemove = async (roleId) => {
+      if (roleId === "r-membro") await unbanUser(handle.db, alvo.id);
+    };
+    const done = await service(discord.gateway).run(target, () => {}).done;
 
     expect(await getBanStatus(handle.db, alvo.id)).toBeNull();
     const rows = await rowsOf(target);
