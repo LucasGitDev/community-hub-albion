@@ -1,9 +1,10 @@
 ---
 id: TASK-117
 title: 'Buffunfa por presença: pagar só evento finalizado e recibo congelado'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29 00:53'
+updated_date: '2026-12-29 01:03'
 labels:
   - server
   - db
@@ -45,3 +46,9 @@ Onde: packages/db/src/event-attendance-repo.ts (payEventAttendance, previewEvent
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Exigir finished no pagamento, com a linha do evento travada, no repositório e com 409 na API. Recibo de evento pago montado a partir dos lançamentos event_attendance do evento. Sem alterar lançamentos.
+<!-- SECTION:PLAN:END -->
