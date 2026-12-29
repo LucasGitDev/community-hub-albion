@@ -1,4 +1,4 @@
-import { canOpenEventCentral, canReadGuildLedger, canSeeWithdrawalQueue, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
+import { accessSummary, canOpenEventCentral, canReadGuildLedger, canSeeWithdrawalQueue, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, PackageCheck, ReceiptText, ScrollText, Shield, ShieldBan, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
 import type { ReactNode } from "react";
@@ -71,7 +71,9 @@ export function AppShell() {
   ).filter(allowed);
   const current = [...personal, ...management].find((i) => pathname.startsWith(i.to));
   const section = management.some((i) => i === current) ? "Gestão" : "Pessoal";
-  const roleLabel = user.roles.filter((r) => r !== "member").map((r) => ROLE_LABELS[r]).join(", ") || ROLE_LABELS.member;
+  // Papel é marca; o que a pessoa pode de fato sai do conjunto gravado (AC9): "Staff, ajustado" quando tirou uma caixa.
+  const access = accessSummary({ roles: user.roles, capabilities: user.capabilities });
+  const roleLabel = access.kind === "admin" ? ROLE_LABELS.admin : access.kind === "basic" ? ROLE_LABELS.member : access.label;
   const onLogout = () => {
     logout().catch(() => toast.error("Não foi possível sair. Tente de novo."));
   };
