@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { CAPABILITIES, type SettingsCatalog } from "@albion-hub/shared";
+import { CAPABILITIES } from "@albion-hub/shared";
 import { createDb, replaceCapabilities, runMigrations, schema, type DbHandle } from "@albion-hub/db";
 import { eq, sql } from "drizzle-orm";
 import request from "supertest";
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AppModule, configureApp } from "../app.module.js";
 import { parseEnv } from "../config/env.js";
 import type { SettingItemInspection } from "../domain/app-setting-check.js";
+import type { SettingsCatalog } from "./settings-discord.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 import { AppSettingsService } from "./app-settings.service.js";
 import type { SettingsDiscord } from "./settings-discord.js";
