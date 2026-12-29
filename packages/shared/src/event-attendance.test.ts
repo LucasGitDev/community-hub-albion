@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ATTENDANCE_MIN_PRESENCE_BP,
+  ATTENDANCE_SKIP_LABELS,
   attendanceMemo,
   attendancePresenceBp,
   attendanceRows,
@@ -25,6 +26,7 @@ const person = (over: Partial<SplitPresenceDto> = {}): SplitPresenceDto => {
     userId: "u-1",
     nick: "Tanque",
     signedUp: true,
+    waitlisted: false,
     roleName: "Tank",
     presenceMs,
     presenceBp: measuredPresenceBp(presenceMs, HOUR),
@@ -36,6 +38,7 @@ const person = (over: Partial<SplitPresenceDto> = {}): SplitPresenceDto => {
 const input = (over: Partial<AttendanceInput> = {}): AttendanceInput => ({
   windowMs: HOUR,
   measured: true,
+  waitlistZeroes: true,
   valueByRole: new Map([
     ["Tank", 40n],
     ["DPS", 10n],
@@ -146,6 +149,34 @@ describe("linhas do pagamento (F6-9, F6-10, F6-11)", () => {
     );
     expect(rows.map((r) => r.skip)).toEqual(["not_signed_up", "no_account", "zero_value"]);
     expect(rows.every((r) => r.amount === 0n)).toBe(true);
+  });
+
+  describe("quem ficou na espera (ME9)", () => {
+    // Na espera, a presença que vale é zero (regra nova): o motivo precisa dizer isso, não "presença baixa".
+    const waiting = (over: Partial<SplitPresenceDto> = {}) => person({ waitlisted: true, presenceBp: 0, ...over });
+
+    it("não recebe e o motivo é 'ficou na espera', não 'presença baixa'", () => {
+      const rows = attendanceRows([waiting()], input());
+      expect(rows[0]!.skip).toBe("waitlisted");
+      expect(ATTENDANCE_SKIP_LABELS[rows[0]!.skip!]).toBe("ficou na espera");
+      expect(rows[0]!.amount).toBe(0n);
+    });
+
+    it("o motivo ganha de 'sem conta no painel' para quem está na espera", () => {
+      expect(attendanceRows([waiting({ userId: null })], input())[0]!.skip).toBe("waitlisted");
+    });
+
+    it("o caller que sobe a presença para 90% ou mais faz a pessoa receber", () => {
+      const rows = attendanceRows([waiting({ presenceBp: 9000 })], input());
+      expect(rows[0]!.skip).toBeNull();
+      expect(rows[0]!.amount).toBe(40n);
+    });
+
+    it("evento de regra antiga: quem está na espera segue a medição, como antes", () => {
+      const rows = attendanceRows([person({ waitlisted: true })], input({ waitlistZeroes: false }));
+      expect(rows[0]!.skip).toBeNull();
+      expect(rows[0]!.amount).toBe(40n);
+    });
   });
 
   it("quem recebe aparece antes de quem não recebe", () => {
