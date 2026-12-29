@@ -16,7 +16,7 @@ interface StaffNickRequest {
   createdAt: string;
   updatedAt: string;
   user: { id: string; displayName: string | null; discordUsername: string; gameNick: string | null };
-  /** Quem indicou (TASK-123). null = pedido sem indicação: a linha avisa para conferir antes de aprovar. */
+  /** Quem indicou (TASK-123). null = pedido sem indicação: no primeiro nick, a linha avisa para conferir antes de aprovar. */
   referrer: { id: string; name: string | null; gameNick: string | null } | null;
   albion: AlbionLookupResult;
 }
@@ -152,7 +152,7 @@ function RequestRow({ r, onDecided, onStale }: { r: StaffNickRequest; onDecided:
             <span className="block truncate text-xs font-normal text-muted-foreground">
               Indicado por <span className="text-foreground">{r.referrer.name ?? "—"}</span>
             </span>
-          ) : (
+          ) : r.user.gameNick ? null : (
             <span className="block text-xs font-medium text-warning">Não informou quem indicou: confirme antes de aprovar.</span>
           )}
         </p>

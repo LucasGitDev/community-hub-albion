@@ -81,7 +81,8 @@ export class ReferralService implements OnModuleInit {
     let parsedNick: string | null = null;
     if ("nick" in pick) {
       const parsed = validateNick(pick.nick);
-      if (!parsed.ok) return { ok: false, outcome: { kind: "invalid", error: parsed.error } };
+      // Formato impossível também é "não achei": devolver o erro de nick apontaria para o campo errado do formulário.
+      if (!parsed.ok) return { ok: false, outcome: { kind: "referrer_invalid", name: null } };
       parsedNick = parsed.nick;
     }
     const row = parsedNick !== null ? await findUserByGameNick(db, parsedNick) : await findUserByDiscordId(db, (pick as { discordId: string }).discordId);

@@ -190,6 +190,10 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
     const left = await member("600000000000000994", "Saiu");
     await handle.db.update(schema.users).set({ leftGuildAt: new Date() }).where(eq(schema.users.id, left.user.id));
     const unknown = await post(cookie, { nick: "Fantasma", referrerNick: "NinguemAqui" });
+    // Formato impossível de nick também cai no campo de quem indicou, com a mesma frase.
+    const badFormat = await post(cookie, { nick: "Fantasma", referrerNick: "a b!" });
+    expect(badFormat.status).toBe(400);
+    expect(badFormat.body).toMatchObject({ field: "referrerNick", message: unknown.body.message });
     const ofBanned = await post(cookie, { nick: "Fantasma", referrerNick: "Banidinho" });
     const ofLeft = await post(cookie, { nick: "Fantasma", referrerNick: "Saiu" });
     expect([unknown.status, ofBanned.status, ofLeft.status]).toEqual([400, 400, 400]);
