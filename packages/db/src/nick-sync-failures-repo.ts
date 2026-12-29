@@ -60,17 +60,17 @@ export async function listNickSyncFailuresOfUser(db: Database, userId: string): 
 }
 
 /**
- * Falhas em aberto com o nick vigente e o nome de quem está na lista. Sem filtro, é a fila da staff: banido não aparece
- * (o cargo Membro não é dado a banido, então a pendência dele some daqui sem ser apagada; volta se o banimento acabar).
- * Com `userId`, é a leitura de uma pessoa, e `includeBanned` fica a cargo de quem chama.
+ * Falhas em aberto com o nick vigente e o nome de quem está na lista. Sem `includeHidden`, é a fila da staff: banido e
+ * quem saiu do servidor não aparecem. As linhas ficam no banco: a pendência volta se a pessoa volta (desbanida ou de
+ * novo no servidor). `includeHidden` é para quem precisa do estado real de uma pessoa (a resposta da nova tentativa).
  */
 export async function listNickSyncFailures(
   db: Database,
-  input: { userId?: string; includeBanned?: boolean } = {},
+  input: { userId?: string; includeHidden?: boolean } = {},
 ): Promise<(NickSyncFailureRow & { displayName: string | null; discordUsername: string; gameNick: string | null })[]> {
   const conditions = [];
   if (input.userId) conditions.push(eq(nickSyncFailures.userId, input.userId));
-  if (!input.includeBanned) conditions.push(isNull(users.bannedAt));
+  if (!input.includeHidden) conditions.push(isNull(users.bannedAt), isNull(users.leftGuildAt));
   return db
     .select({
       userId: nickSyncFailures.userId,
