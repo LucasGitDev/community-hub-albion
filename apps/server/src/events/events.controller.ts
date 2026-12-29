@@ -49,10 +49,12 @@ import {
   scheduleFrozenError,
   SIGNUPS_CLOSE_AFTER_START_ERROR,
   transitionError,
+  EVENT_PAGE_NOT_FOUND,
   EVENT_TRANSITIONS,
   EVENT_TRANSITION_ACTIONS,
   type Action,
   type EventDto,
+  type EventPageDto,
   type EventOccupancyDto,
   type EventOwnerChangeDto,
   type EventSignupDto,
@@ -134,6 +136,23 @@ export class EventsController {
   async detail(@Param("id") id: string, @Res({ passthrough: true }) res: Response): Promise<EventDto> {
     res.setHeader("Cache-Control", "no-store");
     return this.load(id);
+  }
+
+  /**
+   * Página própria do evento (TASK-110): o que a tela desenha numa chamada só, no mesmo formato da listagem,
+   * para um evento. Lista de inscritos e nomes saem do mesmo `roster` da lista de inscritos, então quem vê a
+   * página vê o que já vê na lista. Id que não é uuid, evento inexistente e evento sem acesso dão a mesma 404.
+   * `Authorize()` sem policy de propósito: o 403 do guard seria uma resposta diferente da 404 de "sem acesso".
+   */
+  @Get(":id/page")
+  @Authorize()
+  async page(@Param("id") id: string, @Res({ passthrough: true }) res: Response, @CurrentAuth() auth: Auth): Promise<EventPageDto> {
+    res.setHeader("Cache-Control", "no-store");
+    const event = UUID.test(id) ? await this.events.get(id) : null;
+    if (!event || !auth.ability.can("read", asSubject("Event", { ownerId: event.ownerUserId }))) throw new NotFoundException(EVENT_PAGE_NOT_FOUND);
+    const canEdit = auth.ability.can("update", asSubject("Event", { ownerId: event.ownerUserId }));
+    const [occupancy, mySignups, roster] = await Promise.all([this.signups.occupancy([event.id]), this.signups.mine(auth.user.id, [event.id]), this.signups.roster(event, canEdit)]);
+    return { event, occupancy, mySignups, ...roster };
   }
 
   @Get(":id/owner-history")
