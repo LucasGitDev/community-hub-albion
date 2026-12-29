@@ -19,7 +19,7 @@ if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: teste
 
 const GUILD = "123456789012345678";
 const PUBLIC_URL = "http://localhost:3000";
-const hangingAlbion = { lookup: () => new Promise<never>(() => undefined) };
+const fakeAlbion = { lookup: () => Promise.resolve({ status: "unavailable" as const, region: "americas" as const, checkedAt: new Date().toISOString() }) };
 
 /**
  * Serviço interno da indicação (TASK-074): é ele que bot e painel chamam, e é aqui que as recusas
@@ -81,7 +81,7 @@ describe.skipIf(!baseUrl)("Indicação: serviço e rota da staff (TASK-074, Post
     if (!parsed.ok) throw new Error(parsed.message);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: false, timeline })] })
       .overrideProvider(ALBION_PLAYER_LOOKUP)
-      .useValue(hangingAlbion)
+      .useValue(fakeAlbion)
       .compile();
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
     await app.listen(0, "127.0.0.1");

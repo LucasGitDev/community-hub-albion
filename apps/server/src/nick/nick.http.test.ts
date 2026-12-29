@@ -16,9 +16,15 @@ if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: teste
 
 const PUBLIC_URL = "http://localhost:3000";
 const timeline = new FakeTimelinePublisher();
-/** Consulta Albion que nunca responde: prova que o pedido de nick não espera a API (TASK-016 AC#2). */
+/** Só este nick trava a consulta Albion: prova que o pedido espera no máximo 3 s (TASK-016 AC#2). Os outros respondem na hora. */
+const HANGING_NICK = "SemEspera";
 const albionCalls: string[] = [];
-const hangingAlbion = { lookup: (nick: string) => (albionCalls.push(nick), new Promise<never>(() => undefined)) };
+const fakeAlbion = {
+  lookup: (nick: string) => {
+    albionCalls.push(nick);
+    return nick === HANGING_NICK ? new Promise<never>(() => undefined) : Promise.resolve({ status: "unavailable" as const, region: "americas" as const, checkedAt: new Date().toISOString() });
+  },
+};
 
 describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
   let app: INestApplication;
@@ -51,7 +57,7 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
     if (!parsed.ok) throw new Error(parsed.message);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: false, timeline })] })
       .overrideProvider(ALBION_PLAYER_LOOKUP)
-      .useValue(hangingAlbion)
+      .useValue(fakeAlbion)
       .compile();
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
     await app.listen(0, "127.0.0.1");
@@ -79,10 +85,11 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
   it("API Albion travada atrasa o pedido no máximo 3 s e não o derruba (TASK-118, item 2; TASK-016 AC#2)", async () => {
     const { cookie } = await member("600000000000000077");
     const started = Date.now();
-    const res = await post(cookie, { nick: "SemEspera" }).timeout(5_000);
+    const res = await post(cookie, { nick: HANGING_NICK }).timeout(5_000);
     expect(res.status).toBe(201);
+    expect(Date.now() - started).toBeGreaterThan(2_500);
     expect(Date.now() - started).toBeLessThan(4_000);
-    expect(albionCalls).toContain("SemEspera");
+    expect(albionCalls).toContain(HANGING_NICK);
   });
 
   it("sem sessão: 401 no GET e no POST", async () => {

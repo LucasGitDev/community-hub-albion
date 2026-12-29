@@ -23,7 +23,8 @@ const GUILD = "123456789012345678";
 const BOOTSTRAP_ADMIN = "700000000000000099";
 const PUBLIC_URL = "http://localhost:3000";
 const albionCalls: string[] = [];
-const hangingAlbion = { lookup: (nick: string) => (albionCalls.push(nick), new Promise<never>(() => undefined)) };
+/** Responde na hora: a espera de até 3 s pela API travada é provada em nick.http.test.ts, e somada aqui estourava o limite do teste. */
+const fakeAlbion = { lookup: (nick: string) => (albionCalls.push(nick), Promise.resolve({ status: "unavailable" as const, region: "americas" as const, checkedAt: new Date().toISOString() })) };
 
 function fakeInteraction(discordId: string, guildId: string | null = GUILD) {
   const replies: string[] = [];
@@ -84,7 +85,7 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
     if (!parsed.ok) throw new Error(parsed.message);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: false })] })
       .overrideProvider(ALBION_PLAYER_LOOKUP)
-      .useValue(hangingAlbion)
+      .useValue(fakeAlbion)
       .compile();
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
     await app.listen(0, "127.0.0.1");
