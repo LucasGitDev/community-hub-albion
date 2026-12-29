@@ -8,21 +8,34 @@ async function readError(res: Response): Promise<string> {
   return typeof body?.message === "string" ? body.message : MESSAGE_FALLBACK;
 }
 
+const LOAD_FALLBACK = "Não foi possível carregar agora. Tente de novo em instantes.";
+
 async function fetchPreference(signal?: AbortSignal): Promise<MyNotificationsDto> {
-  const res = await fetch("/api/me/notifications", { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
-  if (!res.ok) throw new Error(await readError(res));
+  let res: Response;
+  try {
+    res = await fetch("/api/me/notifications", { credentials: "same-origin", signal, headers: { Accept: "application/json" } });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(LOAD_FALLBACK, { cause: error });
+  }
+  if (!res.ok) throw new Error(res.status >= 500 ? LOAD_FALLBACK : await readError(res));
   return (await res.json()) as MyNotificationsDto;
 }
 
 /** Grava a preferência. Erro vem com a mensagem PT-BR da API; quem chama desfaz a troca na tela. */
 export async function saveDmNoticesPreference(dmNoticesEnabled: boolean): Promise<MyNotificationsDto> {
-  const res = await fetch("/api/me/notifications", {
-    method: "PUT",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ dmNoticesEnabled }),
-  });
-  if (!res.ok) throw new Error(await readError(res));
+  let res: Response;
+  try {
+    res = await fetch("/api/me/notifications", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ dmNoticesEnabled }),
+    });
+  } catch {
+    throw new Error(MESSAGE_FALLBACK);
+  }
+  if (!res.ok) throw new Error(res.status >= 500 ? MESSAGE_FALLBACK : await readError(res));
   return (await res.json()) as MyNotificationsDto;
 }
 
@@ -44,7 +57,7 @@ export function useDmNotices() {
     fetchPreference(controller.signal)
       .then((data) => setState({ status: "ready", enabled: data.dmNoticesEnabled, saving: false, saveError: null }))
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setState({ status: "error", message: error instanceof Error ? error.message : "Erro ao carregar" });
+        if (!controller.signal.aborted) setState({ status: "error", message: error instanceof Error ? error.message : LOAD_FALLBACK });
       });
     return () => controller.abort();
   }, [version]);
@@ -55,7 +68,8 @@ export function useDmNotices() {
   }, []);
 
   /** `previous` é o valor que a tela mostra agora. Com a chave travada enquanto salva, não há corrida de cliques. */
-  const toggle = useCallback(async (previous: boolean) => {
+  const toggle = useCallback(async (previous: boolean, saving: boolean) => {
+    if (saving) return;
     const next = !previous;
     setState((s) => (s.status === "ready" ? { ...s, enabled: next, saving: true, saveError: null } : s));
     try {
