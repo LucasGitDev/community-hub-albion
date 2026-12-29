@@ -50,7 +50,7 @@ describe.skipIf(!baseUrl)("edição de nome, descrição e taxa refaz o embed e 
   let posted = 0;
   const timeline = new FakeTimelinePublisher();
   const gateway = {
-    mainChannelId: MAIN,
+    mainChannelId: () => MAIN,
     postEvent: vi.fn<EventsChannelGateway["postEvent"]>(),
     editEvent: vi.fn<EventsChannelGateway["editEvent"]>(),
     postCopy: vi.fn<EventsChannelGateway["postCopy"]>(),

@@ -5,14 +5,15 @@ import { describe, expect, it } from "vitest";
 import { AppModule } from "./app.module.js";
 import { parseEnv } from "./config/env.js";
 import { EVENT_SIGNUPS_CLOSE_ROUTINE } from "./events/events-signups-close.service.js";
+import { APP_SETTINGS_ROUTINE } from "./settings/app-settings.scheduler.js";
 
 /**
- * Quais rotinas o agendador tem registradas com o bot desligado (AC#5). Só o fechamento de inscrições
- * entra: o batimento de voz e a limpeza dependem do bot, como antes da TASK-102. Nenhum banco é tocado,
+ * Quais rotinas o agendador tem registradas com o bot desligado (AC#5). O fechamento de inscrições e a recarga
+ * de configurações (TASK-122) entram: o batimento de voz e a limpeza dependem do bot, como antes da TASK-102. Nenhum banco é tocado,
  * porque `init` só dispara os hooks de bootstrap e o pool do Postgres conecta sob demanda.
  */
 describe("rotinas registradas no agendador do Nest (TASK-102)", () => {
-  it("com bot desligado, só events-signups-close fica registrada, e sai no close", async () => {
+  it("com bot desligado, só events-signups-close e a recarga de configurações ficam registradas, e saem no close", async () => {
     const parsed = parseEnv({
       DISCORD_TOKEN: "a.b.c",
       GUILD_ID: "123456789012345678",
@@ -34,7 +35,7 @@ describe("rotinas registradas no agendador do Nest (TASK-102)", () => {
     await app.init();
     const registry = moduleRef.get(SchedulerRegistry);
 
-    expect(registry.getIntervals()).toEqual([EVENT_SIGNUPS_CLOSE_ROUTINE]);
+    expect(registry.getIntervals().sort()).toEqual([APP_SETTINGS_ROUTINE, EVENT_SIGNUPS_CLOSE_ROUTINE].sort());
 
     await app.close();
     expect(registry.getIntervals()).toEqual([]);

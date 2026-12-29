@@ -62,7 +62,7 @@ describe.skipIf(!baseUrl)("falha de nick no Discord: apelido e cargo (TASK-106)"
         { provide: ALBION_PLAYER_LOOKUP, useValue: { lookup: async () => ({ status: "disabled" }) } },
         { provide: TIMELINE_PUBLISHER, useValue: timeline },
         { provide: DISCORD_GUILD_GATEWAY, useValue: gateway },
-        { provide: DISCORD_MEMBER_ROLE_ID, useValue: ROLE },
+        { provide: DISCORD_MEMBER_ROLE_ID, useValue: () => ROLE },
         { provide: DISCORD_CALL_TIMEOUT_MS, useValue: CALL_TIMEOUT_MS },
         { provide: BAN_ROLE_BUDGET_MS, useValue: 5_000 },
       ],

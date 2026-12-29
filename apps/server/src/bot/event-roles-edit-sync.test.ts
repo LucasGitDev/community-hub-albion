@@ -44,7 +44,7 @@ describe.skipIf(!baseUrl)("roles do evento refazem o embed e publicam na timelin
     },
   };
   const gateway = {
-    mainChannelId: MAIN,
+    mainChannelId: () => MAIN,
     postEvent: vi.fn<EventsChannelGateway["postEvent"]>(),
     editEvent: vi.fn<EventsChannelGateway["editEvent"]>(),
     postCopy: vi.fn<EventsChannelGateway["postCopy"]>(),
