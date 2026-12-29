@@ -57,6 +57,12 @@ export const users = pgTable("users", {
    */
   leftGuildAt: timestamp("left_guild_at", { withTimezone: true }),
   /**
+   * Avisos no privado do Discord (TASK-109). `false` = a pessoa desligou os avisos de decisão de saque e
+   * pedido da loja em Meu perfil. Só vale para esses avisos: convocação para a call e boas-vindas são
+   * operacionais e seguem chegando. Lida na hora do envio, não copiada para a fila.
+   */
+  dmNoticesEnabled: boolean("dm_notices_enabled").notNull().default(true),
+  /**
    * Indicação declarada (TASK-074, F11). É **campo do usuário**, não tabela de convites: quem foi
    * indicado carrega na própria linha quem o indicou, e por isso declarar depois é sempre possível —
    * não há prazo nem janela, sempre sobra espaço para indicação retroativa.
