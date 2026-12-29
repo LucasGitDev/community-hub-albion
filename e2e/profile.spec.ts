@@ -73,7 +73,7 @@ test("perfil mostra conta do Discord e papéis, e /nick redireciona pra /perfil 
   await expect(page.getByText("Perfilado", { exact: true })).toBeVisible();
   const discord = page.getByRole("region", { name: "Conta do Discord" });
   await expect(discord.getByText("@perfilado")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Seus papéis" }).getByText("Membro")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Seus papéis" }).getByText("Membro", { exact: true })).toBeVisible();
   await expect(page.getByText("Disponível pra saque")).toBeVisible();
   await snap(page, "perfil-completo");
 

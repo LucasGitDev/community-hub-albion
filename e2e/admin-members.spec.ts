@@ -32,7 +32,9 @@ test("admin vê a lista, busca e filtra por sem nick (AC#1, AC#2, AC#4)", async 
   await expect(page.getByRole("heading", { name: "Membros", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Importar membros do Discord" })).toBeVisible();
 
-  // A própria conta do admin e a do membro aparecem na lista, com o status do Albion de quem nunca foi conferido.
+  // A lista cresce com as outras specs no mesmo banco: a busca leva a conta do membro para a primeira página.
+  await page.getByLabel("Buscar por nick ou usuário do Discord").fill(semNick);
+  // A conta do membro aparece na lista, com o status do Albion de quem nunca foi conferido.
   const row = page.getByRole("row").filter({ hasText: `@${semNick}` });
   await expect(row).toBeVisible();
   await expect(row.getByText("Não conferido")).toBeVisible();
