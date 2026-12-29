@@ -1,4 +1,4 @@
-import { entryFeeLabel, formatAmount, NO_ENTRY_FEE, type EventDto } from "@albion-hub/shared";
+import { ATTENDANCE_MIN_PERCENT, attendancePrizeNotice, entryFeeLabel, formatAmount, NO_ENTRY_FEE, type EventDto } from "@albion-hub/shared";
 import { CalendarRange, ChevronRight, CircleDot, Coins, DoorOpen, LogOut, Ticket } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -195,6 +195,9 @@ function EventRow({
   // Quem já está inscrito **já pagou**: o aviso de saldo é só para quem ainda vai entrar. E enquanto
   // a carteira não respondeu (`null`) nada é travado: a API é a autoridade e recusa com o número certo.
   const missing = entryFee > NO_ENTRY_FEE && !signup && buffunfa !== null && buffunfa < entryFee ? entryFee - buffunfa : null;
+  // Cancelado não promete prêmio nenhum (mesma regra do embed). Nos outros estados o prêmio aparece, inclusive antes da inscrição.
+  const showPrize = event.status !== "cancelled";
+  const paysPrize = showPrize && roles.some((r) => r.buffunfaValue > NO_ENTRY_FEE);
 
   return (
     <li className="px-4 py-(--row-py)">
@@ -242,6 +245,7 @@ function EventRow({
                 role={role}
                 busy={busy === `${event.id}:${role.slotId}`}
                 entryFee={signup ? NO_ENTRY_FEE : entryFee}
+                prize={showPrize ? role.buffunfaValue : NO_ENTRY_FEE}
                 blocked={missing !== null ? entryFeeLabel(entryFee) : null}
                 onClick={() => onJoin(event, role)}
               />
@@ -255,6 +259,7 @@ function EventRow({
                 )}
               >
                 {role.name}
+                {showPrize && role.buffunfaValue > NO_ENTRY_FEE && <span className="num text-xs font-medium text-brand">· {formatAmount(role.buffunfaValue, "buffunfa")}</span>}
                 <span className="num">
                   {role.confirmed}/{role.slots}
                 </span>
@@ -267,6 +272,9 @@ function EventRow({
           </Button>
         )}
       </div>
+
+      {/* Condição uma vez por evento, não em cada role: o número de presença é o mesmo para todas. */}
+      {paysPrize && <p className="mt-2 text-xs text-muted-foreground">{attendancePrizeNotice()}</p>}
 
       <RoleGuide roles={roles} />
     </li>
@@ -282,7 +290,22 @@ function EventRow({
  * só no selo ao lado. Quem já está inscrito não vê o custo de novo — ele já pagou, e trocar de role
  * não cobra. O selo continua sendo a leitura de relance; isto é a promessa no próprio controle.
  */
-function RoleButton({ role, busy, entryFee, blocked, onClick }: { role: RoleView; busy: boolean; entryFee: bigint; blocked: string | null; onClick: () => void }) {
+function RoleButton({
+  role,
+  busy,
+  entryFee,
+  prize,
+  blocked,
+  onClick,
+}: {
+  role: RoleView;
+  busy: boolean;
+  entryFee: bigint;
+  /** Prêmio mostrado no botão (zero = não paga, ou evento cancelado). */
+  prize: bigint;
+  blocked: string | null;
+  onClick: () => void;
+}) {
   const mineLabel = role.mine === "confirmed" ? "sua role" : role.mine === "waitlist" ? `espera ${role.myPosition}º` : null;
   return (
     <Button
@@ -293,10 +316,13 @@ function RoleButton({ role, busy, entryFee, blocked, onClick }: { role: RoleView
       onClick={onClick}
       aria-label={`${role.name}, ${role.confirmed} de ${role.slots} vagas${role.full ? ", lotada" : ""}${
         entryFee > NO_ENTRY_FEE ? `. Custa ${formatAmount(entryFee, "buffunfa")} para entrar` : ""
-      }${role.description ? `. ${role.description}` : ""}`}
-      className={cn("gap-1.5", role.full && !role.mine && "border-dashed text-muted-foreground")}
+      }${prize > NO_ENTRY_FEE ? `. Prêmio de ${formatAmount(prize, "buffunfa")} com ${ATTENDANCE_MIN_PERCENT}% de presença na call` : ""}${
+        role.description ? `. ${role.description}` : ""
+      }`}
+      className={cn("h-11 gap-1.5 sm:h-8", role.full && !role.mine && "border-dashed text-muted-foreground")}
     >
       <span className="truncate">{role.name}</span>
+      {prize > NO_ENTRY_FEE && <span className="num text-xs font-medium text-brand">· {formatAmount(prize, "buffunfa")}</span>}
       <span className="num tabular-nums">
         {role.confirmed}/{role.slots}
       </span>
