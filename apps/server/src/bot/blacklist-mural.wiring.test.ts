@@ -37,7 +37,7 @@ function envComBot(canal?: string): Env {
  */
 describe("fiação do mural da blacklist (TASK-114.03)", () => {
   it("bot ligado com canal: o token é o serviço real, com o gateway do Discord e o mesmo BlacklistService da API", async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(envComBot("834567890123456789"), { bot: true })] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(envComBot("834567890123456789"), { bot: true, readApplicationFlags: async () => 0 })] }).compile();
     try {
       const mural = moduleRef.get(BLACKLIST_MURAL, { strict: false });
       expect(mural).toBeInstanceOf(BlacklistMuralService);
@@ -54,7 +54,7 @@ describe("fiação do mural da blacklist (TASK-114.03)", () => {
   }, 60_000);
 
   it("bot ligado sem canal: o serviço existe, responde off com o motivo e não assina nada", async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(envComBot(), { bot: true })] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(envComBot(), { bot: true, readApplicationFlags: async () => 0 })] }).compile();
     try {
       const mural = moduleRef.get(BLACKLIST_MURAL, { strict: false });
       expect(mural).toBeInstanceOf(BlacklistMuralService);

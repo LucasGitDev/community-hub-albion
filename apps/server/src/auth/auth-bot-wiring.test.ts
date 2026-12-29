@@ -34,7 +34,7 @@ describe("AppModule com bot ligado: banimento recebe a porta do Discord e o ganc
       PUBLIC_URL: "http://localhost:3000",
     });
     if (!parsed.ok) throw new Error(parsed.message);
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: true })] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: true, readApplicationFlags: async () => 0 })] }).compile();
     try {
       const roles = moduleRef.get(BanRoleRemovalService, { strict: false });
       expect((roles as unknown as { gateway: unknown }).gateway).toBeInstanceOf(DiscordJsGuildGateway);
@@ -62,7 +62,7 @@ describe("AppModule com bot ligado: banimento recebe a porta do Discord e o ganc
       PUBLIC_URL: "http://localhost:3000",
     });
     if (!parsed.ok) throw new Error(parsed.message);
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: true })] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(parsed.env, { bot: true, readApplicationFlags: async () => 0 })] }).compile();
     try {
       // Sem essa prova, a injeção opcional ficaria nula em silêncio e a tela receberia "bot desligado" com o bot ligado.
       expect(moduleRef.get(NICK_SYNC_RETRIER, { strict: false })).toBeInstanceOf(NickSyncRetryService);
