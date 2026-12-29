@@ -137,7 +137,7 @@ describe.skipIf(!baseUrl)("prêmio por role refaz o embed e publica na timeline 
 
     expect(gateway.editEvent).toHaveBeenCalledTimes(1);
     const view = lastView(gateway.editEvent)!;
-    expect(view.fields.map((f) => f.name)).toEqual(expect.arrayContaining(["Tank (0/2) · 40 BUF", "Healer (0/2) · 40 BUF"]));
+    expect(view.fields.map((f) => f.name)).toEqual(expect.arrayContaining(["Tank (0/2) · prêmio 40 BUF", "Healer (0/2) · prêmio 40 BUF"]));
     expect(eventoField(view)).toContain(NOTICE);
     const registro = timeline.only("event.role_buffunfa_changed");
     expect(registro).toMatchObject({ recordId: event.id, actor: { kind: "user", userId: owner } });

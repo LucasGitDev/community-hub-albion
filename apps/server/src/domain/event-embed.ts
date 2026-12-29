@@ -125,8 +125,8 @@ function roleGuideField(input: EventEmbedInput): EmbedField | null {
 /** Teto do nome de um campo no Discord. */
 const FIELD_NAME_MAX = 256;
 
-/** " · 40 BUF" quando a role paga; vazio quando não paga. O prêmio nunca é cortado: quem encolhe é o nome. */
-const prizeSuffix = (value: bigint | undefined): string => ((value ?? 0n) > 0n ? ` · ${formatAmount(value!, "buffunfa")}` : "");
+/** " · prêmio 40 BUF" quando a role paga; vazio quando não paga. O prêmio nunca é cortado: quem encolhe é o nome. */
+const prizeSuffix = (value: bigint | undefined): string => ((value ?? 0n) > 0n ? ` · prêmio ${formatAmount(value!, "buffunfa")}` : "");
 
 /** Quem ficou em cada role e quem está na espera: a lista do evento, sem nenhuma ação. */
 function roleFields(input: EventEmbedInput): EmbedField[] {
