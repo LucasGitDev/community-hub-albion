@@ -40,6 +40,9 @@ import { BLACKLIST_MURAL } from "../blacklist/blacklist-mural.token.js";
 import { BlacklistMuralService, BLACKLIST_MURAL_CLOCK, BLACKLIST_MURAL_INTERVAL_MS, DEFAULT_BLACKLIST_MURAL_INTERVAL_MS } from "./blacklist-mural.service.js";
 import { BlacklistMuralBootListener } from "./blacklist-mural-boot.listener.js";
 import { DISCORD_BLACKLIST_CHANNEL_ID, DiscordJsBlacklistMuralGateway, MURAL_CHANNEL_GATEWAY } from "./blacklist-mural.gateway.js";
+import { DiscordJsWelcomeGateway, WELCOME_GATEWAY, WELCOME_PUBLIC_URL } from "./welcome-dm.gateway.js";
+import { WelcomeInteractions } from "./welcome-dm.interactions.js";
+import { WelcomeListener } from "./welcome-dm.listener.js";
 
 @Module({})
 export class BotModule {
@@ -57,6 +60,10 @@ export class BotModule {
       | "BUFFUNFA_EMOJI_FILE"
       | "DISCORD_BLACKLIST_CHANNEL_ID"
     >,
+    > & {
+      /** Link do painel nas boas-vindas (TASK-120): opcional aqui, o embed só deixa de citar o link sem ela. */
+      PUBLIC_URL?: string;
+    },
     // Dublê da leitura das flags da aplicação (TASK-120): só testes passam; em produção lê o Discord.
     options: { readApplicationFlags?: ApplicationFlagsReader } = {},
   ): DynamicModule {
@@ -112,6 +119,11 @@ export class BotModule {
         // TASK-035: /registrar nick pelo Discord (mesmo serviço do painel).
         ReferralCommand,
         RegisterNickCommand,
+        // TASK-120: boas-vindas no privado com botão de registrar (NJ5/NJ6). O evento só chega com GuildMembers ligado.
+        { provide: WELCOME_GATEWAY, useClass: DiscordJsWelcomeGateway },
+        { provide: WELCOME_PUBLIC_URL, useValue: env.PUBLIC_URL ?? null },
+        WelcomeListener,
+        WelcomeInteractions,
         // TASK-042: import dos membros já regularizados no Discord (leitura da guild por REST + /importar-membros).
         { provide: DISCORD_GUILD_MEMBERS_GATEWAY, useClass: DiscordJsGuildMembersGateway },
         DiscordMemberImportService,

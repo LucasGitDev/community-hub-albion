@@ -4,6 +4,9 @@ import { NECORD_MODULE_OPTIONS } from "necord";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../config/env.js";
 import { BotModule } from "./bot.module.js";
+import { DiscordJsWelcomeGateway, WELCOME_GATEWAY, WELCOME_PUBLIC_URL } from "./welcome-dm.gateway.js";
+import { WelcomeInteractions } from "./welcome-dm.interactions.js";
+import { WelcomeListener } from "./welcome-dm.listener.js";
 
 const GUILD = "123456789012345678";
 
@@ -35,6 +38,14 @@ describe("BotModule: intent de membros no boot (TASK-120, NJ5)", () => {
     expect(options.intents).toContain(IntentsBitField.Flags.GuildMembers);
     expect(options.intents).toContain(IntentsBitField.Flags.GuildVoiceStates);
     expect(options.token).toBe("a.b.c");
+  });
+
+  it("fiação das boas-vindas (TASK-120): listener, botão, gateway e URL pública entram no módulo", () => {
+    const providers = BotModule.register(env, { readApplicationFlags: async () => 0 }).providers ?? [];
+    expect(providers).toContain(WelcomeListener);
+    expect(providers).toContain(WelcomeInteractions);
+    expect(providers).toContainEqual({ provide: WELCOME_GATEWAY, useClass: DiscordJsWelcomeGateway });
+    expect(providers).toContainEqual({ provide: WELCOME_PUBLIC_URL, useValue: "http://localhost:3000" });
   });
 
   it("permissão desligada: o Client sobe sem GuildMembers, como antes", async () => {
