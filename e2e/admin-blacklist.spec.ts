@@ -124,8 +124,8 @@ test("adicionar de fora grava a entrada com mural e nota separados, e avisa que 
   // Os dois textos são campos separados, cada um com aviso próprio.
   await expect(dialog.getByText("Outras pessoas veem este texto no mural do Discord quando ele estiver ligado. Ainda não está ligado: nada foi publicado.")).toBeVisible();
   await expect(dialog.getByText("Só a staff e os admins veem. Nunca vai ao mural nem à timeline.")).toBeVisible();
-  await dialog.getByLabel("Texto do mural", { exact: true }).fill("Roubou o split de 12/09");
-  await dialog.getByLabel("Nota interna", { exact: true }).fill("saiu do evento sem avisar");
+  await dialog.getByLabel("Texto do mural (opcional)", { exact: true }).fill("Roubou o split de 12/09");
+  await dialog.getByLabel("Nota interna (opcional)", { exact: true }).fill("saiu do evento sem avisar");
   await expect(dialog.getByText("23 de 500")).toBeVisible();
   await dialog.getByRole("button", { name: "Adicionar à blacklist" }).click();
 
@@ -159,7 +159,7 @@ test("adicionar a partir de um membro abre o cadastro com o nick, o @ e o id do 
   await expect(dialog.getByText(`@ do Discord: ${membroUser}`)).toBeVisible();
   await expect(dialog.getByText(`ID do Discord: ${membroDiscordId}`)).toBeVisible();
   // O texto do mural começa vazio: nada foi copiado de lugar nenhum.
-  await expect(dialog.getByLabel("Texto do mural", { exact: true })).toHaveValue("");
+  await expect(dialog.getByLabel("Texto do mural (opcional)", { exact: true })).toHaveValue("");
 });
 
 test("conflito de identificador diz em qual entrada ele já está, e leva até ela sem perder o que foi digitado", async ({ page }) => {
@@ -177,12 +177,12 @@ test("conflito de identificador diz em qual entrada ele já está, e leva até e
   await dialog.getByLabel("Tipo do identificador").selectOption("discord_id");
   await dialog.getByLabel("Valor do identificador").fill(discord);
   await dialog.getByRole("button", { name: "Incluir" }).click();
-  await dialog.getByLabel("Texto do mural", { exact: true }).fill("texto que não pode sumir");
+  await dialog.getByLabel("Texto do mural (opcional)", { exact: true }).fill("texto que não pode sumir");
   await dialog.getByRole("button", { name: "Adicionar à blacklist" }).click();
 
   await expect(dialog.getByRole("alert")).toContainText(`ID do Discord ${discord} já está na blacklist, na entrada "${existente}".`);
   await expect(dialog.getByLabel("Nome", { exact: true })).toHaveValue(digitado);
-  await expect(dialog.getByLabel("Texto do mural", { exact: true })).toHaveValue("texto que não pode sumir");
+  await expect(dialog.getByLabel("Texto do mural (opcional)", { exact: true })).toHaveValue("texto que não pode sumir");
 
   await dialog.getByRole("button", { name: `Abrir a entrada de ${existente}` }).click();
   await expect(page.getByRole("dialog").getByRole("heading", { name: `Editar ${existente}` })).toBeVisible();
@@ -203,12 +203,16 @@ test("editar mostra antes e depois do texto do mural e não mostra o valor da no
 
   await rowAction(page, rowOf(page, nome), "Editar");
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Texto do mural", { exact: true }).fill("texto novo do mural");
-  await dialog.getByLabel("Nota interna", { exact: true }).fill("outra nota");
+  await dialog.getByLabel("Texto do mural (opcional)", { exact: true }).fill("texto novo do mural");
+  await dialog.getByLabel("Nota interna (opcional)", { exact: true }).fill("outra nota");
   await dialog.getByRole("button", { name: "Revisar alterações" }).click();
 
-  await expect(dialog.getByRole("heading", { name: `Confirmar alterações em ${nome}` })).toBeVisible();
-  await expect(dialog.getByText('Mural: de "texto antigo do mural" para "texto novo do mural"')).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Confirmar alterações" })).toBeVisible();
+  await expect(dialog.getByText(`Em ${nome}`)).toBeVisible();
+  // Antes e depois do mural em blocos separados, e a nota só como "alterada".
+  await expect(dialog.getByText("Antes", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("texto antigo do mural", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("texto novo do mural", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Nota interna: alterada")).toBeVisible();
   await expect(dialog.getByText("outra nota")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Confirmar e gravar" }).click();
@@ -279,14 +283,14 @@ test("entrada de staff não pode ser editada por outra staff: a recusa aparece e
   await expect(row).toBeVisible();
   await rowAction(page, row, "Editar");
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Nota interna", { exact: true }).fill("tentativa da outra staff");
+  await dialog.getByLabel("Nota interna (opcional)", { exact: true }).fill("tentativa da outra staff");
   await dialog.getByRole("button", { name: "Revisar alterações" }).click();
   await dialog.getByRole("button", { name: "Confirmar e gravar" }).click();
 
   await expect(dialog.getByRole("alert")).toContainText("Só um admin mexe na nota ou nos identificadores");
   await expect(dialog.getByRole("button", { name: "Confirmar e gravar" })).toBeEnabled();
   await dialog.getByRole("button", { name: "Voltar ao formulário" }).click();
-  await expect(dialog.getByLabel("Nota interna", { exact: true })).toHaveValue("tentativa da outra staff");
+  await expect(dialog.getByLabel("Nota interna (opcional)", { exact: true })).toHaveValue("tentativa da outra staff");
 });
 
 test("ações da linha abrem por teclado com foco no botão de ações e alvo de 44px no celular", async ({ page }) => {
