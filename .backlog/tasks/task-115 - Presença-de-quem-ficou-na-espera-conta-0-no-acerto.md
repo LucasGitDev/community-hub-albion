@@ -1,10 +1,10 @@
 ---
 id: TASK-115
 title: Presença de quem ficou na espera conta 0% no acerto
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 19:34'
-updated_date: '2026-12-29 00:04'
+updated_date: '2026-12-29 00:34'
 labels: []
 dependencies:
   - TASK-093
@@ -36,6 +36,12 @@ Hoje quem estava na lista de espera quando o evento começou e ficou na call con
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Na prévia do acerto, quem está na espera e nunca foi aceito nasce com 0% e editável. Regra única no servidor. Split já criado não muda. Teste de banco, HTTP e e2e.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
