@@ -16,7 +16,7 @@ import {
   type EventTransition,
 } from "@albion-hub/shared";
 import { Archive, CalendarClock, CalendarPlus, CalendarSearch, CircleDot, Coins, Crown, DoorOpen, Flag, ListOrdered, Lock, Megaphone, Play, Users, X } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import * as api from "@/api/events";
@@ -38,7 +38,7 @@ import {
 } from "@/components/running-signups";
 import { ReopenEventDialog, ScheduleEventDialog } from "@/components/event-schedule-dialogs";
 import { RoleSlotsEditor } from "@/components/role-slots-editor";
-import { ScheduleFields } from "@/components/schedule-fields";
+import { NO_PARTIAL, type PartialFields, focusPartial, readPartial, ScheduleFields } from "@/components/schedule-fields";
 import { RoleTargetButton } from "@/components/role-target-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canSettle, showsSettlement, toSettle } from "@/lib/settlement";
@@ -1010,6 +1010,9 @@ function CreateEventDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [schedule, setSchedule] = useState<ScheduleDraft>({ startsAt: "", signupsCloseAt: "" });
+  const [partial, setPartial] = useState<PartialFields>(NO_PARTIAL);
+  const startRef = useRef<HTMLInputElement>(null);
+  const closesRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -1026,6 +1029,14 @@ function CreateEventDialog({ onClose, onCreated }: { onClose: () => void; onCrea
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    // Data incompleta não vira "sem horário": o campo ganha a mensagem e o foco, e nada é criado.
+    const flags = readPartial(startRef.current, closesRef.current);
+    if (flags.startsAt || flags.signupsCloseAt) {
+      setPartial(flags);
+      focusPartial(flags, startRef.current, closesRef.current);
+      return;
+    }
     if (!templateId) return toast.error("Escolha um template para o evento.");
     // Horário de Brasília, nunca o fuso do navegador (ver `lib/schedule.ts`).
     const startsAt = brasiliaInputToIso(schedule.startsAt);
@@ -1047,7 +1058,7 @@ function CreateEventDialog({ onClose, onCreated }: { onClose: () => void; onCrea
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Novo evento</DialogTitle>
           <DialogDescription>O template define as roles e as vagas. O evento nasce em rascunho: ninguém entra até você abrir as inscrições.</DialogDescription>
@@ -1097,13 +1108,24 @@ function CreateEventDialog({ onClose, onCreated }: { onClose: () => void; onCrea
               className="mt-1.5 min-h-16"
             />
           </div>
-          <ScheduleFields value={schedule} onChange={setSchedule} disabled={busy} closeError={scheduleOrderError(schedule)} />
+          <ScheduleFields
+            value={schedule}
+            partial={partial}
+            onChange={(next, flags) => {
+              setSchedule(next);
+              setPartial(flags);
+            }}
+            locked={busy}
+            closeError={scheduleOrderError(schedule)}
+            startsRef={startRef}
+            closesRef={closesRef}
+          />
 
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={busy || !templateId}>
+            <Button type="submit" aria-disabled={busy || !templateId || undefined} className="aria-disabled:pointer-events-none aria-disabled:opacity-50">
               <CalendarPlus />
               Criar evento
             </Button>
