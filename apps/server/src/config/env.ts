@@ -1,10 +1,19 @@
 import { fileURLToPath } from "node:url";
-import { ALBION_REGIONS } from "@albion-hub/shared";
 import { z } from "zod";
 
 const SNOWFLAKE = /^\d{17,20}$/;
 // Token de bot Discord: três segmentos base64url separados por ponto.
 const BOT_TOKEN = /^[\w-]+\.[\w-]+\.[\w-]+$/;
+
+/**
+ * Semente das configurações de funcionamento (TASK-122): só preenche a tabela no primeiro boot, para cada
+ * chave sem linha. Não é obrigatória e um valor com formato errado não derruba o boot: vira aviso no log
+ * (o formato é conferido pelo serviço de configurações, que tem a lista).
+ */
+const settingSeed = z.preprocess(
+  (value) => (typeof value === "string" ? (value.trim() === "" ? undefined : value.trim()) : value),
+  z.string().optional(),
+);
 
 const envSchema = z.object({
   DISCORD_TOKEN: z
@@ -34,66 +43,30 @@ const envSchema = z.object({
     .default("true")
     .transform((value) => value === "true"),
   // Cargo "Membro" concedido na primeira aprovação de nick (TASK-014, Q31). Obrigatório com o bot ligado.
-  DISCORD_MEMBER_ROLE_ID: z
-    .string()
-    .trim()
-    .regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos)" })
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  DISCORD_MEMBER_ROLE_ID: settingSeed,
   // Canal da staff onde o bot publica pedidos de nick com botões (TASK-015). Obrigatório com o bot ligado.
-  DISCORD_STAFF_CHANNEL_ID: z
-    .string()
-    .trim()
-    .regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos)" })
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  DISCORD_STAFF_CHANNEL_ID: settingSeed,
   // Canal onde o bot publica o embed de inscrição dos eventos (TASK-022). Obrigatório com o bot ligado.
-  DISCORD_EVENTS_CHANNEL_ID: z
-    .string()
-    .trim()
-    .regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos)" })
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  DISCORD_EVENTS_CHANNEL_ID: settingSeed,
   // Canal de voz fixo "Aguardando Evento": o start só arrasta quem está aqui (TASK-024, Q28/Q29). Obrigatório com o bot ligado.
-  DISCORD_WAITING_VOICE_CHANNEL_ID: z
-    .string()
-    .trim()
-    .regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos)" })
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  DISCORD_WAITING_VOICE_CHANNEL_ID: settingSeed,
   // Categoria onde o canal de voz de cada evento é criado no start e apagado no finish (TASK-024, Q28). Obrigatório com o bot ligado.
-  DISCORD_EVENT_CATEGORY_ID: z
-    .string()
-    .trim()
-    .regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos)" })
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  DISCORD_EVENT_CATEGORY_ID: settingSeed,
   /**
    * Canal #timeline só de admins (TASK-076, T6/T13). **Opcional** mesmo com o bot ligado: ausente ou vazio
    * = timeline desligada e a aplicação sobe normal. O canal é criado pelo admin; o bot só recebe o id.
    */
-  DISCORD_TIMELINE_CHANNEL_ID: z.preprocess(
-    (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
-    z.string().regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos, ou vazio para desligar)" }).optional(),
-  ),
+  DISCORD_TIMELINE_CHANNEL_ID: settingSeed,
   /**
    * Canal do mural da blacklist no Discord (TASK-114.03, BL6). **Opcional**: ausente, vazio ou com o bot desligado =
    * mural desligado e a aplicação sobe normal. O canal é criado pelo admin; o bot só recebe o id.
    */
-  DISCORD_BLACKLIST_CHANNEL_ID: z.preprocess(
-    (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
-    z.string().regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos, ou vazio para desligar)" }).optional(),
-  ),
+  DISCORD_BLACKLIST_CHANNEL_ID: settingSeed,
   /**
    * Id do emoji da Buffunfa no Discord (F6-28, doc-009). Vazio = o bot procura na guild pelo nome e, se
    * não achar, tenta criar a partir do PNG. Emoji é por servidor, então nunca existe id default aqui.
    */
-  DISCORD_BUFFUNFA_EMOJI_ID: z
-    .string()
-    .trim()
-    .regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos)" })
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  DISCORD_BUFFUNFA_EMOJI_ID: settingSeed,
   // PNG versionado do emoji da Buffunfa. Default: assets/ relativo ao dist do server (monorepo); o Docker define explícito.
   BUFFUNFA_EMOJI_FILE: z
     .string()
@@ -147,10 +120,7 @@ const envSchema = z.object({
     .default("false")
     .transform((value) => value === "true"),
   // Região do Albion pra conferir nick na API pública (TASK-016, Q15). Vazio/ausente = consulta desligada; nunca bloqueia.
-  ALBION_REGION: z.preprocess(
-    (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
-    z.enum(ALBION_REGIONS, { error: "deve ser americas, europe ou asia (ou vazio para desligar)" }).optional(),
-  ),
+  ALBION_REGION: settingSeed,
   /**
    * Segredo do namespace de manutenção (TASK-048, G5). Ausente ou vazio = namespace **desligado**:
    * nenhuma rota de /api/maintenance é registrada. Não existe default nem fallback — é de propósito,
@@ -162,21 +132,6 @@ const envSchema = z.object({
     z.string().min(32, { error: "deve ter pelo menos 32 caracteres (ou ficar vazia para desligar o namespace de manutenção)" }).optional(),
   ),
   NODE_ENV: z.enum(["development", "test", "production"], { error: "deve ser development, test ou production" }).default("development"),
-}).refine((env) => !env.DISCORD_BOT_ENABLED || env.DISCORD_MEMBER_ROLE_ID !== undefined, {
-  error: "obrigatória com DISCORD_BOT_ENABLED=true",
-  path: ["DISCORD_MEMBER_ROLE_ID"],
-}).refine((env) => !env.DISCORD_BOT_ENABLED || env.DISCORD_STAFF_CHANNEL_ID !== undefined, {
-  error: "obrigatória com DISCORD_BOT_ENABLED=true",
-  path: ["DISCORD_STAFF_CHANNEL_ID"],
-}).refine((env) => !env.DISCORD_BOT_ENABLED || env.DISCORD_EVENTS_CHANNEL_ID !== undefined, {
-  error: "obrigatória com DISCORD_BOT_ENABLED=true",
-  path: ["DISCORD_EVENTS_CHANNEL_ID"],
-}).refine((env) => !env.DISCORD_BOT_ENABLED || env.DISCORD_WAITING_VOICE_CHANNEL_ID !== undefined, {
-  error: "obrigatória com DISCORD_BOT_ENABLED=true",
-  path: ["DISCORD_WAITING_VOICE_CHANNEL_ID"],
-}).refine((env) => !env.DISCORD_BOT_ENABLED || env.DISCORD_EVENT_CATEGORY_ID !== undefined, {
-  error: "obrigatória com DISCORD_BOT_ENABLED=true",
-  path: ["DISCORD_EVENT_CATEGORY_ID"],
 }).refine((env) => env.NODE_ENV !== "production" || !env.AUTH_DEV_LOGIN, {
   error: "não pode ser true em produção",
   path: ["AUTH_DEV_LOGIN"],

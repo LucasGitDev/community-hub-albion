@@ -6,8 +6,8 @@ export interface AlbionPlayerLookup {
 }
 
 export interface FetchAlbionPlayerLookupOptions {
-  /** undefined = consulta desligada (ALBION_REGION ausente). */
-  region: AlbionRegion | undefined;
+  /** Região lida na hora de cada consulta (TASK-122). null = consulta desligada. */
+  region: () => AlbionRegion | null;
   fetch?: typeof fetch;
   now?: () => number;
   timeoutMs?: number;
@@ -44,7 +44,7 @@ export class FetchAlbionPlayerLookup implements AlbionPlayerLookup {
   }
 
   lookup(nick: string): Promise<AlbionLookupResult> {
-    const region = this.options.region;
+    const region = this.options.region();
     if (!region) return Promise.resolve({ status: "disabled" });
     const key = nick.toLowerCase();
     const cached = this.cache.get(key);

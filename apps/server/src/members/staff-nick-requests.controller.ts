@@ -20,7 +20,7 @@ export interface StaffNickRequestDto {
   user: { id: string; displayName: string | null; discordUsername: string; gameNick: string | null };
   /** Quem indicou (TASK-123). null = pedido sem indicação: a fila destaca e a staff confere antes de aprovar. */
   referrer: { id: string; name: string | null; gameNick: string | null } | null;
-  /** Conferência do nick pedido na API Albion (TASK-016). Só ajuda: `disabled` sem ALBION_REGION, `unavailable` se a API falhar. */
+  /** Conferência do nick pedido na API Albion (TASK-016). Só ajuda: `disabled` sem região escolhida em Configurações, `unavailable` se a API falhar. */
   albion: AlbionLookupResult;
 }
 

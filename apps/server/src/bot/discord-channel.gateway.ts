@@ -1,4 +1,5 @@
 import type { EmbedView } from "../domain/embed-view.js";
+import { configMissingError } from "../domain/discord-errors.js";
 import { toMessagePayload, type EmbedChannelGateway, type MessagePayload } from "./embed-message.js";
 
 type ChannelLike = { send?: (payload: MessagePayload) => Promise<{ id: string }>; messages?: { edit(id: string, payload: MessagePayload): Promise<unknown> } };
@@ -12,9 +13,12 @@ export type ChannelClientLike = { channels: { fetch(id: string): Promise<Channel
 export abstract class DiscordChannelGateway implements EmbedChannelGateway {
   protected constructor(
     protected readonly client: ChannelClientLike,
-    private readonly channelId: string,
-    /** Código do erro quando o canal não serve, para a mensagem citar a env certa. */
+    /** Id do canal lido na hora do uso (TASK-122): o admin troca em Configurações sem reiniciar. */
+    private readonly channelPort: () => string | null,
+    /** Código do erro quando o canal não serve. */
     private readonly notTextCode: string,
+    /** Nome do canal em PT-BR para a frase de "não configurado". */
+    private readonly label: string,
   ) {}
 
   async post(view: EmbedView): Promise<string> {
@@ -29,7 +33,9 @@ export abstract class DiscordChannelGateway implements EmbedChannelGateway {
   }
 
   private async channel(): Promise<Required<ChannelLike>> {
-    const channel = await this.client.channels.fetch(this.channelId);
+    const channelId = this.channelPort();
+    if (!channelId) throw configMissingError(this.label);
+    const channel = await this.client.channels.fetch(channelId);
     if (!channel?.send || !channel.messages) throw Object.assign(new Error("Canal do bot não é de texto"), { code: this.notTextCode });
     return channel as Required<ChannelLike>;
   }

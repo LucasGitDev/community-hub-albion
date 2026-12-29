@@ -4,19 +4,20 @@ import type { EmbedView } from "../domain/embed-view.js";
 import { DiscordChannelGateway, type ChannelClientLike } from "./discord-channel.gateway.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
 import { toMessagePayload, type MessagePayload } from "./embed-message.js";
+import type { ChannelPort } from "./channel-port.js";
 
 export const EVENTS_CHANNEL_GATEWAY = Symbol("EVENTS_CHANNEL_GATEWAY");
 export const DISCORD_EVENTS_CHANNEL_ID = Symbol("DISCORD_EVENTS_CHANNEL_ID");
 
 /**
- * Porta das mensagens do evento. O canal principal (TASK-022) é um só, configurado por
- * `DISCORD_EVENTS_CHANNEL_ID`, e todo evento aberto ganha nele uma mensagem com os botões de role: a v1
+ * Porta das mensagens do evento. O canal principal (TASK-022) é um só, escolhido em Configurações
+ * (TASK-122), e todo evento aberto ganha nele uma mensagem com os botões de role: a v1
  * tem uma guild só (Q4) e a galera acompanha a agenda num lugar. As cópias (TASK-062) vão para qualquer
  * canal de texto ou de anúncios **dessa** guild que o caller escolher.
  */
 export interface EventsChannelGateway {
-  /** Canal principal: republicar nele não cria cópia. */
-  readonly mainChannelId: string;
+  /** Canal principal (null = não escolhido): republicar nele não cria cópia. */
+  mainChannelId(): string | null;
   /** Publica o embed do evento e devolve o id da mensagem. */
   postEvent(view: EmbedView): Promise<string>;
   editEvent(messageId: string, view: EmbedView): Promise<void>;
@@ -40,10 +41,14 @@ const COPY_CHANNEL_TYPES: readonly ChannelType[] = [ChannelType.GuildText, Chann
 export class DiscordJsEventsChannelGateway extends DiscordChannelGateway implements EventsChannelGateway {
   constructor(
     @Inject(Client) client: ChannelClientLike,
-    @Inject(DISCORD_EVENTS_CHANNEL_ID) readonly mainChannelId: string,
+    @Inject(DISCORD_EVENTS_CHANNEL_ID) private readonly mainChannel: ChannelPort,
     @Inject(DISCORD_GUILD_ID) private readonly guildId: string,
   ) {
-    super(client, mainChannelId, "EVENTS_CHANNEL_NOT_TEXT");
+    super(client, mainChannel, "EVENTS_CHANNEL_NOT_TEXT", "O canal de eventos");
+  }
+
+  mainChannelId(): string | null {
+    return this.mainChannel();
   }
 
   postEvent(view: EmbedView): Promise<string> {

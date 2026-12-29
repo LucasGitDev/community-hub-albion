@@ -86,18 +86,6 @@ describe("parseEnv", () => {
     expect(!wrong.ok && wrong.message).not.toContain("mysql://x");
   });
 
-  it("ALBION_REGION opcional: vazio desliga, região válida passa, outra é recusada (TASK-016, Q15)", () => {
-    for (const source of [valid, { ...valid, ALBION_REGION: " " }]) {
-      const result = parseEnv(source);
-      expect(result.ok).toBe(true);
-      expect(result.ok && result.env.ALBION_REGION).toBeUndefined();
-    }
-    expect(parseEnv({ ...valid, ALBION_REGION: " americas " })).toMatchObject({ ok: true, env: { ALBION_REGION: "americas" } });
-    const bad = parseEnv({ ...valid, ALBION_REGION: "http://evil.example" });
-    expect(!bad.ok && bad.message).toContain("ALBION_REGION: deve ser americas, europe ou asia");
-    expect(!bad.ok && bad.message).not.toContain("evil");
-  });
-
   describe("OAuth do painel (TASK-008)", () => {
     it("exige client id, secret e PUBLIC_URL sem vazar o secret", () => {
       const result = parseEnv({ DISCORD_TOKEN: TOKEN, GUILD_ID: "123456789012345678", DATABASE_URL: DB });
@@ -158,112 +146,44 @@ describe("parseEnv", () => {
     });
   });
 
-  describe("cargo Membro (TASK-014)", () => {
-    it("obrigatório com o bot ligado", () => {
-      const rest: Record<string, string | undefined> = { ...valid, DISCORD_MEMBER_ROLE_ID: undefined };
-      for (const source of [rest, { ...valid, DISCORD_MEMBER_ROLE_ID: "" }]) {
-        const result = parseEnv(source);
-        expect(!result.ok && result.message).toContain("DISCORD_MEMBER_ROLE_ID: obrigatória com DISCORD_BOT_ENABLED=true");
+  describe("configurações viram semente (TASK-122)", () => {
+    const SETTINGS_KEYS = [
+      "DISCORD_MEMBER_ROLE_ID",
+      "DISCORD_STAFF_CHANNEL_ID",
+      "DISCORD_EVENTS_CHANNEL_ID",
+      "DISCORD_WAITING_VOICE_CHANNEL_ID",
+      "DISCORD_EVENT_CATEGORY_ID",
+      "DISCORD_TIMELINE_CHANNEL_ID",
+      "DISCORD_BLACKLIST_CHANNEL_ID",
+      "DISCORD_BUFFUNFA_EMOJI_ID",
+      "ALBION_REGION",
+    ] as const;
+
+    it("subir sem nenhuma dessas variáveis é válido, com o bot ligado (o que falta vai para a tela)", () => {
+      const bare: Record<string, string | undefined> = { DISCORD_TOKEN: TOKEN, GUILD_ID: "123456789012345678", DATABASE_URL: DB, ...OAUTH };
+      const result = parseEnv(bare);
+      expect(result.ok).toBe(true);
+      for (const key of SETTINGS_KEYS) expect(result.ok && result.env[key]).toBeUndefined();
+    });
+
+    it("vazia ou só com espaços vira ausente", () => {
+      for (const key of SETTINGS_KEYS) {
+        const result = parseEnv({ ...valid, [key]: "  " });
+        expect(result.ok).toBe(true);
+        expect(result.ok && result.env[key]).toBeUndefined();
       }
     });
 
-    it("opcional com o bot desligado e validado como snowflake", () => {
-      const rest: Record<string, string | undefined> = { ...valid, DISCORD_MEMBER_ROLE_ID: undefined };
-      const off = parseEnv({ ...rest, DISCORD_BOT_ENABLED: "false" });
-      expect(off.ok && off.env.DISCORD_MEMBER_ROLE_ID).toBeUndefined();
-      expect(off.ok).toBe(true);
-      const bad = parseEnv({ ...valid, DISCORD_MEMBER_ROLE_ID: "membro" });
-      expect(!bad.ok && bad.message).toContain("DISCORD_MEMBER_ROLE_ID: formato inválido");
-    });
-  });
-
-  describe("canal da staff (TASK-015)", () => {
-    it("obrigatório com o bot ligado", () => {
-      const rest: Record<string, string | undefined> = { ...valid, DISCORD_STAFF_CHANNEL_ID: undefined };
-      for (const source of [rest, { ...valid, DISCORD_STAFF_CHANNEL_ID: "" }]) {
-        const result = parseEnv(source);
-        expect(!result.ok && result.message).toContain("DISCORD_STAFF_CHANNEL_ID: obrigatória com DISCORD_BOT_ENABLED=true");
-      }
+    it("com valor, chega limpo; o formato é conferido pelo serviço, não derruba o boot", () => {
+      const result = parseEnv({ ...valid, DISCORD_TIMELINE_CHANNEL_ID: " 823456789012345678 ", DISCORD_BLACKLIST_CHANNEL_ID: "mural-da-blacklist" });
+      expect(result.ok).toBe(true);
+      expect(result.ok && result.env.DISCORD_TIMELINE_CHANNEL_ID).toBe("823456789012345678");
+      expect(result.ok && result.env.DISCORD_BLACKLIST_CHANNEL_ID).toBe("mural-da-blacklist");
     });
 
-    it("opcional com o bot desligado e validado como snowflake", () => {
-      const off = parseEnv({ ...valid, DISCORD_STAFF_CHANNEL_ID: undefined, DISCORD_BOT_ENABLED: "false" });
-      expect(off.ok && off.env.DISCORD_STAFF_CHANNEL_ID).toBeUndefined();
-      expect(off.ok).toBe(true);
-      const bad = parseEnv({ ...valid, DISCORD_STAFF_CHANNEL_ID: "staff" });
-      expect(!bad.ok && bad.message).toContain("DISCORD_STAFF_CHANNEL_ID: formato inválido");
+    it("ALBION_REGION chega como veio (o serviço recusa o que não é região)", () => {
+      expect(parseEnv({ ...valid, ALBION_REGION: " americas " })).toMatchObject({ ok: true, env: { ALBION_REGION: "americas" } });
+      expect(parseEnv({ ...valid, ALBION_REGION: "http://evil.example" })).toMatchObject({ ok: true, env: { ALBION_REGION: "http://evil.example" } });
     });
-  });
-
-  describe("canal da timeline (TASK-076, T6)", () => {
-    it("opcional mesmo com o bot ligado: ausente ou vazio desliga a timeline", () => {
-      for (const value of [undefined, "", "  "]) {
-        const result = parseEnv({ ...valid, DISCORD_TIMELINE_CHANNEL_ID: value });
-        expect(result.ok && result.env.DISCORD_BOT_ENABLED).toBe(true);
-        expect(result.ok && result.env.DISCORD_TIMELINE_CHANNEL_ID).toBeUndefined();
-      }
-    });
-
-    it("com valor, é validado como snowflake e chega limpo", () => {
-      const ok = parseEnv({ ...valid, DISCORD_TIMELINE_CHANNEL_ID: " 823456789012345678 " });
-      expect(ok.ok && ok.env.DISCORD_TIMELINE_CHANNEL_ID).toBe("823456789012345678");
-      const bad = parseEnv({ ...valid, DISCORD_TIMELINE_CHANNEL_ID: "timeline" });
-      expect(!bad.ok && bad.message).toContain("DISCORD_TIMELINE_CHANNEL_ID: formato inválido");
-    });
-  });
-
-  describe("canal do mural da blacklist (TASK-114.03, BL6)", () => {
-    it("opcional mesmo com o bot ligado: ausente ou vazio desliga o mural e a aplicação sobe", () => {
-      for (const value of [undefined, "", "  "]) {
-        const result = parseEnv({ ...valid, DISCORD_BLACKLIST_CHANNEL_ID: value });
-        expect(result.ok && result.env.DISCORD_BOT_ENABLED).toBe(true);
-        expect(result.ok && result.env.DISCORD_BLACKLIST_CHANNEL_ID).toBeUndefined();
-      }
-    });
-
-    it("com valor, é validado como snowflake e chega limpo; lixo recusa e não mostra o valor", () => {
-      const ok = parseEnv({ ...valid, DISCORD_BLACKLIST_CHANNEL_ID: " 834567890123456789 " });
-      expect(ok.ok && ok.env.DISCORD_BLACKLIST_CHANNEL_ID).toBe("834567890123456789");
-      const bad = parseEnv({ ...valid, DISCORD_BLACKLIST_CHANNEL_ID: "mural-da-blacklist" });
-      expect(!bad.ok && bad.message).toContain("DISCORD_BLACKLIST_CHANNEL_ID: formato inválido");
-      expect(!bad.ok && bad.message).not.toContain("mural-da-blacklist");
-    });
-  });
-
-  describe("canal de eventos (TASK-022)", () => {
-    it("obrigatório com o bot ligado", () => {
-      const rest: Record<string, string | undefined> = { ...valid, DISCORD_EVENTS_CHANNEL_ID: undefined };
-      for (const source of [rest, { ...valid, DISCORD_EVENTS_CHANNEL_ID: "" }]) {
-        const result = parseEnv(source);
-        expect(!result.ok && result.message).toContain("DISCORD_EVENTS_CHANNEL_ID: obrigatória com DISCORD_BOT_ENABLED=true");
-      }
-    });
-
-    it("opcional com o bot desligado e validado como snowflake", () => {
-      const off = parseEnv({ ...valid, DISCORD_EVENTS_CHANNEL_ID: undefined, DISCORD_BOT_ENABLED: "false" });
-      expect(off.ok && off.env.DISCORD_EVENTS_CHANNEL_ID).toBeUndefined();
-      expect(off.ok).toBe(true);
-      const bad = parseEnv({ ...valid, DISCORD_EVENTS_CHANNEL_ID: "eventos" });
-      expect(!bad.ok && bad.message).toContain("DISCORD_EVENTS_CHANNEL_ID: formato inválido");
-    });
-  });
-
-  describe("voz do evento (TASK-024)", () => {
-    for (const [name, value] of [
-      ["DISCORD_WAITING_VOICE_CHANNEL_ID", "aguardando"],
-      ["DISCORD_EVENT_CATEGORY_ID", "categoria"],
-    ] as const) {
-      it(`${name} é obrigatória com o bot ligado, opcional com ele desligado e validada como snowflake`, () => {
-        for (const source of [{ ...valid, [name]: undefined }, { ...valid, [name]: "" }]) {
-          const result = parseEnv(source);
-          expect(!result.ok && result.message).toContain(`${name}: obrigatória com DISCORD_BOT_ENABLED=true`);
-        }
-        const off = parseEnv({ ...valid, [name]: undefined, DISCORD_BOT_ENABLED: "false" });
-        expect(off.ok).toBe(true);
-        expect(off.ok && off.env[name]).toBeUndefined();
-        const bad = parseEnv({ ...valid, [name]: value });
-        expect(!bad.ok && bad.message).toContain(`${name}: formato inválido`);
-      });
-    }
   });
 });

@@ -24,7 +24,7 @@ describe("BuffunfaEmojiService (TASK-056, F6-28)", () => {
 
   it("env ganha de tudo: nem procura nem cria", async () => {
     const emojis = gateway();
-    const service = new BuffunfaEmojiService(emojis, "999888777666555444", await pngPath());
+    const service = new BuffunfaEmojiService(emojis, () => "999888777666555444", await pngPath());
     await service.onReady();
     expect(service.emojiId).toBe("999888777666555444");
     expect(emojis.list).not.toHaveBeenCalled();

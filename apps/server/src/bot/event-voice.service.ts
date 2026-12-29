@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } f
 import { closeOpenVoiceSessionsInChannel, listEventSignupMembers, setEventVoiceChannelId, type DbHandle } from "@albion-hub/db";
 import type { EventDto } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
-import { describeDiscordError } from "../domain/discord-errors.js";
+import { configMissingError, describeDiscordError } from "../domain/discord-errors.js";
 import { eventCallMenuView } from "../domain/event-call-menu.js";
 import { eventVoiceChannelName, membersToMove } from "../domain/event-voice.js";
 import { EventsService } from "../events/events.service.js";
@@ -96,7 +96,9 @@ export class EventVoiceService implements OnModuleInit, OnModuleDestroy {
     let present: string[];
     let signups: { discordId: string; status: "confirmed" | "waitlist" }[];
     try {
-      present = await this.gateway.listMembersInChannel(this.gateway.waitingChannelId);
+      const waitingId = this.gateway.waitingChannelId();
+      if (!waitingId) throw configMissingError("O canal Aguardando Evento");
+      present = await this.gateway.listMembersInChannel(waitingId);
       signups = await listEventSignupMembers(this.handle.db, event.id);
     } catch (error) {
       this.logger.error(`Evento ${event.id}: canal criado, mas não consegui listar quem arrastar. ${describeDiscordError(error)}`);
@@ -129,7 +131,10 @@ export class EventVoiceService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`Evento ${event.id}: falha ao listar quem está no canal ${voiceChannelId}. ${describeDiscordError(error)}`);
     }
 
-    const moved = await this.moveAll(present, this.gateway.waitingChannelId, `Fim do evento ${event.name}`);
+    const waitingId = this.gateway.waitingChannelId();
+    const moved = waitingId
+      ? await this.moveAll(present, waitingId, `Fim do evento ${event.name}`)
+      : { moved: 0, failed: present.length };
     result.moved = moved.moved;
     result.failed = moved.failed;
 

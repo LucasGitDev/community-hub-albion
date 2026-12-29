@@ -32,7 +32,8 @@ export class DiscordTimelinePublisher implements TimelinePublisher {
 
   constructor(
     private readonly client: TimelineClientLike,
-    private readonly channelId: string,
+    /** Canal lido a cada envio (TASK-122): sem canal escolhido, a timeline não faz nada e não reclama. */
+    private readonly channelPort: () => string | null,
     private readonly logger: WarnLogger = new Logger("Timeline"),
     queueOptions: Partial<Omit<TimelineQueueOptions, "send" | "warn">> = {},
   ) {
@@ -53,13 +54,15 @@ export class DiscordTimelinePublisher implements TimelinePublisher {
   }
 
   private async send(embeds: TimelineEmbed[]): Promise<void> {
+    const channelId = this.channelPort();
+    if (!channelId) return;
     let channel: TimelineChannelLike | null;
     try {
-      channel = await this.client.channels.fetch(this.channelId);
+      channel = await this.client.channels.fetch(channelId);
     } catch (error) {
-      throw new Error(`${describeDiscordError(error)} Confira DISCORD_TIMELINE_CHANNEL_ID e se o bot vê o canal.`, { cause: error });
+      throw new Error(`${describeDiscordError(error)} Escolha outro canal em Configurações (Canal da timeline) e confira se o bot vê o canal.`, { cause: error });
     }
-    if (!channel?.send) throw new Error("Canal da timeline não aceita mensagens. Confira DISCORD_TIMELINE_CHANNEL_ID (precisa ser canal de texto).");
+    if (!channel?.send) throw new Error("Canal da timeline não aceita mensagens. Escolha em Configurações um canal de texto (Canal da timeline).");
     await channel.send(toTimelinePayload(embeds));
   }
 

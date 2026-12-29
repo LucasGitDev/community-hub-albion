@@ -98,7 +98,7 @@ function fakeDiscord(opts: { throwUnknown?: boolean; usersCache?: string[] } = {
   };
 }
 
-const gateway = (client: VoiceClientLike) => new DiscordJsEventVoiceGateway(client, GUILD, CATEGORY, WAITING);
+const gateway = (client: VoiceClientLike) => new DiscordJsEventVoiceGateway(client, GUILD, () => CATEGORY, () => WAITING);
 
 describe("DiscordJsEventVoiceGateway: Connect contra o estado real do Discord (TASK-111)", () => {
   it("lê o @everyone fechado e cada sobrescrita de pessoa, com o que ela tem de fato", async () => {

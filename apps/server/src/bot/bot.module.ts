@@ -52,34 +52,19 @@ import { WelcomeListener } from "./welcome-dm.listener.js";
 import { DiscordJsMemberDmGateway } from "./member-dm.gateway.js";
 import { MEMBER_DM_GATEWAY } from "../notifications/member-notifier.service.js";
 import { STALE_WITHDRAWAL_GATEWAY, DiscordJsStaleWithdrawalGateway } from "./stale-withdrawal.gateway.js";
+import { settingPort } from "../settings/settings.module.js";
 
 @Module({})
 export class BotModule {
   static register(
-    env: Pick<
-      Env,
-      | "DISCORD_TOKEN"
-      | "GUILD_ID"
-      | "DISCORD_MEMBER_ROLE_ID"
-      | "DISCORD_STAFF_CHANNEL_ID"
-      | "DISCORD_EVENTS_CHANNEL_ID"
-      | "DISCORD_WAITING_VOICE_CHANNEL_ID"
-      | "DISCORD_EVENT_CATEGORY_ID"
-      | "DISCORD_BUFFUNFA_EMOJI_ID"
-      | "BUFFUNFA_EMOJI_FILE"
-      | "DISCORD_BLACKLIST_CHANNEL_ID"
-    > & {
+    env: Pick<Env, "DISCORD_TOKEN" | "GUILD_ID" | "BUFFUNFA_EMOJI_FILE"> & {
       /** Link do painel nas boas-vindas (TASK-120): opcional aqui, o embed só deixa de citar o link sem ela. */
       PUBLIC_URL?: string;
     },
     // Dublê da leitura das flags da aplicação (TASK-120): só testes passam; em produção lê o Discord.
     options: { readApplicationFlags?: ApplicationFlagsReader } = {},
   ): DynamicModule {
-    if (!env.DISCORD_MEMBER_ROLE_ID) throw new Error("DISCORD_MEMBER_ROLE_ID obrigatória com o bot ligado");
-    if (!env.DISCORD_STAFF_CHANNEL_ID) throw new Error("DISCORD_STAFF_CHANNEL_ID obrigatória com o bot ligado");
-    if (!env.DISCORD_EVENTS_CHANNEL_ID) throw new Error("DISCORD_EVENTS_CHANNEL_ID obrigatória com o bot ligado");
-    if (!env.DISCORD_WAITING_VOICE_CHANNEL_ID) throw new Error("DISCORD_WAITING_VOICE_CHANNEL_ID obrigatória com o bot ligado");
-    if (!env.DISCORD_EVENT_CATEGORY_ID) throw new Error("DISCORD_EVENT_CATEGORY_ID obrigatória com o bot ligado");
+    // Canais, cargos, categoria, emoji e região são lidos de Configurações na hora do uso (TASK-122): nada falta no boot.
     return {
       module: BotModule,
       // Global só por causa do MEMBER_IMPORTER: o controller de admin (AuthModule) usa o mesmo serviço do comando.
@@ -113,7 +98,7 @@ export class BotModule {
         // TASK-014: apelido + cargo Membro na aprovação de nick.
         { provide: DISCORD_GUILD_ID, useValue: env.GUILD_ID },
         { provide: DISCORD_GUILD_GATEWAY, useClass: DiscordJsGuildGateway },
-        { provide: DISCORD_MEMBER_ROLE_ID, useValue: env.DISCORD_MEMBER_ROLE_ID },
+        settingPort(DISCORD_MEMBER_ROLE_ID, "DISCORD_MEMBER_ROLE_ID"),
         DiscordNickSync,
         // TASK-118: a correção de grafia (módulo de membros) aplica o apelido pelo mesmo caminho e fila da aprovação.
         { provide: NICK_CORRECTION_SYNC, useExisting: DiscordNickSync },
@@ -122,7 +107,7 @@ export class BotModule {
         NickSyncRetryService,
         { provide: NICK_SYNC_RETRIER, useExisting: NickSyncRetryService },
         // TASK-015: embed do pedido de nick com botões no canal da staff.
-        { provide: DISCORD_STAFF_CHANNEL_ID, useValue: env.DISCORD_STAFF_CHANNEL_ID },
+        settingPort(DISCORD_STAFF_CHANNEL_ID, "DISCORD_STAFF_CHANNEL_ID"),
         { provide: STAFF_CHANNEL_GATEWAY, useClass: DiscordJsStaffChannelGateway },
         NickStaffEmbedService,
         NickEmbedInteractions,
@@ -147,13 +132,13 @@ export class BotModule {
         { provide: MEMBER_IMPORTER, useExisting: DiscordMemberImportService },
         ImportMembersCommand,
         // TASK-022: embed de inscrição do evento com botão por role e lista de espera.
-        { provide: DISCORD_EVENTS_CHANNEL_ID, useValue: env.DISCORD_EVENTS_CHANNEL_ID },
+        settingPort(DISCORD_EVENTS_CHANNEL_ID, "DISCORD_EVENTS_CHANNEL_ID"),
         { provide: EVENTS_CHANNEL_GATEWAY, useClass: DiscordJsEventsChannelGateway },
         EventEmbedService,
         EventSignupInteractions,
         // TASK-024: canal de voz por evento (start cria e arrasta; finish devolve e apaga) + /evento iniciar|encerrar.
-        { provide: DISCORD_WAITING_VOICE_CHANNEL_ID, useValue: env.DISCORD_WAITING_VOICE_CHANNEL_ID },
-        { provide: DISCORD_EVENT_CATEGORY_ID, useValue: env.DISCORD_EVENT_CATEGORY_ID },
+        settingPort(DISCORD_WAITING_VOICE_CHANNEL_ID, "DISCORD_WAITING_VOICE_CHANNEL_ID"),
+        settingPort(DISCORD_EVENT_CATEGORY_ID, "DISCORD_EVENT_CATEGORY_ID"),
         { provide: EVENT_VOICE_GATEWAY, useClass: DiscordJsEventVoiceGateway },
         EventVoiceService,
         EventCommand,
@@ -174,11 +159,11 @@ export class BotModule {
         EventLateSignupInteractions,
         // TASK-056: emoji da Buffunfa resolvido no boot (env > descoberto > texto puro, F6-28).
         { provide: BUFFUNFA_EMOJI_GATEWAY, useClass: DiscordJsGuildEmojiGateway },
-        { provide: BUFFUNFA_EMOJI_ID, useValue: env.DISCORD_BUFFUNFA_EMOJI_ID ?? null },
+        settingPort(BUFFUNFA_EMOJI_ID, "DISCORD_BUFFUNFA_EMOJI_ID"),
         { provide: BUFFUNFA_EMOJI_FILE, useValue: env.BUFFUNFA_EMOJI_FILE },
         BuffunfaEmojiService,
         // TASK-114.03: mural da blacklist no canal do Discord. Sem canal configurado, o serviço fica `off` e não assina nada.
-        { provide: DISCORD_BLACKLIST_CHANNEL_ID, useValue: env.DISCORD_BLACKLIST_CHANNEL_ID ?? null },
+        settingPort(DISCORD_BLACKLIST_CHANNEL_ID, "DISCORD_BLACKLIST_CHANNEL_ID"),
         { provide: MURAL_CHANNEL_GATEWAY, useClass: DiscordJsBlacklistMuralGateway },
         { provide: BLACKLIST_MURAL_CLOCK, useValue: () => new Date() },
         { provide: BLACKLIST_MURAL_INTERVAL_MS, useValue: DEFAULT_BLACKLIST_MURAL_INTERVAL_MS },

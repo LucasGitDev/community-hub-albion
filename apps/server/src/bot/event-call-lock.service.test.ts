@@ -61,7 +61,7 @@ function fakeConnectDiscord() {
   };
 
   const gateway: EventVoiceGateway = {
-    waitingChannelId: WAITING,
+    waitingChannelId: () => WAITING,
     async createChannel() {
       return CALL;
     },

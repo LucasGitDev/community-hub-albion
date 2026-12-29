@@ -90,7 +90,7 @@ export function buildImportSummaryReply(summary: MemberImportSummary): string {
     `Importação concluída: **${summary.created}** criados, **${summary.updated}** atualizados, **${summary.skipped}** ignorados, **${summary.conflicts.length}** conflitos.`,
   ];
   const { found, notFound, unavailable, disabled } = summary.albion;
-  if (disabled > 0) lines.push("Conferência no Albion desligada (ALBION_REGION vazia): nenhum nick foi verificado.");
+  if (disabled > 0) lines.push("Conferência no Albion desligada (região não escolhida em Configurações): nenhum nick foi verificado.");
   else if (found + notFound + unavailable > 0)
     lines.push(`Albion: ${found} encontrados, ${notFound} não encontrados, ${unavailable} sem resposta da API.`);
   if (summary.conflicts.length > 0) {

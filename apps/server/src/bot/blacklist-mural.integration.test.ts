@@ -40,7 +40,7 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
   /** Mural novo sobre o canal falso, como o boot faria. */
   function mural(gateway: MuralChannelGateway, options: { channelId?: string | null; intervalMs?: number; registry?: SchedulerRegistry } = {}) {
     const channelId = options.channelId === undefined ? CANAL : options.channelId;
-    return new BlacklistMuralService(handle, blacklist, gateway, channelId, clock, options.intervalMs ?? DEFAULT_BLACKLIST_MURAL_INTERVAL_MS, options.registry ?? new SchedulerRegistry());
+    return new BlacklistMuralService(handle, blacklist, gateway, () => channelId, clock, options.intervalMs ?? DEFAULT_BLACKLIST_MURAL_INTERVAL_MS, options.registry ?? new SchedulerRegistry());
   }
 
   const actorOf = async (roles: ("staff" | "admin")[] = ["admin"]) => {

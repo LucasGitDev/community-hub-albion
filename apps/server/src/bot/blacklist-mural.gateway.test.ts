@@ -41,7 +41,7 @@ const texto = { type: ChannelType.GuildText, guildId: GUILD };
 describe("porta do Discord do mural (TASK-114.03)", () => {
   it("publica e edita com allowedMentions vazio: nenhuma mensagem do mural notifica alguém", async () => {
     const { client, calls } = clientWith(texto);
-    const gateway = new DiscordJsBlacklistMuralGateway(client, CANAL, GUILD);
+    const gateway = new DiscordJsBlacklistMuralGateway(client, () => CANAL, GUILD);
     expect(await gateway.post(post)).toBe("77");
     await gateway.edit("77", post);
 
@@ -56,7 +56,7 @@ describe("porta do Discord do mural (TASK-114.03)", () => {
 
   it("lê as mensagens com autor e rodapé; o cursor só vai quando existe", async () => {
     const { client, calls } = clientWith(texto);
-    const gateway = new DiscordJsBlacklistMuralGateway(client, CANAL, GUILD);
+    const gateway = new DiscordJsBlacklistMuralGateway(client, () => CANAL, GUILD);
     const page = await gateway.readPage(null);
     expect(calls.at(-1)).toEqual({ method: "fetch", args: [{ limit: 100 }] });
     expect(page).toEqual([
@@ -69,19 +69,19 @@ describe("porta do Discord do mural (TASK-114.03)", () => {
 
   it("apaga pelo id", async () => {
     const { client, calls } = clientWith(texto);
-    await new DiscordJsBlacklistMuralGateway(client, CANAL, GUILD).remove("77");
+    await new DiscordJsBlacklistMuralGateway(client, () => CANAL, GUILD).remove("77");
     expect(calls.at(-1)).toEqual({ method: "delete", args: ["77"] });
   });
 
   it("o id do bot vem do cliente", () => {
     const { client } = clientWith(texto);
-    expect(new DiscordJsBlacklistMuralGateway(client, CANAL, GUILD).botUserId()).toBe(BOT);
+    expect(new DiscordJsBlacklistMuralGateway(client, () => CANAL, GUILD).botUserId()).toBe(BOT);
   });
 
   it("canal de outra guild, de voz ou inexistente é recusado antes de qualquer escrita", async () => {
     for (const channel of [{ type: ChannelType.GuildText, guildId: "111111111111111111" }, { type: ChannelType.GuildVoice, guildId: GUILD }, null]) {
       const { client, calls } = clientWith(channel);
-      const gateway = new DiscordJsBlacklistMuralGateway(client, CANAL, GUILD);
+      const gateway = new DiscordJsBlacklistMuralGateway(client, () => CANAL, GUILD);
       await expect(gateway.post(post)).rejects.toMatchObject({ code: "BLACKLIST_MURAL_CHANNEL_INVALID" });
       await expect(gateway.readPage(null)).rejects.toMatchObject({ code: "BLACKLIST_MURAL_CHANNEL_INVALID" });
       expect(calls.filter((c) => c.method !== "fetch")).toEqual([]);
@@ -90,6 +90,6 @@ describe("porta do Discord do mural (TASK-114.03)", () => {
 
   it("canal de anúncios da mesma guild é aceito", async () => {
     const { client } = clientWith({ type: ChannelType.GuildAnnouncement, guildId: GUILD });
-    expect(await new DiscordJsBlacklistMuralGateway(client, CANAL, GUILD).post(post)).toBe("77");
+    expect(await new DiscordJsBlacklistMuralGateway(client, () => CANAL, GUILD).post(post)).toBe("77");
   });
 });

@@ -2,12 +2,13 @@ import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { getBanStatus, getNickStatus, type DbHandle } from "@albion-hub/db";
 import type { NickSyncAction, NickSyncReason } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
-import { describeDiscordError } from "../domain/discord-errors.js";
+import { configMissingError, describeDiscordError } from "../domain/discord-errors.js";
 import { nickSyncReasonOf } from "../domain/nick-sync.js";
 import { DEFAULT_DISCORD_CALL_TIMEOUT_MS, DISCORD_CALL_TIMEOUT_MS, withDeadline } from "../members/ban-role-removal.service.js";
 import { KeyedSerialQueue } from "./keyed-serial-queue.js";
 import { DISCORD_GUILD_GATEWAY, type DiscordGuildGateway } from "./discord-guild.gateway.js";
 import { DISCORD_MEMBER_ROLE_ID } from "./discord-member-role.token.js";
+import type { ChannelPort } from "./channel-port.js";
 
 /** Resultado de uma ação. `applied` e `banned` e `skipped` apagam a falha; só `failed` deixa uma linha. */
 export type NickSyncAttempt = { kind: "applied" } | { kind: "banned" } | { kind: "skipped" } | { kind: "failed"; reason: NickSyncReason };
@@ -26,7 +27,7 @@ export class DiscordNickSync {
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(DISCORD_GUILD_GATEWAY) private readonly gateway: DiscordGuildGateway,
-    @Inject(DISCORD_MEMBER_ROLE_ID) private readonly memberRoleId: string,
+    @Inject(DISCORD_MEMBER_ROLE_ID) private readonly memberRolePort: ChannelPort,
     @Optional() @Inject(DISCORD_CALL_TIMEOUT_MS) private readonly callTimeoutMs: number = DEFAULT_DISCORD_CALL_TIMEOUT_MS,
   ) {}
 
@@ -59,15 +60,20 @@ export class DiscordNickSync {
    */
   private async memberRole(userId: string, discordId: string, reason: string): Promise<NickSyncAttempt> {
     if (await this.isBanned(userId)) return { kind: "banned" };
+    const memberRoleId = this.memberRolePort();
+    if (!memberRoleId) {
+      this.logger.warn(`Cargo Membro de ${discordId} não dado: ${configMissingError("O cargo Membro").message}`);
+      return { kind: "failed", reason: "other" };
+    }
     try {
-      await withDeadline(this.gateway.addRole(discordId, this.memberRoleId, reason), this.callTimeoutMs);
+      await withDeadline(this.gateway.addRole(discordId, memberRoleId, reason), this.callTimeoutMs);
     } catch (error) {
       this.logger.warn(`Cargo Membro de ${discordId} não dado: ${describeDiscordError(error)}`);
       return { kind: "failed", reason: nickSyncReasonOf(error) };
     }
     if (await this.isBanned(userId)) {
       try {
-        await withDeadline(this.gateway.removeRole(discordId, this.memberRoleId, "Banido: cargo Membro desfeito na sincronização"), this.callTimeoutMs);
+        await withDeadline(this.gateway.removeRole(discordId, memberRoleId, "Banido: cargo Membro desfeito na sincronização"), this.callTimeoutMs);
       } catch (error) {
         this.logger.warn(`Cargo Membro de ${discordId} não desfeito após banimento: ${describeDiscordError(error)}`);
       }

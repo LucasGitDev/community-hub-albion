@@ -1,3 +1,11 @@
+/** Código de "a configuração não está escolhida" (TASK-122): a mensagem já diz o que fazer, sem citar env. */
+export const CONFIG_MISSING = "CONFIG_MISSING";
+
+/** Erro para a função que precisa de uma configuração ainda não escolhida. Não derruba nada: quem chama registra. */
+export function configMissingError(label: string): Error {
+  return Object.assign(new Error(`${label} não está configurado. Um admin escolhe em Configurações.`), { code: CONFIG_MISSING });
+}
+
 /** Texto acionável (PT-BR) para erros do Discord que o operador consegue resolver. */
 export function describeDiscordError(error: unknown): string {
   const code = typeof error === "object" && error !== null && "code" in error ? (error as { code: unknown }).code : undefined;
@@ -14,17 +22,18 @@ export function describeDiscordError(error: unknown): string {
   if (code === 10007) {
     return `Membro não está na guild (${message}). Nada aplicado no Discord.`;
   }
+  if (code === CONFIG_MISSING) return message;
   if (code === 10003 || code === "STAFF_CHANNEL_NOT_TEXT") {
-    return `Canal da staff não encontrado ou não aceita mensagens (${message}). Confira DISCORD_STAFF_CHANNEL_ID e se o bot vê o canal (Ver canal, Enviar mensagens, Inserir links).`;
+    return `Canal da staff não encontrado ou não aceita mensagens (${message}). Escolha outro em Configurações e confira se o bot vê o canal (Ver canal, Enviar mensagens, Inserir links).`;
   }
   if (code === "EVENTS_CHANNEL_NOT_TEXT") {
-    return `Canal de eventos não encontrado ou não aceita mensagens (${message}). Confira DISCORD_EVENTS_CHANNEL_ID e se o bot vê o canal (Ver canal, Enviar mensagens, Inserir links).`;
+    return `Canal de eventos não encontrado ou não aceita mensagens (${message}). Escolha outro em Configurações e confira se o bot vê o canal (Ver canal, Enviar mensagens, Inserir links).`;
   }
   if (code === "EVENT_CATEGORY_INVALID") {
-    return `Categoria dos eventos não encontrada (${message}). Confira DISCORD_EVENT_CATEGORY_ID e se o bot vê a categoria (Gerenciar Canais para criar e apagar o canal do evento).`;
+    return `Categoria dos eventos não encontrada (${message}). Escolha outra em Configurações e confira se o bot vê a categoria (Gerenciar Canais para criar e apagar o canal do evento).`;
   }
   if (code === "WAITING_VOICE_CHANNEL_INVALID") {
-    return `Canal "Aguardando Evento" não encontrado ou não é de voz (${message}). Confira DISCORD_WAITING_VOICE_CHANNEL_ID e se o bot vê o canal (Ver canal, Conectar, Mover Membros).`;
+    return `Canal "Aguardando Evento" não encontrado ou não é de voz (${message}). Escolha outro em Configurações e confira se o bot vê o canal (Ver canal, Conectar, Mover Membros).`;
   }
   if (code === "EVENT_VOICE_CHANNEL_INVALID") {
     return `Canal de voz do evento não encontrado ou não aceita a operação (${message}). Confira se ele ainda existe e se o bot tem Ver canal, Enviar mensagens e Gerenciar Canais nele.`;

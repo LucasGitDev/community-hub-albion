@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { ChannelType, Client } from "discord.js";
 import { MURAL_COLOR, type MuralContent } from "../domain/blacklist-mural.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
+import type { ChannelPort } from "./channel-port.js";
 
 export const MURAL_CHANNEL_GATEWAY = Symbol("MURAL_CHANNEL_GATEWAY");
 export const DISCORD_BLACKLIST_CHANNEL_ID = Symbol("DISCORD_BLACKLIST_CHANNEL_ID");
@@ -78,7 +79,7 @@ const MURAL_CHANNEL_TYPES: readonly ChannelType[] = [ChannelType.GuildText, Chan
 export class DiscordJsBlacklistMuralGateway implements MuralChannelGateway {
   constructor(
     @Inject(Client) private readonly client: { user?: { id: string } | null; channels: { fetch(id: string): Promise<unknown> } },
-    @Inject(DISCORD_BLACKLIST_CHANNEL_ID) private readonly channelId: string | null,
+    @Inject(DISCORD_BLACKLIST_CHANNEL_ID) private readonly channelPort: ChannelPort,
     @Inject(DISCORD_GUILD_ID) private readonly guildId: string,
   ) {}
 
@@ -109,8 +110,9 @@ export class DiscordJsBlacklistMuralGateway implements MuralChannelGateway {
   }
 
   private async channel(): Promise<Required<Pick<MuralChannelLike, "send" | "messages">>> {
-    if (!this.channelId) throw invalid();
-    const channel = (await this.client.channels.fetch(this.channelId)) as MuralChannelLike | null;
+    const channelId = this.channelPort();
+    if (!channelId) throw invalid();
+    const channel = (await this.client.channels.fetch(channelId)) as MuralChannelLike | null;
     if (!channel?.send || !channel.messages || channel.guildId !== this.guildId || !MURAL_CHANNEL_TYPES.includes(channel.type)) throw invalid();
     return channel as Required<Pick<MuralChannelLike, "send" | "messages">>;
   }

@@ -1,7 +1,9 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { ChannelType, Client, OverwriteType, PermissionFlagsBits } from "discord.js";
 import type { EmbedView } from "../domain/embed-view.js";
+import { configMissingError } from "../domain/discord-errors.js";
 import { toMessagePayload } from "./embed-message.js";
+import type { ChannelPort } from "./channel-port.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
 
 /** Quantos inscritos o Discord recusou na sobrescrita; o `@everyone` falhar lança, esse não. */
@@ -98,8 +100,8 @@ export interface EventVoiceGateway {
    * sobrescrita, apaga a sobrescrita; com outras, só zera o bit de `Connect` e preserva o resto.
    */
   revokeConnect(channelId: string, discordId: string, reason: string, keepOtherBits: boolean): Promise<void>;
-  /** Id do canal fixo "Aguardando Evento": destino do finish e única origem do start (Q29). */
-  readonly waitingChannelId: string;
+  /** Id do canal fixo "Aguardando Evento" (null = não escolhido): destino do finish e única origem do start (Q29). */
+  waitingChannelId(): string | null;
 }
 
 /** Subconjunto de PermissionsBitField usado para ler uma sobrescrita (bitfield é bigint no discord.js 14). */
@@ -144,17 +146,23 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
   constructor(
     @Inject(Client) private readonly client: VoiceClientLike,
     @Inject(DISCORD_GUILD_ID) private readonly guildId: string,
-    @Inject(DISCORD_EVENT_CATEGORY_ID) private readonly categoryId: string,
-    @Inject(DISCORD_WAITING_VOICE_CHANNEL_ID) readonly waitingChannelId: string,
+    @Inject(DISCORD_EVENT_CATEGORY_ID) private readonly categoryPort: ChannelPort,
+    @Inject(DISCORD_WAITING_VOICE_CHANNEL_ID) private readonly waitingPort: ChannelPort,
   ) {}
 
+  waitingChannelId(): string | null {
+    return this.waitingPort();
+  }
+
   async createChannel(name: string, reason: string): Promise<string> {
+    const categoryId = this.categoryPort();
+    if (!categoryId) throw configMissingError("A categoria dos eventos");
     const guild = await this.client.guilds.fetch(this.guildId);
-    const category = await guild.channels.fetch(this.categoryId);
+    const category = await guild.channels.fetch(categoryId);
     if (!category || category.type !== ChannelType.GuildCategory) {
       throw Object.assign(new Error("Categoria de evento não encontrada ou não é uma categoria"), { code: EVENT_CATEGORY_INVALID });
     }
-    const created = await guild.channels.create({ name, type: ChannelType.GuildVoice, parent: this.categoryId, reason });
+    const created = await guild.channels.create({ name, type: ChannelType.GuildVoice, parent: categoryId, reason });
     return created.id;
   }
 
@@ -170,7 +178,7 @@ export class DiscordJsEventVoiceGateway implements EventVoiceGateway {
     const guild = await this.client.guilds.fetch(this.guildId);
     const channel = await guild.channels.fetch(channelId, { force: true });
     if (channel?.type === ChannelType.GuildVoice && channel.members) return [...channel.members.keys()];
-    if (channelId === this.waitingChannelId) {
+    if (channelId === this.waitingChannelId()) {
       throw Object.assign(new Error("Canal Aguardando Evento não encontrado ou não é de voz"), { code: WAITING_VOICE_CHANNEL_INVALID });
     }
     return [];
