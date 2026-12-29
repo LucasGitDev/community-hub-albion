@@ -4,7 +4,7 @@ import { createDb, createEvent, getLedgerBalance, grantRole, insertLedgerEntry, 
 import { EVENT_BUTTON_REPLIES } from "../domain/event-embed.js";
 import { entryFeeLabel, formatAmount, type EventDto, type Role } from "@albion-hub/shared";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ENV } from "../auth/auth.controller.js";
 import { DB_HANDLE } from "../db/db.module.js";
 import type { EmbedView } from "../domain/embed-view.js";
@@ -49,8 +49,10 @@ describe.skipIf(!baseUrl)("edição de nome, descrição e taxa refaz o embed e 
   let seq = 0;
   let posted = 0;
   const timeline = new FakeTimelinePublisher();
+  // Canal de eventos atual (TASK-122, item 4): o teste de troca muda isto; os demais ficam em MAIN.
+  let currentMain = MAIN;
   const gateway = {
-    mainChannelId: () => MAIN,
+    mainChannelId: () => currentMain,
     postEvent: vi.fn<EventsChannelGateway["postEvent"]>(),
     editEvent: vi.fn<EventsChannelGateway["editEvent"]>(),
     postCopy: vi.fn<EventsChannelGateway["postCopy"]>(),
@@ -289,5 +291,36 @@ describe.skipIf(!baseUrl)("edição de nome, descrição e taxa refaz o embed e 
     expect(answer(click)).toBe(`${EVENT_BUTTON_REPLIES.confirmed("Tank")}\n${EVENT_BUTTON_REPLIES.charged(25n)}`);
     expect(answer(click)).not.toContain(EVENT_BUTTON_REPLIES.charged(10n));
     expect(await getLedgerBalance(handle.db, membro.id, "buffunfa")).toBe(75n);
+  });
+
+  describe("trocar o canal de eventos (TASK-122, item 4)", () => {
+    afterEach(() => {
+      currentMain = MAIN;
+    });
+
+    it("mensagem do canal antigo não trava a passada: posta no canal novo, grava o id novo e a seguinte só edita", async () => {
+      const event = await openEvent("Troca de canal");
+      const oldId = (await events.get(event.id))!.discordMessageId;
+      expect(oldId).toBeTruthy();
+
+      // No canal novo a mensagem antiga não existe: a edição responde Unknown Message (10008).
+      currentMain = ALLIES;
+      gateway.editEvent.mockImplementation(async (messageId) => {
+        if (messageId === oldId) throw discordError(10008);
+      });
+      await embeds.syncOpenEvents();
+      expect(gateway.editEvent).toHaveBeenCalledWith(oldId, expect.anything());
+      const newId = (await events.get(event.id))!.discordMessageId;
+      expect(newId).toBeTruthy();
+      expect(newId).not.toBe(oldId);
+
+      // Passada seguinte: edita o id novo, não posta de novo para este evento.
+      gateway.postEvent.mockClear();
+      gateway.editEvent.mockClear();
+      await embeds.syncOpenEvents();
+      expect(gateway.editEvent).toHaveBeenCalledWith(newId, expect.anything());
+      expect(gateway.editEvent).not.toHaveBeenCalledWith(oldId, expect.anything());
+      expect(gateway.postEvent).not.toHaveBeenCalled();
+    });
   });
 });

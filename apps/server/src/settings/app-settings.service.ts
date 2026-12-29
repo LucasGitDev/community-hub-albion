@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnModuleInit } from "@nestjs/common";
 import { type DbHandle, listAppSettingRows, seedAppSettingIfAbsent, setAppSetting } from "@albion-hub/db";
 import { ALBION_REGIONS, APP_SETTINGS, type AlbionRegion, type AppSettingDefinition, type AppSettingKey, appSettingDefinition, isValidAppSettingFormat } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
+import { ListenerSet, type Listener } from "../members/listener-set.js";
 
 /** Região do Albion vinda de Configurações: qualquer outro valor vira "desligada" (null). */
 export function albionRegionOf(value: string | null): AlbionRegion | null {
@@ -32,13 +33,24 @@ export class AppSettingsService implements OnModuleInit {
   private readonly logger = new Logger("AppSettings");
   private snapshot = new Map<string, string | null>();
   private seeded = new Set<string>();
+  private readonly changes: ListenerSet<AppSettingKey>;
   /** Quantas gravações pelo `update` já aconteceram. `reload` compara antes e depois da leitura (TASK-122, item 2). */
   private writes = 0;
 
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(APP_SETTINGS_SEED) private readonly seed: AppSettingsSeed,
-  ) {}
+  ) {
+    this.changes = new ListenerSet<AppSettingKey>(this.logger, "Ouvinte de configurações");
+  }
+
+  /**
+   * Gancho pós-commit: recebe a chave de cada valor que mudou (TASK-122, item 4). Quem ouve só agenda o que
+   * precisa (ex.: refazer a mensagem no canal novo) e volta na hora; não espera o Discord.
+   */
+  onChange(listener: Listener<AppSettingKey>): () => void {
+    return this.changes.add(listener);
+  }
 
   /** Carrega antes do bot: o Nest chama `onModuleInit` antes do login do Discord. */
   async onModuleInit(): Promise<void> {
@@ -83,6 +95,7 @@ export class AppSettingsService implements OnModuleInit {
     // Contador e retrato no mesmo bloco síncrono, logo após o commit.
     this.writes++;
     this.snapshot.set(key, result.current);
+    if (result.changed) await this.changes.emit(key, key);
     return { definition, previous: result.previous, current: result.current, changed: result.changed };
   }
 

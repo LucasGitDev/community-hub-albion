@@ -13,6 +13,7 @@ import { NICK_SYNC_RETRIER } from "../members/nick-sync-retrier.token.js";
 import { DiscordMemberImportService } from "../members/discord-member-import.service.js";
 import { MEMBER_IMPORTER } from "../members/member-importer.token.js";
 import { EventEmbedService } from "./event-embed.service.js";
+import { SettingsChangeSyncService } from "./settings-change-sync.service.js";
 import { EventSignupInteractions } from "./event-signup.interactions.js";
 import { DISCORD_EVENT_CATEGORY_ID, DISCORD_WAITING_VOICE_CHANNEL_ID, DiscordJsEventVoiceGateway, EVENT_VOICE_GATEWAY } from "./event-voice.gateway.js";
 import { EventVoiceService } from "./event-voice.service.js";
@@ -172,6 +173,7 @@ export class BotModule {
         { provide: BLACKLIST_MURAL_CLOCK, useValue: () => new Date() },
         { provide: BLACKLIST_MURAL_INTERVAL_MS, useValue: DEFAULT_BLACKLIST_MURAL_INTERVAL_MS },
         BlacklistMuralService,
+        SettingsChangeSyncService,
         { provide: BLACKLIST_MURAL, useExisting: BlacklistMuralService },
         BlacklistMuralBootListener,
         // TASK-114.04: aviso à staff quando alguém da blacklist entra, registra nick ou se inscreve (BL5). Mesmo canal da fila de nick.

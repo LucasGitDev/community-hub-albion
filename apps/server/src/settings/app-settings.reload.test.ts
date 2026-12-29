@@ -103,6 +103,22 @@ describe.skipIf(!baseUrl)("AppSettingsService.reload (TASK-122, itens 2 e 3)", (
     scheduler.stop();
   });
 
+  it("onChange avisa a chave só quando o valor mudou de verdade (gancho dos canais do mural e de eventos)", async () => {
+    await service.update(KEY, NEW, actor);
+    const seen: string[] = [];
+    const off = service.onChange((key) => {
+      seen.push(key);
+    });
+    try {
+      await service.update(KEY, NEW, actor);
+      expect(seen).toEqual([]);
+      await service.update(KEY, OLD, actor);
+      expect(seen).toEqual([KEY]);
+    } finally {
+      off();
+    }
+  });
+
   it("a rotina dispara a cada 60 s e não antes", async () => {
     vi.useFakeTimers();
     const registry = new SchedulerRegistry();
