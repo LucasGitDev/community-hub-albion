@@ -1,6 +1,6 @@
 import { accessSummary, canOpenEventCentral, canReadGuildLedger, canSeeWithdrawalQueue, ROLE_LABELS, type Action, type SubjectType } from "@albion-hub/shared";
 import { NavLink, Outlet, useLocation } from "react-router";
-import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, PackageCheck, ReceiptText, ScrollText, Shield, ShieldBan, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
+import { CalendarPlus, CalendarRange, Coins, LayoutTemplate, HandCoins, CircleUser, KeyRound, LogOut, Newspaper, PackageCheck, ReceiptText, ScrollText, Shield, ShieldBan, Store, Swords, Users, UsersRound, Vault } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { useShopOrderQueue } from "@/api/ShopQueueProvider";
 import { useWithdrawalQueue } from "@/api/QueueProvider";
 import { ThemeToggle } from "@/theme/theme";
 import { AppVersionLabel } from "@/components/AppVersionLabel";
+import { useNovidadesDot } from "@/lib/novidades";
 
 interface NavItem {
   to: string;
@@ -20,6 +21,8 @@ interface NavItem {
   can?: [Action, SubjectType];
   /** Contador ao lado do item (ex.: fila pendente). */
   count?: number;
+  /** Ponto discreto de "tem novidade" (TASK-101). Não é contador: não mostra número. */
+  dot?: boolean;
   /** Regra que não cabe em `can` (ex.: qualquer carteira, não só a própria). Vence `can` quando existe. */
   visible?: boolean;
 }
@@ -40,12 +43,16 @@ export function AppShell() {
   // O contador da loja conta o que ainda ninguém pegou: pedido já `claimed` tem dono e não é trabalho novo.
   const shopOpen = shopQueue.filter((o) => o.status === "reserved").length;
 
+  const novidadesDot = useNovidadesDot();
+
   const personal: NavItem[] = [
     { to: "/carteira", label: "Carteira", icon: <Coins /> },
     { to: "/eventos", label: "Eventos", icon: <CalendarRange /> },
     { to: "/loja", label: "Loja", icon: <Store /> },
     { to: "/saques", label: "Meus saques", icon: <HandCoins />, count: myOpen },
     { to: "/perfil", label: "Meu perfil", icon: <CircleUser /> },
+    // TASK-101: versão nova desde a última aberta. Abrir a página apaga o ponto.
+    { to: "/novidades", label: "Novidades", icon: <Newspaper />, dot: novidadesDot },
   ];
   const management = (
     [
@@ -195,6 +202,7 @@ export function AppShell() {
                 {item.count}
               </span>
             )}
+            {item.dot && <NewDot className="absolute top-2 left-1/2 ml-3" />}
           </NavLink>
         ))}
       </nav>
@@ -242,11 +250,22 @@ function NavGroup({ title, items, className }: { title: string; items: NavItem[]
                   {item.count}
                 </span>
               )}
+              {item.dot && <NewDot />}
             </NavLink>
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Ponto de novidade: discreto, com texto só para leitor de tela (TASK-101). */
+function NewDot({ className }: { className?: string }) {
+  return (
+    <>
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full bg-info", className)} data-testid="novidades-dot" />
+      <span className="sr-only">versão nova</span>
+    </>
   );
 }
 
