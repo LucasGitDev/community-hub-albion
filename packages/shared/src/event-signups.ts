@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { EventDto } from "./events.js";
 
 /**
  * Inscrição em evento por role, com lista de espera (TASK-022, Q27).
@@ -136,6 +137,21 @@ export type EventSignupLateInput = z.output<typeof eventSignupLateSchema>;
  * nas inscrições da espera: diz se aceitar agora cobra a taxa, para a tela avisar antes do clique (TASK-093).
  */
 export type EventSignupListItemDto = EventSignupDto & { chargeOnAccept?: boolean };
+
+/**
+ * Página de um evento (TASK-110): o que a tela desenha numa chamada só. Mesmo formato da listagem
+ * (`occupancy`, `mySignups`), para um evento; `signups` e `members` são a lista que quem olha já pode ver.
+ */
+export interface EventPageDto {
+  event: EventDto;
+  occupancy: EventOccupancyDto[];
+  mySignups: EventSignupDto[];
+  signups: EventSignupListItemDto[];
+  members: EventMemberDto[];
+}
+
+/** Recusa única da página do evento (TASK-110): id inválido, evento inexistente e sem acesso dão a mesma resposta. */
+export const EVENT_PAGE_NOT_FOUND = "Evento não encontrado ou sem acesso.";
 
 /** Quantas pessoas a busca de candidatos devolve no máximo (TASK-093). A lista é para achar alguém, não para navegar. */
 export const ADD_CANDIDATES_LIMIT = 10;
