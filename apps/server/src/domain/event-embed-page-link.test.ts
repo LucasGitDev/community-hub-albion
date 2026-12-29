@@ -49,19 +49,20 @@ describe("página do evento na mensagem do Discord (TASK-110, AC#2)", () => {
     expect(eventPageUrl(undefined, EVENT)).toBeNull();
   });
 
-  it("com 1 role: o botão de link vem primeiro, o título leva o link e as roles e o Sair continuam", () => {
+  it("com 1 role: as roles e o Sair vêm antes, o botão de link é o último, e o título leva o link", () => {
     const view = buildEventEmbed(input({ roles: [role({ slotId: TANK, name: "Tank" })] }));
     expect(view.titleUrl).toBe(PAGE);
     expect(view.buttons).toHaveLength(3);
-    expect(view.buttons[0]).toEqual({ url: PAGE, label: "Abrir no painel" });
-    expect(view.buttons[1]).toMatchObject({ customId: expect.stringContaining(TANK) });
-    expect(view.buttons.at(-1)).toMatchObject({ label: "Sair", style: "danger" });
+    expect(view.buttons[0]).toMatchObject({ customId: expect.stringContaining(TANK) });
+    expect(view.buttons[1]).toMatchObject({ label: "Sair", style: "danger" });
+    expect(view.buttons[2]).toEqual({ url: PAGE, label: "Abrir no painel" });
   });
 
-  it("com 23 roles o botão ainda cabe (23 + Sair + link = 25)", () => {
+  it("com 23 roles o botão ainda cabe e fica por último (23 + Sair + link = 25)", () => {
     const view = buildEventEmbed(input({ roles: manyRoles(23) }));
     expect(view.buttons).toHaveLength(MAX_MESSAGE_BUTTONS);
     expect(linkButtons(view)).toHaveLength(1);
+    expect(view.buttons.at(-1)).toEqual({ url: PAGE, label: "Abrir no painel" });
   });
 
   it("com 24 roles o botão de link não entra (24 + Sair já são 25), mas o título continua com o link", () => {
@@ -79,10 +80,10 @@ describe("página do evento na mensagem do Discord (TASK-110, AC#2)", () => {
     expect(archived.buttons).toEqual([{ url: PAGE, label: "Abrir no painel" }]);
   });
 
-  it("finalizado mantém as roles desligadas e põe o link na frente", () => {
+  it("finalizado mantém as roles e o Sair desligados, e o link fica por último", () => {
     const view = buildEventEmbed(input({ status: "finished" }));
-    expect(view.buttons[0]).toEqual({ url: PAGE, label: "Abrir no painel" });
-    expect(view.buttons.slice(1).every((b) => b.disabled === true)).toBe(true);
+    expect(view.buttons.at(-1)).toEqual({ url: PAGE, label: "Abrir no painel" });
+    expect(view.buttons.slice(0, -1).every((b) => b.disabled === true)).toBe(true);
   });
 
   it("sem link (PUBLIC_URL ausente ou http) a mensagem sai exatamente como antes", () => {
@@ -98,9 +99,9 @@ describe("página do evento na mensagem do Discord (TASK-110, AC#2)", () => {
   it("o payload do Discord leva o link como botão de link (estilo 5, sem custom_id) e o título com url", () => {
     const payload = toMessagePayload(buildEventEmbed(input({ roles: [role({ slotId: TANK, name: "Tank" })] })));
     expect(payload.embeds[0]).toMatchObject({ url: PAGE });
-    const first = payload.components[0]!.components[0]!;
-    expect(first).toEqual({ type: 2, style: 5, label: "Abrir no painel", url: PAGE });
-    expect(payload.components.flatMap((row) => row.components)).toHaveLength(3);
+    const all = payload.components.flatMap((row) => row.components);
+    expect(all).toHaveLength(3);
+    expect(all.at(-1)).toEqual({ type: 2, style: 5, label: "Abrir no painel", url: PAGE });
   });
 
   it("o payload nunca passa de 25 botões, com ou sem link", () => {
