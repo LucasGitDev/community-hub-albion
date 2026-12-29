@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Ban, Banknote, Check, CircleDashed, CloudOff, Download, Loader2, LogOut, MoreHorizontal, Receipt, RefreshCw, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, UserPlus, UserRoundX, Users } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router";
+import { Ban, Banknote, Check, CircleDashed, CloudOff, Download, Loader2, LogOut, MoreHorizontal, Receipt, RefreshCw, Search, ShieldBan, ShieldCheck, SlidersHorizontal, TriangleAlert, UserPlus, UserRoundX, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
   asSubject,
@@ -29,6 +30,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { prefillFromMember } from "@/lib/blacklist";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -64,7 +66,10 @@ function useDebounced<T>(value: T, delay = 300): T {
  * contagens dos chips, que saem do mesmo predicado SQL que monta a lista.
  */
 export function AdminMembers() {
-  const [search, setSearch] = useState("");
+  // `?busca=` vem do link da blacklist ("abrir o membro"): a lista já começa filtrada pelo nome dela.
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState(() => params.get("busca") ?? "");
   const [filter, setFilter] = useState<MemberFilter>("todos");
   const [page, setPage] = useState(1);
   const [importing, setImporting] = useState(false);
@@ -78,6 +83,8 @@ export function AdminMembers() {
   // Conferir o nick, editar nick/tag e as notas: admin e staff (TASK-047, G3).
   const canManage = ability.can("update", "MemberProfile");
   const canBan = ability.can("ban", "Ban");
+  // Adicionar à blacklist (TASK-114.02): a mesma regra da API, `manage` em Blacklist.
+  const canBlacklist = ability.can("read", "Blacklist");
   // Abrir saque no nome de outro (TASK-083, SS3): staff e admin. Membro comum não vê nem consegue.
   const canOpenWithdrawal = ability.can("createFor", "Withdrawal");
   // Importar do Discord continua exigindo `manage`/`all` na API: o botão fica escondido para a staff em
@@ -292,6 +299,10 @@ export function AdminMembers() {
                   onReferrals={() => setReferrals(m.id)}
                   canOpenWithdrawal={canOpenWithdrawal}
                   onWithdraw={() => setWithdrawing(m.id)}
+                  canBlacklist={canBlacklist}
+                  onBlacklist={() => {
+                    void navigate("/admin/blacklist", { state: { prefill: prefillFromMember(m) } });
+                  }}
                 />
               ))}
             </TableBody>
@@ -412,6 +423,9 @@ interface RowActions {
   /** Abrir saque pelo membro (TASK-083, SS3): só quem tem `createFor` em Withdrawal. */
   canOpenWithdrawal: boolean;
   onWithdraw: () => void;
+  /** Adicionar à blacklist a partir da linha (TASK-114.02): só quem gerencia a blacklist. */
+  canBlacklist: boolean;
+  onBlacklist: () => void;
 }
 
 function MemberRow({ member, ...actions }: { member: AdminMember } & RowActions) {
@@ -489,12 +503,14 @@ function MemberActions({
   canReadLedger,
   canReadReferrals,
   canOpenWithdrawal,
+  canBlacklist,
   onChecked,
   onManage,
   onBan,
   onStatement,
   onReferrals,
   onWithdraw,
+  onBlacklist,
 }: { member: AdminMember } & RowActions) {
   const [checking, setChecking] = useState(false);
   const name = member.gameNick || member.discordUsername;
@@ -521,7 +537,7 @@ function MemberActions({
     }
   }
 
-  const nothing = !canManage && !canReadLedger && !canReadReferrals && !canOpenWithdrawal && (!canBan || isSelf);
+  const nothing = !canManage && !canReadLedger && !canReadReferrals && !canOpenWithdrawal && !canBlacklist && (!canBan || isSelf);
   if (nothing) return <div className="flex justify-end text-xs text-muted-foreground">—</div>;
 
   return (
@@ -574,6 +590,13 @@ function MemberActions({
             <DropdownMenuItem onSelect={onReferrals}>
               <UserPlus />
               Ver as indicações
+            </DropdownMenuItem>
+          )}
+
+          {canBlacklist && (
+            <DropdownMenuItem onSelect={onBlacklist}>
+              <ShieldBan />
+              Adicionar à blacklist
             </DropdownMenuItem>
           )}
 
