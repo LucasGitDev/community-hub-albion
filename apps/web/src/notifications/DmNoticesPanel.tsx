@@ -18,13 +18,9 @@ export function DmNoticesPanel() {
   return (
     <Panel title="Avisos no privado" titleId="dm-notices">
       <div className="space-y-3 p-4 text-sm">
-        <p id={descId} className="text-muted-foreground">
-          Mensagem no seu privado do Discord quando a staff decide o seu saque (aprovado, recusado ou pago) e quando o seu pedido da loja muda de situação.
-        </p>
-
         {state.status === "loading" ? (
           <div className="flex items-center justify-between gap-3" aria-busy="true" aria-live="polite">
-            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-4 w-40" />
             <Skeleton className="h-6 w-11 rounded-full" />
           </div>
         ) : state.status === "error" ? (
@@ -36,19 +32,25 @@ export function DmNoticesPanel() {
           </div>
         ) : (
           <div className="flex items-center justify-between gap-3">
-            <span id={labelId} className="font-medium">
-              {state.enabled ? "Ligados" : "Desligados"}
-            </span>
+            <div className="min-w-0">
+              <span id={labelId} className="font-medium">
+                Receber avisos no privado
+              </span>
+              <span className="block text-xs text-muted-foreground" aria-live="polite">
+                {state.saving ? "Salvando…" : state.enabled ? "Ligados" : "Desligados"}
+              </span>
+            </div>
             <button
               type="button"
               role="switch"
               aria-checked={state.enabled}
               aria-labelledby={labelId}
               aria-describedby={descId}
-              disabled={state.saving}
-              onClick={() => void toggle(state.enabled)}
+              aria-disabled={state.saving || undefined}
+              onClick={() => void toggle(state.enabled, state.saving)}
               className={cn(
-                "press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none",
+                "press relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+                state.saving && "cursor-wait opacity-60",
                 state.enabled ? "border-primary bg-primary" : "border-input bg-muted",
               )}
             >
@@ -63,19 +65,18 @@ export function DmNoticesPanel() {
           </div>
         )}
 
-        {state.status === "ready" && state.saving ? (
-          <p className="text-xs text-muted-foreground" aria-live="polite">
-            Salvando…
-          </p>
-        ) : null}
+        <p id={descId} className="text-muted-foreground">
+          Mensagem no seu privado do Discord quando a staff decide o seu saque e quando o seu pedido da loja muda de situação.
+        </p>
+
         {state.status === "ready" && state.saveError ? (
           <p role="alert" className="text-xs text-destructive">
-            Não foi possível salvar: {state.saveError} A sua escolha voltou ao que estava.
+            {state.saveError.replace(/\.?$/, ".")} Sua escolha voltou ao que estava.
           </p>
         ) : null}
       </div>
       <p className="border-t px-4 py-3 text-xs text-muted-foreground">
-        Continua chegando mesmo desligado: o convite para entrar na call e as boas-vindas, porque são avisos de operação da guilda.
+        Continua chegando mesmo desligado: o convite para a call e as boas-vindas.
       </p>
     </Panel>
   );
