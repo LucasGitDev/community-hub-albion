@@ -21,6 +21,8 @@ COPY tsconfig.base.json turbo.json ./
 COPY apps apps
 COPY packages packages
 COPY assets assets
+# CHANGELOG.md da raiz: a página Novidades importa ele no build da web (TASK-101).
+COPY CHANGELOG.md ./
 RUN pnpm exec turbo run build --filter=@albion-hub/server... --filter=@albion-hub/web
 # Pacote do server só com dependências de produção e workspace deps compilados (dist + migrations).
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
