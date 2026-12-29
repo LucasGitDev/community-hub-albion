@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { getNickStatus, type DbHandle, type DiscordProfile, type NickRequest, type NickStatus } from "@albion-hub/db";
 import { officialNick, sameNick, validateNick } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
@@ -6,7 +6,15 @@ import type { RegisterNickOutcome } from "../domain/register-nick.js";
 import { AccountService } from "./account.service.js";
 import { NickCorrectionService } from "./nick-correction.service.js";
 import { OfficialNickService } from "./official-nick.service.js";
+import { ListenerSet, type Listener } from "./listener-set.js";
 import { NickRequestService } from "./nick-request.service.js";
+
+/** Pedido de nick gravado pelo registro (painel, `/registrar` ou modal). Emitido depois do commit. */
+export interface NickRegisteredEvent {
+  userId: string;
+  /** Nick que entrou no pedido (já com a grafia da consulta, quando achou). */
+  nick: string;
+}
 
 export type NickRegistrationResult =
   | Exclude<RegisterNickOutcome, { kind: "requested" }>
@@ -36,6 +44,9 @@ export function toRegisterOutcome(result: NickRegistrationResult): RegisterNickO
  */
 @Injectable()
 export class NickRegistrationService {
+  private readonly logger = new Logger(NickRegistrationService.name);
+  private readonly listeners = new ListenerSet<NickRegisteredEvent>(this.logger, "Listener de registro de nick");
+
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(OfficialNickService) private readonly official: OfficialNickService,
@@ -43,6 +54,11 @@ export class NickRegistrationService {
     @Inject(AccountService) private readonly accounts: AccountService,
     @Inject(NickCorrectionService) private readonly corrections: NickCorrectionService,
   ) {}
+
+  /** Registra um ouvinte do pedido gravado (aviso da blacklist, TASK-114.04). Retorna a função que o remove. */
+  onRegistered(listener: Listener<NickRegisteredEvent>): () => void {
+    return this.listeners.add(listener);
+  }
 
   async register(userId: string, input: unknown): Promise<NickRegistrationResult> {
     const parsed = validateNick(input);
@@ -72,6 +88,7 @@ export class NickRegistrationService {
       return { kind: "same_nick", gameNick: fixed.gameNick ?? status.gameNick };
     }
     const { request, created } = await this.requests.request(userId, result ? officialNick(nick, result) : nick);
+    await this.listeners.emit({ userId, nick: request.nick }, `registro ${userId}`);
     return { kind: "requested", created, request, status };
   }
 }
