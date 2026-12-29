@@ -1,4 +1,5 @@
 import {
+  attendancePrizeNotice,
   entryFeeLabel,
   eventCancelledText,
   eventJoinButtonId,
@@ -52,6 +53,8 @@ export interface EventEmbedRole {
   slots: number;
   confirmed: EventEmbedMember[];
   waitlist: EventEmbedMember[];
+  /** Prêmio em Buffunfa da role (TASK-090); ausente ou zero = não paga, e não aparece. */
+  buffunfaValue?: bigint;
 }
 
 export interface EventEmbedInput {
@@ -119,13 +122,23 @@ function roleGuideField(input: EventEmbedInput): EmbedField | null {
   return { name: "O que cada role faz", value: lines(described.map((r) => `**${r.name}** — ${truncate(r.description!, ROLE_GUIDE_DESCRIPTION_MAX)}`), "—") };
 }
 
+/** Teto do nome de um campo no Discord. */
+const FIELD_NAME_MAX = 256;
+
+/** " · 40 BUF" quando a role paga; vazio quando não paga. O prêmio nunca é cortado: quem encolhe é o nome. */
+const prizeSuffix = (value: bigint | undefined): string => ((value ?? 0n) > 0n ? ` · ${formatAmount(value!, "buffunfa")}` : "");
+
 /** Quem ficou em cada role e quem está na espera: a lista do evento, sem nenhuma ação. */
 function roleFields(input: EventEmbedInput): EmbedField[] {
-  const fields: EmbedField[] = input.roles.map((role) => ({
-    name: `${role.name} (${role.confirmed.length}/${role.slots})`,
-    value: lines(role.confirmed.map(member), freeSlots({ slots: role.slots, confirmed: role.confirmed.length }) > 0 ? "Vaga livre" : "—"),
-    inline: true,
-  }));
+  const fields: EmbedField[] = input.roles.map((role) => {
+    const count = ` (${role.confirmed.length}/${role.slots})`;
+    const prize = prizeSuffix(role.buffunfaValue);
+    return {
+      name: `${truncate(role.name, Math.max(1, FIELD_NAME_MAX - count.length - prize.length))}${count}${prize}`,
+      value: lines(role.confirmed.map(member), freeSlots({ slots: role.slots, confirmed: role.confirmed.length }) > 0 ? "Vaga livre" : "—"),
+      inline: true,
+    };
+  });
   const waiting = input.roles.flatMap((role) => role.waitlist.map((m, i) => `${i + 1}. ${member(m)} — ${role.name}`));
   if (waiting.length > 0) fields.push({ name: "Lista de espera", value: lines(waiting, "—") });
   if (input.roles.length === 0) fields.push({ name: "Roles", value: "Esse evento não tem nenhuma role configurada." });
@@ -137,7 +150,32 @@ function pushRoleFields(fields: EmbedField[], input: EventEmbedInput): void {
   const guide = roleGuideField(input);
   const list = roleFields(input);
   if (guide && fields.length + list.length < MAX_EMBED_FIELDS) fields.push(guide);
-  fields.push(...list);
+  fields.push(...foldRoleFields(list, MAX_EMBED_FIELDS - fields.length));
+}
+
+/**
+ * Template pode ter até 30 roles e o Discord aceita 25 campos. Se as roles não cabem, as que sobram
+ * vão para um campo só, com o nome e o prêmio de cada uma: nenhuma role some do embed.
+ */
+function foldRoleFields(list: EmbedField[], room: number): EmbedField[] {
+  if (list.length <= room) return list;
+  const kept = list.slice(0, room - 1);
+  const rest = list.slice(room - 1);
+  return [...kept, { name: "Mais roles", value: lines(rest.map((f) => `**${f.name}**\n${f.value}`), "—") }];
+}
+
+/**
+ * Campo "Evento": Template, início, taxa e, quando alguma role paga, a condição de presença. Fica no
+ * mesmo campo para não gastar um dos 25 campos. Cancelado não mostra a condição (`showPrize` falso).
+ */
+function eventField(input: EventEmbedInput, showPrize: boolean): EmbedField {
+  const header = [
+    input.templateName ? `Template: ${input.templateName}` : null,
+    input.startsAt ? `Início: ${when(input.startsAt)}` : "Sem horário marcado",
+    input.entryFee && input.entryFee > NO_ENTRY_FEE ? entryFeeLabel(input.entryFee) : null,
+  ].filter(Boolean);
+  const paysPrize = input.roles.some((r) => (r.buffunfaValue ?? 0n) > 0n);
+  return { name: "Evento", value: [header.join(" · "), showPrize && paysPrize ? attendancePrizeNotice() : null].filter(Boolean).join("\n") };
 }
 
 function archivedFields(base: EmbedField[], input: EventEmbedInput): EmbedField[] {
@@ -150,13 +188,7 @@ export function buildEventEmbed(input: EventEmbedInput): EmbedView {
   const open = input.status === "open";
   const cancelled = input.status === "cancelled";
   const archived = input.status === "archived";
-  const fields: EmbedField[] = [];
-  const header = [
-    input.templateName ? `Template: ${input.templateName}` : null,
-    input.startsAt ? `Início: ${when(input.startsAt)}` : "Sem horário marcado",
-    input.entryFee && input.entryFee > NO_ENTRY_FEE ? entryFeeLabel(input.entryFee) : null,
-  ].filter(Boolean);
-  fields.push({ name: "Evento", value: header.join(" · ") });
+  const fields: EmbedField[] = [eventField(input, !cancelled)];
   if (cancelled)
     return {
       title: eventTitle(input),
