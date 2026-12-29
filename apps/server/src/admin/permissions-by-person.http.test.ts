@@ -345,4 +345,17 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
     expect(byId.get(soCaller.id)).toBe(false);
     expect(byId.get(boss.id)).toBe(true);
   });
+
+  it("TASK-052.03: listas de pessoas trazem as capacidades de cada um, e a marca sai ao ajustar o conjunto", async () => {
+    const boss = await session(["admin"]);
+    const alvo = await session(["staff"]);
+    await setCapabilities(boss, alvo.id, ["members:view"]);
+    const users = (await http().get("/api/admin/users").set("Cookie", boss.cookie)).body.users as { id: string; roles: string[]; capabilities: string[] }[];
+    const linha = users.find((u) => u.id === alvo.id)!;
+    expect(linha.capabilities).toEqual(["members:view"]);
+    expect(linha.roles).toEqual(["member"]);
+    const [quem] = await handle.db.select().from(schema.users).where(eq(schema.users.id, alvo.id));
+    const membros = (await http().get("/api/admin/members").query({ search: quem!.discordUsername }).set("Cookie", boss.cookie)).body.members as { id: string; capabilities: string[] }[];
+    expect(membros.find((m) => m.id === alvo.id)!.capabilities).toEqual(["members:view"]);
+  });
 });

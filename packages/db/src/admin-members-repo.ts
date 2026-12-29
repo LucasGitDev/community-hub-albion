@@ -4,7 +4,7 @@ import type { Database } from "./client.js";
 import { alias } from "drizzle-orm/pg-core";
 import { protectedUserIds } from "./capabilities-repo.js";
 import { memberNick } from "./member-nick.js";
-import { roleEnum, userRoles, users } from "./schema.js";
+import { roleEnum, userCapabilities, userRoles, users } from "./schema.js";
 
 /** Uma linha da tabela de membros do admin (TASK-043, AC#1/AC#2). */
 export interface AdminMember {
@@ -15,6 +15,8 @@ export interface AdminMember {
   gameNick: string | null;
   guildTag: string | null;
   roles: Role[];
+  /** Capacidades gravadas (TASK-052.03, AC9): o painel mostra "Staff, ajustado" ou "N permissões" a partir delas. */
+  capabilities: string[];
   /**
    * Alvo protegido de banir e desbanir (TASK-052.02, PF9): admin, ou com capacidade fora do conjunto Caller.
    * A tela usa isto no lugar de olhar papel: quem não é admin não vê o botão de banir protegido.
@@ -164,10 +166,15 @@ export async function listAdminMembers(db: Database, query: AdminMembersQuery): 
   const rolesByUser = new Map<string, Role[]>();
   for (const { userId, role } of roleRows) rolesByUser.set(userId, [...(rolesByUser.get(userId) ?? []), role]);
 
+  const capRows = ids.length > 0 ? await db.select({ userId: userCapabilities.userId, capability: userCapabilities.capability }).from(userCapabilities).where(inArray(userCapabilities.userId, ids)) : [];
+  const capsByUser = new Map<string, string[]>();
+  for (const { userId, capability } of capRows) capsByUser.set(userId, [...(capsByUser.get(userId) ?? []), capability].sort());
+
   const protectedIds = await protectedUserIds(db, ids);
   const members = rows.map(({ albionStatus, albionPlayerId, albionGuildName, albionCheckedAt, bannedAt, banReason, bannedByName, ...user }) => ({
     ...user,
     roles: (rolesByUser.get(user.id) ?? []).sort((a, b) => order.indexOf(a) - order.indexOf(b)),
+    capabilities: capsByUser.get(user.id) ?? [],
     protected: protectedIds.has(user.id),
     albion: { status: albionStatus, playerId: albionPlayerId, guildName: albionGuildName, checkedAt: albionCheckedAt },
     ban: bannedAt ? { bannedAt, reason: banReason ?? "", byName: bannedByName } : null,
