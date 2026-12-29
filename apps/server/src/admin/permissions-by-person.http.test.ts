@@ -203,6 +203,29 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
     expect(pendente.status).not.toBe(403);
   });
 
+  it("withdrawals:open abre o saque, mas não lê a fila nem o saque de outra pessoa", async () => {
+    const boss = await session(["admin"]);
+    const abridor = await session();
+    const dono = await session();
+    await setCapabilities(boss, abridor.id, ["withdrawals:open", "members:view"]);
+    await insertLedgerEntry(handle.db, { currency: "silver", userId: dono.id, amount: 1_000n, kind: "adjustment", memo: "saldo para sacar" });
+    const aberto = await http()
+      .post("/api/withdrawals")
+      .set("Cookie", abridor.cookie)
+      .set("Origin", PUBLIC_URL)
+      .send({ userId: dono.id, amount: "10", reason: "pediu no Discord", paidInGame: false });
+    expect(aberto.status).toBe(201);
+
+    const fila = await http().get("/api/withdrawals").set("Cookie", abridor.cookie);
+    expect(fila.status).toBe(200);
+    expect(fila.body).toEqual({ withdrawals: [], balances: {} });
+    expect((await http().get(`/api/withdrawals?userId=${dono.id}`).set("Cookie", abridor.cookie)).status).toBe(403);
+    expect((await http().get(`/api/withdrawals/${aberto.body.id}`).set("Cookie", abridor.cookie)).status).toBe(404);
+
+    await setCapabilities(boss, abridor.id, ["withdrawals:approve"]);
+    expect((await http().get(`/api/withdrawals/${aberto.body.id}`).set("Cookie", abridor.cookie)).status).toBe(200);
+  });
+
   it("item 10: o extrato da guilda exige wallets:view; withdrawals:open sozinho não basta", async () => {
     const boss = await session(["admin"]);
     const pessoa = await session();

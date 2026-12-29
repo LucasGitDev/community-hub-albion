@@ -131,7 +131,8 @@ export const CAPABILITIES = catalog(
     help: "Vê o saldo de um membro e abre um saque no nome dele. Se o saque já for marcado como pago no jogo, também precisa de Pagar saques.",
     grant: (can) => {
       can("read", "Wallet");
-      can(["read", "createFor"], "Withdrawal");
+      // Sem `read` de `Withdrawal`: abrir um saque não mostra a fila, com as notas e os saques dos outros.
+      can("createFor", "Withdrawal");
     },
     requires: ["members:view"],
   },
