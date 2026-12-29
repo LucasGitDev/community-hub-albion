@@ -7,6 +7,7 @@ import { DISCORD_GUILD_MEMBERS_GATEWAY, DiscordJsGuildMembersGateway } from "./d
 import { BUFFUNFA_EMOJI_FILE, BUFFUNFA_EMOJI_GATEWAY, BUFFUNFA_EMOJI_ID, BuffunfaEmojiService, DiscordJsGuildEmojiGateway } from "./buffunfa-emoji.service.js";
 import { DISCORD_MEMBER_ROLE_ID, DiscordMemberSync } from "./discord-member-sync.service.js";
 import { DiscordNickSync } from "./discord-nick-sync.js";
+import { NICK_CORRECTION_SYNC } from "../members/nick-correction-sync.token.js";
 import { NickSyncRetryService } from "./nick-sync-retry.service.js";
 import { NICK_SYNC_RETRIER } from "../members/nick-sync-retrier.token.js";
 import { DiscordMemberImportService } from "../members/discord-member-import.service.js";
@@ -106,6 +107,8 @@ export class BotModule {
         { provide: DISCORD_GUILD_GATEWAY, useClass: DiscordJsGuildGateway },
         { provide: DISCORD_MEMBER_ROLE_ID, useValue: env.DISCORD_MEMBER_ROLE_ID },
         DiscordNickSync,
+        // TASK-118: a correção de grafia (módulo de membros) aplica o apelido pelo mesmo caminho e fila da aprovação.
+        { provide: NICK_CORRECTION_SYNC, useExisting: DiscordNickSync },
         DiscordMemberSync,
         // TASK-106: nova tentativa de apelido e cargo recusados (a rota da staff recebe este serviço, travado no teste de fiação).
         NickSyncRetryService,
@@ -172,7 +175,7 @@ export class BotModule {
       // EVENT_SUMMONER sai daqui para o endpoint do painel (TASK-087) chamar o mesmo serviço do menu da call.
       // DISCORD_GUILD_GATEWAY sai daqui para o banimento (TASK-113) tirar cargos. Antes ele não era exportado:
       // o AuthModule recebia null em silêncio e o cargo Membro nunca saía em produção.
-      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, NICK_SYNC_RETRIER, BuffunfaEmojiService, EVENT_SUMMONER, MEMBER_ACCESS_HOOK, BLACKLIST_MURAL],
+      exports: [DiscordMemberImportService, MEMBER_IMPORTER, DISCORD_GUILD_MEMBERS_GATEWAY, DISCORD_GUILD_GATEWAY, NICK_SYNC_RETRIER, NICK_CORRECTION_SYNC, BuffunfaEmojiService, EVENT_SUMMONER, MEMBER_ACCESS_HOOK, BLACKLIST_MURAL],
     };
   }
 }

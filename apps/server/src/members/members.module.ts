@@ -10,6 +10,7 @@ import { AccountService } from "./account.service.js";
 import { AlbionCheckService } from "./albion-check.service.js";
 import { NickDecisionService } from "./nick-decision.service.js";
 import { NickRegistrationService } from "./nick-registration.service.js";
+import { NickCorrectionService } from "./nick-correction.service.js";
 import { NickRequestService } from "./nick-request.service.js";
 import { OfficialNickService } from "./official-nick.service.js";
 import { ReferralService } from "./referral.service.js";
@@ -27,6 +28,7 @@ export class MembersModule {
       providers: [{ provide: AUTH_ENV, useValue: env }, SessionService, AuthorizeGuard, SameOriginGuard,
         AccountService,
         AlbionCheckService,
+        NickCorrectionService,
         NickDecisionService,
         NickRequestService,
         NickRegistrationService,
@@ -37,7 +39,7 @@ export class MembersModule {
             onUnavailable: (reason) => new Logger("AlbionPlayerLookup").warn(`API do Albion indisponível: ${reason}`),
           }) },
       ],
-      exports: [AccountService, AlbionCheckService, NickDecisionService, NickRequestService, NickRegistrationService, OfficialNickService, ReferralService, ALBION_PLAYER_LOOKUP],
+      exports: [AccountService, AlbionCheckService, NickCorrectionService, NickDecisionService, NickRequestService, NickRegistrationService, OfficialNickService, ReferralService, ALBION_PLAYER_LOOKUP],
     };
   }
 }

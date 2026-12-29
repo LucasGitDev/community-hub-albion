@@ -238,6 +238,28 @@ describe.skipIf(!baseUrl)("gestão de membro do admin (TASK-045)", () => {
     expect((await notes(boss.cookie, alvo.id)).body.notes).toHaveLength(1);
   });
 
+  it("edição pela staff grava a grafia do jogo quando a consulta confirma o nick (TASK-118, item 4)", async () => {
+    const boss = await session("450000000000000060", "chefe-grafia", ["admin"]);
+    const alvo = await session("450000000000000061", "alvo-grafia");
+    albion.result = { status: "found", region: "americas", playerId: "p-7", name: "GrafiaJogo", guildName: null, checkedAt: "2026-09-16T10:00:00.000Z" };
+
+    const res = await patch(boss.cookie, alvo.id, { nick: "grafiajogo", guildTag: "GENE" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ nick: "GrafiaJogo", guildTag: "GENE" });
+    const [row] = await handle.db.select().from(schema.users).where(eq(schema.users.id, alvo.id));
+    expect(row!.gameNick).toBe("GrafiaJogo");
+  });
+
+  it("edição pela staff sem confirmação da API grava o nick digitado", async () => {
+    const boss = await session("450000000000000062", "chefe-digitado", ["admin"]);
+    const alvo = await session("450000000000000063", "alvo-digitado");
+    albion.result = { status: "unavailable", region: "americas", checkedAt: "2026-09-16T10:00:00.000Z" };
+
+    const res = await patch(boss.cookie, alvo.id, { nick: "DigitoNick", guildTag: "GENE" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ nick: "DigitoNick" });
+  });
+
   it("recusa nick e tag fora do formato, usuário inexistente e nick de outro membro (AC#2)", async () => {
     const boss = await session("450000000000000032", "chefe-valida", ["admin"]);
     const alvo = await session("450000000000000033", "alvo-valida");

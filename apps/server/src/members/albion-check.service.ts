@@ -3,6 +3,7 @@ import { getAdminMemberProfile, setAlbionCheck, type DbHandle } from "@albion-hu
 import { DB_HANDLE } from "../db/db.module.js";
 import type { AlbionPlayerLookup } from "../domain/albion-lookup.js";
 import { ALBION_PLAYER_LOOKUP } from "./albion-lookup.token.js";
+import { NickCorrectionService } from "./nick-correction.service.js";
 
 /** O bloco `albion` do membro, no mesmo formato da listagem: a tela troca a linha sem recarregar nada. */
 export interface AlbionCheckDto {
@@ -25,9 +26,14 @@ export class AlbionCheckService {
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Optional() @Inject(ALBION_PLAYER_LOOKUP) private readonly albion: AlbionPlayerLookup | null = null,
+    @Inject(NickCorrectionService) private readonly corrections: NickCorrectionService,
   ) {}
 
-  async recheck(userId: string): Promise<AlbionCheckDto> {
+  /**
+   * `actorUserId`: quem pediu a conferência (null = manutenção). Se o Albion achou o jogador com outra grafia, o nick
+   * vigente é corrigido (TASK-118, item 6) e volta na resposta, para a tela atualizar a linha.
+   */
+  async recheck(userId: string, actorUserId: string | null = null): Promise<{ albion: AlbionCheckDto; gameNick: string | null }> {
     const member = await getAdminMemberProfile(this.handle.db, userId);
     if (!member) throw new NotFoundException("Usuário não encontrado.");
     if (!member.gameNick) throw new BadRequestException("Esse membro ainda não tem nick registrado: não há o que conferir no Albion.");
@@ -44,6 +50,7 @@ export class AlbionCheckService {
       checkedAt,
     };
     await setAlbionCheck(this.handle.db, userId, check);
-    return { ...check, checkedAt: checkedAt.toISOString() };
+    const correction = await this.corrections.correct(userId, result, actorUserId);
+    return { albion: { ...check, checkedAt: checkedAt.toISOString() }, gameNick: correction.gameNick };
   }
 }

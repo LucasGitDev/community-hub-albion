@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { importDiscordMember, setAlbionCheck, type AlbionCheck, type DbHandle } from "@albion-hub/db";
-import type { AlbionLookupResult } from "@albion-hub/shared";
+import { officialNick, type AlbionLookupResult } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { DISCORD_GUILD_MEMBERS_GATEWAY, type DiscordGuildMembersGateway } from "../bot/discord-guild-members.gateway.js";
 import type { AlbionPlayerLookup } from "../domain/albion-lookup.js";
@@ -15,8 +15,9 @@ import { ALBION_PLAYER_LOOKUP } from "./albion-lookup.token.js";
  * Uma transação por membro (repo do db), então apelido ruim de um não derruba os outros. Idempotente: rodar de novo
  * não duplica conta e nunca sobrescreve nick já aprovado no painel (AC#4).
  *
- * Albion (AC#7): uma consulta por nick **único**, pelo serviço já cacheado da TASK-016. `unavailable` e `disabled`
- * não são conflito: o import continua e a staff revê depois pelo `albion_checked_at`.
+ * Albion (AC#7): uma consulta por nick **único**, feita uma vez e reaproveitada: a grafia oficial (TASK-118, item 4)
+ * sai dela, e a conferência gravada também. `unavailable` e `disabled` não são conflito: o import continua e a staff
+ * revê depois pelo `albion_checked_at`.
  */
 @Injectable()
 export class DiscordMemberImportService {
@@ -32,8 +33,10 @@ export class DiscordMemberImportService {
   async import(): Promise<MemberImportSummary> {
     const summary = emptyImportSummary();
     const guildMembers = await this.members.listMembers();
-    /** nick (sem caixa) → usuários importados com ele: consulta o Albion uma vez por nick. */
+    /** nick (sem caixa) → usuários importados com ele: a conferência é gravada uma vez por nick. */
     const byNick = new Map<string, { nick: string; userIds: string[] }>();
+    /** Consultas desta importação, por nick sem caixa (null = a consulta lançou). */
+    const consulted = new Map<string, AlbionLookupResult | null>();
 
     for (const member of guildMembers) {
       const plan = planMemberImport(member, this.memberRoleId);
@@ -46,16 +49,18 @@ export class DiscordMemberImportService {
         continue;
       }
       try {
+        // Grafia do jogo quando a consulta confirma o nick (TASK-118, item 4). Sem confirmação, o nick do Discord.
+        const nick = officialNick(plan.nick, (await this.consultOnce(plan.nick, consulted)) ?? { status: "disabled" });
         const result = await importDiscordMember(this.handle.db, {
           profile: { discordId: member.discordId, discordUsername: member.username, displayName: member.globalName, avatar: member.avatar },
           guildTag: plan.guildTag,
-          nick: plan.nick,
+          nick,
         });
         if (result.created) summary.created++;
         else if (result.nickApplied || result.roleGranted || result.guildTagChanged) summary.updated++;
         else summary.skipped++;
-        const key = (result.keptNick ?? plan.nick).toLowerCase();
-        const entry = byNick.get(key) ?? { nick: result.keptNick ?? plan.nick, userIds: [] };
+        const key = (result.keptNick ?? nick).toLowerCase();
+        const entry = byNick.get(key) ?? { nick: result.keptNick ?? nick, userIds: [] };
         entry.userIds.push(result.userId);
         byNick.set(key, entry);
       } catch (error) {
@@ -65,18 +70,30 @@ export class DiscordMemberImportService {
       }
     }
 
-    await this.checkAlbion(byNick, summary);
+    await this.checkAlbion(byNick, consulted, summary);
     return summary;
   }
 
-  /** Confere cada nick único no Albion e persiste o resultado. Nunca lança: a consulta é ajuda, não requisito. */
-  private async checkAlbion(byNick: Map<string, { nick: string; userIds: string[] }>, summary: MemberImportSummary): Promise<void> {
+  /** Consulta um nick uma vez por importação. Sem prazo: o import espera o Albion como antes. null = a consulta lançou. */
+  private async consultOnce(nick: string, consulted: Map<string, AlbionLookupResult | null>): Promise<AlbionLookupResult | null> {
+    const key = nick.toLowerCase();
+    if (consulted.has(key)) return consulted.get(key) ?? null;
+    let result: AlbionLookupResult | null;
+    try {
+      result = await this.albion.lookup(nick);
+    } catch (error) {
+      this.logger.warn(`Consulta Albion de ${nick} falhou: ${String(error)}`);
+      result = null;
+    }
+    consulted.set(key, result);
+    return result;
+  }
+
+  /** Grava a conferência de cada nick único. Nunca lança: a consulta é ajuda, não requisito. */
+  private async checkAlbion(byNick: Map<string, { nick: string; userIds: string[] }>, consulted: Map<string, AlbionLookupResult | null>, summary: MemberImportSummary): Promise<void> {
     for (const { nick, userIds } of byNick.values()) {
-      let result: AlbionLookupResult;
-      try {
-        result = await this.albion.lookup(nick);
-      } catch (error) {
-        this.logger.warn(`Consulta Albion de ${nick} falhou: ${String(error)}`);
+      const result = await this.consultOnce(nick, consulted);
+      if (!result) {
         summary.albion.unavailable += userIds.length;
         continue;
       }

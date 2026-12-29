@@ -155,6 +155,17 @@ describe.skipIf(!baseUrl)("DiscordMemberImportService (TASK-042, Postgres real +
     expect(await getImportedMember(handle.db, b.discordId)).toMatchObject({ albionStatus: "not_found", albionPlayerId: null });
   });
 
+  it("grava a grafia oficial do nick quando a consulta confirma, uma consulta por nick (TASK-118, item 4)", async () => {
+    const m = member("[GENEI] item4import");
+    albion.lookup.mockResolvedValue({ status: "found", region: "americas", playerId: "p4", name: "Item4Import", guildName: "Genei", checkedAt: CHECKED_AT });
+    gateway.listMembers.mockResolvedValue([m]);
+
+    const summary = await service.import();
+    expect(summary).toMatchObject({ created: 1, conflicts: [] });
+    expect(await getImportedMember(handle.db, m.discordId)).toMatchObject({ gameNick: "Item4Import", albionStatus: "found" });
+    expect(albion.lookup.mock.calls.map(([nick]) => nick)).toEqual(["item4import"]);
+  });
+
   it("Albion indisponível não é conflito: o membro entra igual (AC#7)", async () => {
     const m = member("[GENEI] SemApi");
     albion.lookup.mockResolvedValue({ status: "unavailable", region: "americas", checkedAt: CHECKED_AT });
