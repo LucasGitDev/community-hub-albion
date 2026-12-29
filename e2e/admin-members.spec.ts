@@ -234,12 +234,12 @@ test("staff usa as quatro capacidades da gestão de usuários (TASK-047 AC#1)", 
 test("staff não alcança a tela de papéis nem a API de papéis (TASK-047 AC#2)", async ({ page }) => {
   const staff = await login(page, "77000000000000302", "adm-staff-papel", ["staff"]);
 
-  // O menu de gestão mostra "Membros do painel" e não mostra "Papéis".
+  // O menu de gestão mostra "Membros do painel" e não mostra "Acessos" (a tela que trocou Papéis, TASK-052.03).
   await page.goto("/admin/membros");
   await expect(page.getByRole("link", { name: "Membros do painel" }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Papéis", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Acessos", exact: true })).toHaveCount(0);
 
-  // Digitar a URL na mão também não entra.
+  // Digitar a URL na mão também não entra (o endereço antigo redireciona para Acessos, que confere a mesma regra).
   await page.goto("/admin/papeis");
   await expect(page.getByRole("heading", { name: "Acesso negado" })).toBeVisible();
   await snap(page, "staff-papeis-negado");

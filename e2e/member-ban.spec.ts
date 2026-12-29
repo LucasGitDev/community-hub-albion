@@ -172,7 +172,7 @@ test("staff bane pela mesma tela, sem ganhar as ações de admin (AC#1, AC#2)", 
   const row = page.getByRole("row").filter({ hasText: `@${u("ban-staff-alvo")}` });
   // Gerenciar a ficha do membro passou a ser da staff na TASK-047 (G3); o que continua fora é papel.
   await expectRowActionCount(page, row, "Gerenciar nick, tag e notas", 1);
-  await expect(page.getByRole("link", { name: "Papéis", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Acessos", exact: true })).toHaveCount(0);
   // E a staff não vê a ação em quem ela não pode banir: outro staff ou um admin.
   await page.getByLabel("Buscar por nick ou usuário do Discord").fill(u("ban-staffer"));
   await expectRowActionCount(page, page.getByRole("row").filter({ hasText: `@${u("ban-staffer")}` }), "Banir", 0);
