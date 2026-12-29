@@ -67,6 +67,7 @@ for (const tema of ["claro", "escuro"] as const) {
       await expect(caixa(page, /^Pagar saques/)).toBeChecked();
       await caixa(page, /^Pagar saques/).uncheck();
       await expect(page.getByRole("region", { name: "Mudanças pendentes" })).toContainText("17 entram, 0 saem");
+      await foto(page, "barra-de-salvar", tema);
       await page.getByRole("button", { name: "Salvar" }).click();
       await expect(page.getByText(`Permissões de ${alvo} salvas`)).toBeVisible();
       // Sem a caixa, o conjunto não está inteiro: a marca Staff sai e o resumo é a contagem (AC9).
@@ -221,6 +222,8 @@ for (const tema of ["claro", "escuro"] as const) {
     test("busca vazia diz que ninguém bate e deixa limpar (AC1)", async ({ page }) => {
       await quem(page, t + "26", u("acc-busca"), ["admin"]);
       await page.goto("/admin/acessos");
+      await expect(page.getByRole("link", { name: new RegExp(`@${u("acc-busca")}`) })).toBeVisible();
+      await foto(page, "lista", tema);
       await page.getByLabel("Buscar pessoa por nick ou usuário do Discord").fill("zzz-sem-ninguem-" + RUN);
       await expect(page.getByText(/^Ninguém com/)).toBeVisible();
       await foto(page, "vazio-busca", tema);
