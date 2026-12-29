@@ -186,12 +186,12 @@ export function RoleButton({
  * de inscrição. Fica fechado porque quem já sabe a role só quer clicar; `details` abre no toque e no
  * teclado, então funciona no celular — que é onde a galera se inscreve — sem depender de hover.
  */
-export function RoleGuide({ roles }: { roles: readonly RoleView[] }) {
+export function RoleGuide({ roles, summaryClassName }: { roles: readonly RoleView[]; summaryClassName?: string }) {
   const described = roles.filter((r) => r.description);
   if (described.length === 0) return null;
   return (
     <details className="group mt-2">
-      <summary className="inline-flex w-fit cursor-pointer list-none items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+      <summary className={cn("inline-flex w-fit cursor-pointer list-none items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none", summaryClassName)}>
         <ChevronRight className="size-3.5 transition-transform duration-150 ease-out group-open:rotate-90" aria-hidden />
         O que cada role faz
       </summary>

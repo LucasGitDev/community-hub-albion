@@ -11,22 +11,37 @@ import { useWallet } from "@/api/WalletProvider";
 import { useCurrentUser } from "@/auth/AuthProvider";
 import { EmptyState, Panel, Pill } from "@/components/display";
 import { EntryFeePill, EventArchivedNote, EventCancelledNote, EventCode, EventStatusPill, Freshness } from "@/components/events";
-import { MissingBuffunfa, RoleButton, RoleGuide, RoleScore } from "@/components/event-row";
+import { MissingBuffunfa, RoleGuide } from "@/components/event-row";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/format";
 import { canJoinEvent, eventPagePath, missingBuffunfaFor, mySignupFor, mySignupLabel, nickOf, relativeStart, roleViews, type RoleView } from "@/lib/events";
+import { cn } from "@/lib/utils";
 
 /** O que a API devolve: a página, ou "não existe / sem acesso" (a mesma resposta para os dois). */
 type PageLoad = { found: true; page: EventPageDto } | { found: false };
 
+/** Toque de 44px no celular (o padrão do repositório: `h-11 sm:h-8`); no computador o controle segue compacto. */
+const TOUCH = "h-11 sm:h-8";
+/** Mesmo toque para textos clicáveis (voltar, resumo do guia): a área de toque é o que tem 44px. */
+const TOUCH_TEXT = "min-h-11 sm:min-h-0";
+
+/** Para de consultar quando a página já disse que não existe: não há o que atualizar. Fora da tela, sem estado. */
+const isFinal = (load: PageLoad) => !load.found;
+
 /**
- * Página própria de um evento (TASK-110). Ordem da tela: o que é, quando, estou dentro?, e só depois as roles.
- * As ações (entrar, trocar, sair) e as recusas são as da lista, pelos mesmos componentes e pelo mesmo hook.
+ * Página própria de um evento (TASK-110). A ordem do DOM é a ordem no celular: título, "Minha situação",
+ * "Roles" e "Quando e quem". No computador a grade põe "Roles" do lado. As ações (entrar, trocar, sair)
+ * e as recusas são as da lista, pelo mesmo hook.
  */
 export function EventPage() {
   const { id = "" } = useParams();
+  // `key` por evento: trocar de endereço não reaproveita o resultado do anterior (nem um 404 velho).
+  return <EventPageView key={id} id={id} />;
+}
+
+function EventPageView({ id }: { id: string }) {
   const load = useCallback(
     (): Promise<PageLoad> =>
       api.fetchEventPage(id).then(
@@ -38,7 +53,7 @@ export function EventPage() {
       ),
     [id],
   );
-  const { data, error, updatedAt, loading, refresh } = usePoll<PageLoad>(load, "Erro ao carregar o evento");
+  const { data, error, updatedAt, loading, refresh } = usePoll<PageLoad>(load, "Erro ao carregar o evento", { done: isFinal });
   const { busy, join, leave } = useEventActions(refresh);
   const wallet = useWallet();
   const buffunfa = wallet.balances?.buffunfa ?? null;
@@ -48,7 +63,10 @@ export function EventPage() {
 
   return (
     <>
-      <Link to="/eventos" className="mb-3 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+      <Link
+        to="/eventos"
+        className={cn("mb-3 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none", TOUCH_TEXT)}
+      >
         <ArrowLeft className="size-4" aria-hidden />
         Eventos
       </Link>
@@ -56,13 +74,18 @@ export function EventPage() {
       {error && !data && (
         <div role="alert" className="mb-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
           {error}
-          <Button variant="outline" className="mt-3 block" onClick={refresh}>
+          <Button variant="outline" className="mt-3 block h-11 sm:h-8" onClick={refresh}>
             Tentar de novo
           </Button>
         </div>
       )}
 
-      {loading && <Skeleton className="h-64 w-full" aria-label="Carregando evento…" />}
+      {loading && (
+        <div role="status">
+          <Skeleton className="h-64 w-full" />
+          <span className="sr-only">Carregando evento…</span>
+        </div>
+      )}
 
       {data?.found && (
         <EventView
@@ -110,7 +133,7 @@ function EventView({
 
   return (
     <>
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <header className="mb-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-x-6">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <EventCode code={event.code} className="text-sm text-muted-foreground" />
@@ -118,13 +141,26 @@ function EventView({
             <EntryFeePill entryFee={entryFee} />
           </div>
           <h1 className="mt-1 text-2xl font-semibold break-words">{event.name}</h1>
-          {event.description && <p className="mt-1 max-w-prose text-sm text-muted-foreground">{event.description}</p>}
+          {/* O início fica logo abaixo do título, em qualquer largura: é o que a pessoa procura antes de tudo. */}
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+            <CalendarClock className="size-3.5" aria-hidden />
+            {event.startsAt ? (
+              <>
+                <span className="num text-foreground">{formatDateTime(event.startsAt)}</span>
+                <span>· {relativeStart(event.startsAt, updatedAt ?? 0)}</span>
+                <span className="text-xs">(horário de Brasília)</span>
+              </>
+            ) : (
+              <span>Sem horário marcado</span>
+            )}
+          </p>
+          {event.description && <p className="mt-2 max-w-prose text-sm text-muted-foreground">{event.description}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Freshness updatedAt={updatedAt} error={error} />
           <CopyLink eventId={event.id} />
           {canManage && (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className={TOUCH}>
               <Link to="/staff/eventos">
                 <ExternalLink />
                 Abrir na Central
@@ -137,58 +173,30 @@ function EventView({
       <EventCancelledNote event={event} className="mb-4" />
       <EventArchivedNote event={event} className="mb-4" />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        <div className="space-y-4">
-          <Panel title="Quando e quem" titleId="event-when">
-            <dl className="grid gap-x-4 gap-y-3 p-4 text-sm sm:grid-cols-2">
-              <Fact term="Início">
-                {event.startsAt ? (
-                  <>
-                    <span className="num inline-flex items-center gap-1.5">
-                      <CalendarClock className="size-3.5 text-muted-foreground" aria-hidden />
-                      {formatDateTime(event.startsAt)}
-                    </span>
-                    {/* "em 2 horas" conta até a última resposta da API: a tela já se atualiza a cada poll, sem relógio na renderização. */}
-                    <span className="text-muted-foreground"> · {relativeStart(event.startsAt, updatedAt ?? 0)}</span>
-                    <span className="block text-xs text-muted-foreground">Horário de Brasília</span>
-                  </>
-                ) : (
-                  "Sem horário marcado"
+      {/* Ordem do DOM = ordem no celular. No computador: "Minha situação" e "Quando e quem" à esquerda, "Roles" à direita. */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Minha situação" titleId="event-mine" className="lg:col-start-1 lg:row-start-1">
+          <div className="space-y-3 p-4">
+            {signup && label ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Pill tone="info" icon={<Ticket aria-hidden />}>
+                  {label}
+                </Pill>
+                {open && (
+                  <Button variant="ghost" size="sm" className={TOUCH} disabled={busy === `${event.id}:leave`} onClick={() => onLeave(event)}>
+                    <LogOut />
+                    Sair do evento
+                  </Button>
                 )}
-              </Fact>
-              <Fact term="Dono">
-                <span className="font-medium">{event.ownerNick ?? "—"}</span>
-              </Fact>
-              <Fact term="Template">{event.templateName ?? "Template removido"}</Fact>
-              <Fact term="Taxa de entrada">{entryFee > NO_ENTRY_FEE ? formatAmount(entryFee, "buffunfa") : "Grátis"}</Fact>
-            </dl>
-          </Panel>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">{open ? "Você ainda não entrou. Escolha uma role ao lado." : "Você não está inscrito neste evento."}</p>
+            )}
+            {missing !== null && <MissingBuffunfa missing={missing} buffunfa={buffunfa} />}
+          </div>
+        </Panel>
 
-          <Panel title="Minha situação" titleId="event-mine">
-            <div className="space-y-3 p-4">
-              {signup && label ? (
-                <p className="flex flex-wrap items-center gap-2">
-                  <Pill tone="info" icon={<Ticket aria-hidden />}>
-                    {label}
-                  </Pill>
-                  {open && (
-                    <Button variant="ghost" size="sm" disabled={busy === `${event.id}:leave`} onClick={() => onLeave(event)}>
-                      <LogOut />
-                      Sair do evento
-                    </Button>
-                  )}
-                </p>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {open ? "Você ainda não entrou. Escolha uma role ao lado." : "Você não está inscrito neste evento."}
-                </p>
-              )}
-              {missing !== null && <MissingBuffunfa missing={missing} buffunfa={buffunfa} />}
-            </div>
-          </Panel>
-        </div>
-
-        <Panel title="Roles" titleId="event-roles">
+        <Panel title="Roles" titleId="event-roles" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <ul className="divide-y">
             {roles.map((role) => {
               const confirmed = signups.filter((s) => s.slotId === role.slotId && s.status === "confirmed");
@@ -202,40 +210,64 @@ function EventView({
                         {role.confirmed}/{role.slots} vagas
                         {role.waitlist > 0 && ` · ${role.waitlist} na espera`}
                         {showPrize && role.buffunfaValue > NO_ENTRY_FEE && ` · prêmio ${formatAmount(role.buffunfaValue, "buffunfa")}`}
+                        {open && !signup && entryFee > NO_ENTRY_FEE && ` · taxa ${formatAmount(entryFee, "buffunfa")}`}
                       </p>
                     </div>
-                    {open ? (
-                      <RoleButton
+                    {open && (
+                      <RoleAction
                         role={role}
                         busy={busy === `${event.id}:${role.slotId}`}
-                        entryFee={signup ? NO_ENTRY_FEE : entryFee}
-                        prize={showPrize ? role.buffunfaValue : NO_ENTRY_FEE}
-                        blocked={missing !== null ? "Falta Buffunfa para a entrada" : null}
+                        blocked={missing !== null}
                         onClick={() => onJoin(event, role)}
                       />
-                    ) : (
-                      <RoleScore role={role} prize={showPrize ? role.buffunfaValue : NO_ENTRY_FEE} />
                     )}
                   </div>
-                  <p className="text-sm text-muted-foreground">
-                    {confirmed.length === 0 ? "Ninguém confirmado ainda." : names(confirmed, members)}
-                  </p>
-                  {waiting.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      Espera: {waiting.map((s, i) => `${i + 1}. ${nickOf(s.userId, members)}`).join(" · ")}
-                    </p>
-                  )}
+                  <p className="text-sm text-muted-foreground">{confirmed.length === 0 ? "Ninguém confirmado ainda." : names(confirmed, members)}</p>
+                  {waiting.length > 0 && <p className="text-xs text-muted-foreground">Espera: {waiting.map((s, i) => `${i + 1}. ${nickOf(s.userId, members)}`).join(" · ")}</p>}
                 </li>
               );
             })}
             {roles.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">Esse evento não tem nenhuma role configurada.</li>}
           </ul>
           <div className="px-4 pb-4">
-            <RoleGuide roles={roles} />
+            <RoleGuide roles={roles} summaryClassName={TOUCH_TEXT} />
           </div>
+        </Panel>
+
+        <Panel title="Quando e quem" titleId="event-when" className="lg:col-start-1 lg:row-start-2">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 text-sm">
+            <Fact term="Dono">
+              <span className="font-medium">{event.ownerNick ?? "—"}</span>
+            </Fact>
+            <Fact term="Template">{event.templateName ?? "Template removido"}</Fact>
+            <Fact term="Taxa de entrada">{entryFee > NO_ENTRY_FEE ? formatAmount(entryFee, "buffunfa") : "Grátis"}</Fact>
+          </dl>
         </Panel>
       </div>
     </>
+  );
+}
+
+/**
+ * Ação de uma role na página. Não repete nome nem vagas (já estão na linha ao lado): diz o que o clique faz.
+ * Na role em que a pessoa está, uma pílula em vez de botão apagado. Nome acessível: "Entrar em Healer".
+ */
+function RoleAction({ role, busy, blocked, onClick }: { role: RoleView; busy: boolean; blocked: boolean; onClick: () => void }) {
+  if (role.mine === "confirmed") return <Pill tone="info">Sua role</Pill>;
+  if (role.mine === "waitlist") return <Pill tone="info">Espera {role.myPosition}º</Pill>;
+  const verb = role.full ? "Entrar na espera" : "Entrar";
+  return (
+    <Button
+      variant={role.full ? "outline" : "default"}
+      size="sm"
+      className={cn(TOUCH, "min-w-28")}
+      disabled={busy || blocked}
+      aria-label={`${verb} em ${role.name}`}
+      title={blocked ? "Falta Buffunfa para a entrada deste evento" : undefined}
+      onClick={onClick}
+    >
+      {verb}
+    </Button>
   );
 }
 
@@ -257,11 +289,11 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 function CopyLink({ eventId }: { eventId: string }) {
   async function copy() {
     const result = await copyText(`${window.location.origin}${eventPagePath(eventId)}`);
-    if (result === "failed") toast.error("Não consegui copiar o link. Copie o endereço da barra do navegador.");
+    if (result === "failed") toast.error("Não consegui copiar o link. Tente de novo.");
     else toast.success("Link copiado");
   }
   return (
-    <Button variant="outline" size="sm" onClick={() => void copy()}>
+    <Button variant="outline" size="sm" className={TOUCH} onClick={() => void copy()}>
       <Copy />
       Copiar link
     </Button>
@@ -271,12 +303,16 @@ function CopyLink({ eventId }: { eventId: string }) {
 function NotFound() {
   return (
     <div className="space-y-4">
+      <Link to="/eventos" className={cn("inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none", TOUCH_TEXT)}>
+        <ArrowLeft className="size-4" aria-hidden />
+        Eventos
+      </Link>
       <EmptyState
         icon={<Ticket />}
         title={EVENT_PAGE_NOT_FOUND}
         description="Confira o endereço ou procure o evento na lista."
         action={
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className={TOUCH}>
             <Link to="/eventos">Ver os eventos</Link>
           </Button>
         }

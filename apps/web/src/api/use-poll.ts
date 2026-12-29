@@ -24,7 +24,13 @@ interface PollState<T> {
   updatedAt: number | null;
 }
 
-export function usePoll<T>(load: () => Promise<T>, fallbackError: string): Poll<T> {
+export interface PollOptions<T> {
+  /** Quando devolve true para o dado, a tela para de consultar (ex.: 404 de um evento que não existe). */
+  done?: (data: T) => boolean;
+}
+
+export function usePoll<T>(load: () => Promise<T>, fallbackError: string, options: PollOptions<T> = {}): Poll<T> {
+  const done = options.done;
   const [state, setState] = useState<PollState<T>>({ data: null, error: null, updatedAt: null });
   const [nonce, setNonce] = useState(0);
 
@@ -40,6 +46,8 @@ export function usePoll<T>(load: () => Promise<T>, fallbackError: string): Poll<
         if (!alive) return;
         failures = 0;
         setState({ data, error: null, updatedAt: Date.now() });
+        // Dado final: não há o que atualizar, então não agenda a próxima busca.
+        if (done?.(data)) return;
       } catch (e) {
         if (!alive) return;
         failures += 1;
@@ -62,7 +70,7 @@ export function usePoll<T>(load: () => Promise<T>, fallbackError: string): Poll<
       document.removeEventListener("visibilitychange", onVisibility);
       if (timer) clearTimeout(timer);
     };
-  }, [load, fallbackError, nonce]);
+  }, [load, fallbackError, nonce, done]);
 
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
   return { ...state, loading: state.data === null && state.error === null, refresh };
