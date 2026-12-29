@@ -1,6 +1,6 @@
 import { EVENT_PARTY_SIZE_MAX, eventRoleSlotsSchema, roleSlotsIncreaseEffect, roleSlotsReductionError, type EventStatus } from "@albion-hub/shared";
 import { Minus, Plus } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import * as api from "@/api/events";
 import { errorText } from "@/api/http";
@@ -25,12 +25,15 @@ export function RoleSlotsEditor({
   role,
   editable,
   onSaved,
+  actions,
 }: {
   eventId: string;
   eventStatus: EventStatus;
   role: RoleView;
   editable: boolean;
   onSaved: () => void;
+  /** Menu da role (Renomear, Remover), ao lado de "Mudar vagas" (TASK-092). Só vem quando a role pode mudar. */
+  actions?: ReactNode;
 }) {
   const id = useId();
   const bodyId = `${id}-body`;
@@ -177,6 +180,7 @@ export function RoleSlotsEditor({
           >
             {isOpen ? "Fechar" : "Mudar vagas"}
           </Button>
+          {actions}
         </div>
       </div>
       {description}

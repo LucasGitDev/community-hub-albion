@@ -24,6 +24,7 @@ import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { RolePrizeEditor } from "@/components/EventBuffunfa";
+import { AddRoleButton, AddRoleDialog, RemoveRoleDialog, RenameRoleDialog, RoleActionsMenu } from "@/components/role-edit";
 import { InviteCopyBar, InviteCopyButton, InviteCopyProvider, InviteCopyStatus, NickCopy, NoNickNote } from "@/components/invite-copy";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
 import {
@@ -409,6 +410,7 @@ function EventDetail({
   const [confirming, setConfirming] = useState<ConfirmTarget | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+const [addingRole, setAddingRole] = useState(false);
   const active = (roster.data?.signups ?? []).filter((s) => s.status !== "cancelled");
   /** Quem o diálogo aberto está mexendo, agora, na lista nova. Sumiu ou já mudou de situação: `gone`. */
   const confirmNow = confirming ? roster.data?.signups.find((s) => s.id === confirming.signup.id) : undefined;
@@ -540,6 +542,8 @@ function EventDetail({
             />
           ))}
           {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">O template deste evento não tinha nenhuma role.</p>}
+          {canEditRoleSlots(event, ability) && <AddRoleButton onClick={() => setAddingRole(true)} />}
+          {addingRole && <AddRoleDialog eventId={event.id} onClose={() => setAddingRole(false)} onChanged={refreshAll} />}
           {active.length === 0 && roles.length > 0 && (
             <p className="px-4 py-3 text-sm text-muted-foreground">
               {event.status === "draft"
@@ -856,11 +860,22 @@ function RoleRoster({
       />
     );
 
+  const [roleDialog, setRoleDialog] = useState<"rename" | "remove" | null>(null);
+
   return (
     <section id={sectionId(role.slotId)} tabIndex={-1} className={cn("px-4 py-3", SECTION_FOCUS)} aria-label={`Role ${role.name}`}>
       {/* Cabeçalho da role (nome, confirmados/vagas e "Mudar vagas") é do editor; a descrição (TASK-039)
           vem junto, sob o nome, porque é por ela que o caller julga se a pessoa certa está na role. */}
-      <RoleSlotsEditor eventId={eventId} eventStatus={eventStatus} role={role} editable={slotsEditable} onSaved={onSlotsSaved} />
+      <RoleSlotsEditor
+        eventId={eventId}
+        eventStatus={eventStatus}
+        role={role}
+        editable={slotsEditable}
+        onSaved={onSlotsSaved}
+        actions={slotsEditable ? <RoleActionsMenu role={role} onRename={() => setRoleDialog("rename")} onRemove={() => setRoleDialog("remove")} /> : undefined}
+      />
+      {roleDialog === "rename" && <RenameRoleDialog eventId={eventId} role={role} onClose={() => setRoleDialog(null)} onChanged={onSlotsSaved} />}
+      {roleDialog === "remove" && <RemoveRoleDialog eventId={eventId} role={role} onClose={() => setRoleDialog(null)} onChanged={onSlotsSaved} />}
 
       <ul className="mt-2 space-y-1.5">
         {confirmed.map(row)}

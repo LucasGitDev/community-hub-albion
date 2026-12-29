@@ -67,6 +67,17 @@ export const setEventEntryFee = (eventId: string, entryFee: bigint): Promise<Eve
 export const setEventRoleSlots = (eventId: string, slotId: string, slots: number): Promise<EventDto> =>
   api(`/api/events/${eventId}/roles/${slotId}/slots`, { method: "PATCH", body: JSON.stringify({ slots }) });
 
+/** Adiciona uma role ao evento já criado (TASK-092): do catálogo (`roleId`) ou com nome livre; prêmio em string. */
+export const addEventRole = (eventId: string, body: { roleId?: string; name?: string; slots: number; buffunfaValue: string }): Promise<EventDto> =>
+  api(`/api/events/${eventId}/roles`, { method: "POST", body: JSON.stringify(body) });
+
+/** Renomeia a role do evento (TASK-092). Quem está inscrito vê o nome novo; o histórico guarda o antigo. */
+export const renameEventRole = (eventId: string, slotId: string, name: string): Promise<EventDto> =>
+  api(`/api/events/${eventId}/roles/${slotId}`, { method: "PATCH", body: JSON.stringify({ name }) });
+
+/** Tira a role do evento (TASK-092). A API recusa com 409 quando há gente inscrita; a frase diz quantas mover. */
+export const removeEventRole = (eventId: string, slotId: string): Promise<EventDto> => api(`/api/events/${eventId}/roles/${slotId}`, { method: "DELETE" });
+
 export const transferEventOwner = (eventId: string, ownerUserId: string): Promise<EventDto> =>
   api(`/api/events/${eventId}/owner`, { method: "POST", body: JSON.stringify({ ownerUserId }) });
 
