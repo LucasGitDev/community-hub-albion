@@ -19,6 +19,7 @@ export * from "./event-summon.js";
 export * from "./ledger.js";
 export * from "./guild-ledger.js";
 export * from "./withdrawals.js";
+export * from "./notifications.js";
 export * from "./shop.js";
 export * from "./loot-split.js";
 export * from "./loot-split-payments.js";
