@@ -3,6 +3,7 @@ import { ScheduleModule } from "@nestjs/schedule";
 import type { Env } from "./config/env.js";
 import { AuthModule } from "./auth/auth.module.js";
 import { BotModule } from "./bot/bot.module.js";
+import { BlacklistModule, BlacklistMuralOffModule } from "./blacklist/blacklist.module.js";
 import { CleanupModule } from "./cleanup/cleanup.module.js";
 import { DbModule } from "./db/db.module.js";
 import { EconomyModule } from "./economy/economy.module.js";
@@ -44,7 +45,7 @@ export class AppModule {
   static register(env: Env, options: AppModuleOptions = { bot: true }): DynamicModule {
     return {
       module: AppModule,
-      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), EconomyModule.register(env), AuthModule.register(env, options.memberImporter, options.discordGuild), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env), CleanupModule.register()] : []), ...maintenance(env)],
+      imports: [ScheduleModule.forRoot(), DbModule.register(env.DATABASE_URL), TimelineModule.register(env, { bot: options.bot, publisher: options.timeline }), BlacklistModule, ...(options.bot ? [] : [BlacklistMuralOffModule]), EconomyModule.register(env), AuthModule.register(env, options.memberImporter, options.discordGuild), NickModule.register(env), MembersModule.register(env), TemplatesModule.register(env), EventsModule.register(env, options.summoner), ShopModule.register(env), ...(options.bot ? [BotModule.register(env), CleanupModule.register()] : []), ...maintenance(env)],
       controllers: [HealthController, VersionController],
     };
   }
