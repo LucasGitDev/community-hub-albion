@@ -167,19 +167,30 @@ test.describe("não aplicado no Discord (TASK-106)", () => {
     await page.goto("/staff/membros");
     await page.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(page.getByText("Aplicado no Discord", { exact: true })).toBeVisible();
+    // Toast e anúncio não repetem a mesma frase: o sucesso é dito só pelo toast.
+    await expect(page.locator("[data-nick-sync-live]")).toHaveText("");
     await expect(page.getByRole("region", { name: "Não aplicado no Discord" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Pedidos para conferir" })).toBeFocused();
+    const cabecalho = page.getByRole("heading", { name: "Pedidos para conferir" });
+    await expect(cabecalho).toBeFocused();
+    await expect(cabecalho).toHaveClass(/focus-visible:ring-2/);
   });
 
   test("tentar de novo que falha de novo atualiza o motivo e anuncia ao leitor de tela", async ({ page }) => {
     await login(page, "71000000000000203", "naoaplicou3", ["staff"]);
     await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] }, { status: 200, body: { person: pendencia({ items: [{ action: "nickname", reason: "timeout", reasonMessage: MSG_TEMPO, attempts: 2, lastAttemptAt: agora() }] }), results: [{ action: "nickname", outcome: "timeout" }] } });
     await page.goto("/staff/membros");
-    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    const botao = page.getByRole("button", { name: "Tentar de novo" });
+    await botao.click();
     const secao = page.getByRole("region", { name: "Não aplicado no Discord" });
-    await expect(secao.getByRole("listitem").getByText(MSG_TEMPO)).toBeVisible();
+    await expect(secao.getByRole("listitem").getByText(MSG_TEMPO, { exact: true })).toBeVisible();
     await expect(secao.getByText("2 tentativas")).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "Ainda não aplicado para Ana Teste" })).toHaveCount(1);
+    // O resultado da última tentativa fica sob o botão, e o botão o lê por aria-describedby.
+    const frase = "Apelido não aplicado. O Discord demorou para responder. Tente de novo.";
+    await expect(secao.getByText(frase, { exact: true })).toBeVisible();
+    const ids = (await botao.getAttribute("aria-describedby"))?.split(" ") ?? [];
+    const textos = await page.evaluate((lista) => lista.map((id) => document.getElementById(id)?.textContent ?? ""), ids);
+    expect(textos.join(" ")).toContain(frase);
     // O foco continua no botão que foi usado, mesmo depois da resposta.
     await expect(secao.getByRole("button", { name: "Tentar de novo" })).toBeFocused();
     await snap(page, "nao-aplicado-falhou-de-novo");
@@ -191,10 +202,17 @@ test.describe("não aplicado no Discord (TASK-106)", () => {
     await interceptarNaoAplicado(page, { status: 200, people: [pendencia()] }, { status: 200, body: { person: null, results: [{ action: "nickname", outcome: "applied" }] }, delayMs: 700, onCall: () => chamadas++ });
     await page.goto("/staff/membros");
     const botao = page.getByRole("button", { name: "Tentar de novo" });
+    const fundo = (alvo: ReturnType<typeof page.getByRole>) => alvo.evaluate((el) => getComputedStyle(el).backgroundColor);
     await botao.dblclick();
     // Ocupado sem perder o foco: aria-disabled mantém o botão focável e o envio único vem da guarda.
     await expect(page.getByRole("button", { name: "Tentando…" })).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByRole("button", { name: "Tentando…" })).toBeFocused();
+    // Ocupado não reage ao mouse: o fundo com o ponteiro em cima é igual ao fundo sem ele.
+    const ocupado = page.getByRole("button", { name: "Tentando…" });
+    await page.mouse.move(0, 0);
+    const semMouse = await fundo(ocupado);
+    await ocupado.hover();
+    expect(await fundo(ocupado)).toBe(semMouse);
     await expect(page.getByRole("region", { name: "Não aplicado no Discord" })).toHaveCount(0);
     expect(chamadas).toBe(1);
   });
@@ -204,7 +222,9 @@ test.describe("não aplicado no Discord (TASK-106)", () => {
     await interceptarNaoAplicado(page, { status: 200, people: [pendencia({ items: [{ action: "member_role", reason: "other", reasonMessage: MSG_TEMPO, attempts: 1, lastAttemptAt: agora() }] })] }, { status: 200, body: { person: null, results: [{ action: "member_role", outcome: "banned" }] } });
     await page.goto("/staff/membros");
     await page.getByRole("button", { name: "Tentar de novo" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Cargo Membro: não dado: conta banida" })).toHaveCount(1);
+    // Banido é dito uma vez, pelo toast. A região fica vazia para não repetir.
+    await expect(page.getByText("Cargo Membro não dado porque a conta está banida.")).toHaveCount(1);
+    await expect(page.locator("[data-nick-sync-live]")).toHaveText("");
     await expect(page.getByText("Aplicado no Discord", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Não aplicado no Discord" })).toHaveCount(0);
   });
@@ -224,14 +244,18 @@ test.describe("não aplicado no Discord (TASK-106)", () => {
       return antes !== null && antes.isConnected && antes === document.querySelector("[data-nick-sync-live]");
     });
     expect(mesmo).toBe(true);
-    await expect(page.locator("[data-nick-sync-live]")).toHaveText("Aplicado no Discord para Ana Teste.");
+    await expect(page.locator("[data-nick-sync-live]")).toHaveText("");
   });
 
-  test("erro ao carregar as pendências não derruba a fila de pedidos", async ({ page }) => {
+  test("falha de rede ao carregar vira alerta em português, com Tentar de novo, sem derrubar a fila", async ({ page }) => {
     await login(page, "71000000000000205", "naoaplicou5", ["staff"]);
-    await interceptarNaoAplicado(page, { status: 500 });
+    await page.route((url) => url.pathname === "/api/staff/nick-sync-failures", (route) => route.abort("failed"));
     await page.goto("/staff/membros");
-    await expect(page.getByText("Não deu para carregar o que falta no Discord")).toBeVisible();
+    const alerta = page.getByRole("alert");
+    await expect(alerta.getByRole("heading", { name: "Não deu para carregar o que falta no Discord" })).toHaveClass(/text-lg/);
+    await expect(alerta.getByText("Não foi possível carregar as pendências. Verifique a conexão e tente de novo.")).toBeVisible();
+    await expect(page.getByText(/Failed to fetch|NetworkError|Load failed/)).toHaveCount(0);
+    await expect(alerta.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Pedidos para conferir" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Aprovação de nick" })).toBeVisible();
   });
