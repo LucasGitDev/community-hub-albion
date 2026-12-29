@@ -44,12 +44,14 @@ export function StaffWithdrawDialog({
   onClose: () => void;
   onOpened: (withdrawal: WithdrawalDto) => void;
 }) {
+  // Quem não paga saque não vê "Já paguei no jogo", então o texto também não cita o atalho.
+  const canSettle = useCurrentUser().ability.can("settle", "Withdrawal");
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogTitle className="text-xl">Abrir saque para um membro</DialogTitle>
         <DialogDescription>
-          Para quem pediu no Discord ou no jogo. O saque entra na fila como qualquer outro e ainda precisa de aprovação — a não ser que você já tenha pago no jogo.
+          Para quem pediu no Discord ou no jogo. O saque entra na fila como qualquer outro e ainda precisa de aprovação{canSettle ? ", a não ser que você já tenha pago no jogo" : ""}.
         </DialogDescription>
         {/* Remontar por `key` em vez de zerar campo por campo num efeito: abrir o diálogo é sempre
             começar do zero, e um valor digitado para outro membro seria prata errada. */}
