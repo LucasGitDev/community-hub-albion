@@ -213,6 +213,33 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
     expect((await http().get("/api/admin/ledger").set("Cookie", pessoa.cookie)).status).toBe(200);
   });
 
+  it("item 2: extrato individual de outra pessoa sem wallets:view traz o saldo, nunca as linhas", async () => {
+    const boss = await session(["admin"]);
+    const abridor = await session();
+    await setCapabilities(boss, abridor.id, ["withdrawals:open", "members:view"]);
+    const alvo = await session(["member"]);
+    await insertLedgerEntry(handle.db, { currency: "silver", userId: alvo.id, amount: 1_000n, kind: "adjustment", memo: "teste de extrato" });
+
+    const sem = await http().get(`/api/admin/members/${alvo.id}/ledger`).set("Cookie", abridor.cookie);
+    expect(sem.status).toBe(200);
+    expect(sem.body.entries).toEqual([]);
+    expect(sem.body.nextCursor).toBeNull();
+    expect(sem.body.entriesHidden).toBe(true);
+    expect(sem.body.balance).toHaveProperty("available");
+
+    await setCapabilities(boss, abridor.id, ["wallets:view"]);
+    const com = await http().get(`/api/admin/members/${alvo.id}/ledger`).set("Cookie", abridor.cookie);
+    expect(com.status).toBe(200);
+    expect(com.body.entriesHidden).toBe(false);
+    expect(com.body.entries.length).toBeGreaterThan(0);
+
+    // A própria pessoa sempre vê o próprio extrato, com ou sem a capacidade.
+    await setCapabilities(boss, alvo.id, []);
+    const proprio = await http().get(`/api/admin/members/${alvo.id}/ledger`).set("Cookie", alvo.cookie);
+    expect(proprio.status).toBe(200);
+    expect(proprio.body.entriesHidden).toBe(false);
+  });
+
   it("AC8 e AC13: quem não é admin não bane nem desbane quem tem capacidade fora do conjunto Caller", async () => {
     const boss = await session(["admin"]);
     const banidor = await session();
