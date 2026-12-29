@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -24,6 +25,13 @@ import {
   eventCancelSchema,
   eventReopenSchema,
   eventRoleSlotsSchema,
+  eventRoleAddSchema,
+  eventRoleRenameSchema,
+  roleLimitError,
+  roleListFrozenError,
+  roleNameTakenError,
+  roleRemoveBlockedError,
+  roleRemoveLastError,
   eventCreateSchema,
   eventEntryFeeSchema,
   eventScheduleSchema,
@@ -211,6 +219,75 @@ export class EventsController {
     if (result.reason === "unknown_role") throw new NotFoundException(ROLE_NOT_FOUND);
     if (result.reason === "not_editable") throw new ConflictException(roleSlotsFrozenError(result.status));
     throw new ConflictException(roleSlotsReductionError(result));
+  }
+
+  /**
+   * Adiciona uma role ao evento já criado (TASK-092, ME6): do catálogo ou com nome livre, com vagas e
+   * prêmio. Mesmo corte de "Mudar vagas" (`update` em `Event`, owner ou staff) e os mesmos estados: rascunho,
+   * aberto, fechado e em andamento. Nome repetido e o limite de botões do embed são 409 com a frase.
+   */
+  @Post(":id/roles")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize("update", "Event")
+  async addRole(@Param("id") id: string, @Body() body: unknown, @CurrentAuth() auth: Auth): Promise<EventDto> {
+    const input = parseBody(eventRoleAddSchema, body);
+    const event = await this.load(id);
+    this.assertCan(auth, "update", event);
+    assertEventEditable(event);
+    if (input.roleId !== undefined && !UUID.test(input.roleId)) throw new NotFoundException("Role do catálogo não encontrada.");
+    const result = await this.events.addRole(event.id, input, auth.user.id);
+    if (result.ok) return this.load(event.id);
+    if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
+    if (result.reason === "unknown_catalog_role") throw new NotFoundException("Role do catálogo não encontrada.");
+    if (result.reason === "not_editable") throw new ConflictException(roleListFrozenError(result.status));
+    if (result.reason === "name_taken") throw new ConflictException(roleNameTakenError(result.name));
+    throw new ConflictException(roleLimitError());
+  }
+
+  /**
+   * Renomeia uma role do evento (TASK-092, ME6). Mantém vaga e inscritos; quem está inscrito vê o nome novo.
+   * Role de outro evento ou já tirada é 404, como a de "Mudar vagas".
+   */
+  @Patch(":id/roles/:slotId")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize("update", "Event")
+  async renameRole(@Param("id") id: string, @Param("slotId") slotId: string, @Body() body: unknown, @CurrentAuth() auth: Auth): Promise<EventDto> {
+    const input = parseBody(eventRoleRenameSchema, body);
+    const event = await this.load(id);
+    this.assertCan(auth, "update", event);
+    assertEventEditable(event);
+    if (!UUID.test(slotId)) throw new NotFoundException(ROLE_NOT_FOUND);
+    const result = await this.events.renameRole(event.id, slotId, input.name, auth.user.id);
+    if (result.ok) return this.load(event.id);
+    if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
+    if (result.reason === "unknown_role") throw new NotFoundException(ROLE_NOT_FOUND);
+    if (result.reason === "not_editable") throw new ConflictException(roleListFrozenError(result.status));
+    throw new ConflictException(roleNameTakenError(result.name));
+  }
+
+  /**
+   * Tira uma role do evento (TASK-092, ME6). Com inscrição ativa (confirmada ou na espera) recusa com 409
+   * dizendo quantas pessoas mover; a última role do evento também recusa. Nada apaga: o histórico de quem
+   * saiu continua na lista de inscrições canceladas.
+   */
+  @Delete(":id/roles/:slotId")
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard)
+  @Authorize("update", "Event")
+  async removeRole(@Param("id") id: string, @Param("slotId") slotId: string, @CurrentAuth() auth: Auth): Promise<EventDto> {
+    const event = await this.load(id);
+    this.assertCan(auth, "update", event);
+    assertEventEditable(event);
+    if (!UUID.test(slotId)) throw new NotFoundException(ROLE_NOT_FOUND);
+    const result = await this.events.removeRole(event.id, slotId, auth.user.id);
+    if (result.ok) return this.load(event.id);
+    if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
+    if (result.reason === "unknown_role") throw new NotFoundException(ROLE_NOT_FOUND);
+    if (result.reason === "not_editable") throw new ConflictException(roleListFrozenError(result.status));
+    if (result.reason === "has_signups") throw new ConflictException(roleRemoveBlockedError(result));
+    throw new ConflictException(roleRemoveLastError());
   }
 
   /**

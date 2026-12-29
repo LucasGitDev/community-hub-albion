@@ -233,7 +233,7 @@ export const EVENT_BUTTON_REPLIES = {
   notMember: "Você ainda não tem acesso de membro. Peça seu nick com /registrar e espere a staff aprovar.",
   invalid: "Botão inválido. Atualize a mensagem do evento e tente de novo.",
   notFound: "Esse evento não existe mais.",
-  unknownRole: "Essa role não é mais desse evento. A mensagem foi atualizada.",
+  unknownRole: "Essa role saiu do evento. A mensagem foi atualizada.",
   notOpen: (status: EventStatus) => `As inscrições não estão abertas: o evento está ${eventStatusLabel(status)}.`,
   alreadyInRole: (role: string) => `Você já está em ${role}.`,
   notSignedUp: "Você não está inscrito neste evento.",

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
+  addEventRole,
   applyEventTransition,
   changeEventDetails,
   changeEventEntryFee,
@@ -14,8 +15,13 @@ import {
   listTimelineUsers,
   listEvents,
   transferEventOwner,
+  removeEventRole,
+  renameEventRole,
+  type AddEventRoleResult,
   type ChangeEventRoleSlotsResult,
   type ChangeEventScheduleResult,
+  type RemoveEventRoleResult,
+  type RenameEventRoleResult,
   type CreateEventResult,
   type EventScheduleChangeInput,
   type DbHandle,
@@ -28,7 +34,7 @@ import {
   type ReopenEventResult,
   type TransferEventOwnerResult,
 } from "@albion-hub/db";
-import { EVENT_TRANSITIONS, formatAmount, formatBrasilia, type EventCreateInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventSignupDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
+import { EVENT_ROLES_LIMIT, EVENT_TRANSITIONS, formatAmount, formatBrasilia, type EventCreateInput, type EventRoleAddInput, type EventUpdateInput, type EventDto, type EventListQuery, type EventOwnerChangeDto, type EventSignupDto, type EventStatus, type EventTransition } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineActor, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { ListenerSet } from "../members/listener-set.js";
@@ -101,6 +107,24 @@ export interface EventRoleSlotsChangedEvent {
 
 export type EventRoleSlotsChangedListener = (event: EventRoleSlotsChangedEvent) => void | Promise<void>;
 
+/** O que mudou na lista de roles de um evento (TASK-092, ME6). `renamed` leva quantas inscrições ativas mudaram de nome. */
+export type EventRoleListChange =
+  | { kind: "added"; slotId: string; name: string; slots: number; buffunfaValue: bigint }
+  | { kind: "renamed"; slotId: string; before: string; after: string; signupsRenamed: number }
+  | { kind: "removed"; slotId: string; name: string };
+
+/**
+ * Evento emitido depois do commit quando uma role é adicionada, renomeada ou tirada do evento (TASK-092).
+ * Quem escuta refaz o embed uma vez, pelo mesmo caminho da troca de vagas.
+ */
+export interface EventRolesEditedEvent {
+  event: EventDto;
+  change: EventRoleListChange;
+  actorUserId: string;
+}
+
+export type EventRolesEditedListener = (event: EventRolesEditedEvent) => void | Promise<void>;
+
 /**
  * Evento emitido depois do commit quando o prêmio em Buffunfa de uma role muda de verdade (TASK-090). Só
  * sai com ao menos uma role de valor diferente: valor igual não emite. Quem escuta refaz o embed uma vez.
@@ -135,6 +159,7 @@ export class EventsService {
   private readonly editListeners = new ListenerSet<EventEditedEvent>(this.logger, "Listener de edição de evento");
   private readonly roleSlotsListeners = new ListenerSet<EventRoleSlotsChangedEvent>(this.logger, "Listener de vagas de evento");
   private readonly roleBuffunfaListeners = new ListenerSet<EventRoleBuffunfaChangedEvent>(this.logger, "Listener de prêmio por role");
+  private readonly rolesEditedListeners = new ListenerSet<EventRolesEditedEvent>(this.logger, "Listener de roles do evento");
 
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
@@ -154,6 +179,11 @@ export class EventsService {
   /** Listener de mudança de vagas de role (TASK-091). Retorna função pra remover. */
   onRoleSlotsChanged(listener: EventRoleSlotsChangedListener): () => void {
     return this.roleSlotsListeners.add(listener);
+  }
+
+  /** Listener de roles adicionadas, renomeadas ou tiradas (TASK-092). Retorna função pra remover. */
+  onRolesEdited(listener: EventRolesEditedListener): () => void {
+    return this.rolesEditedListeners.add(listener);
   }
 
   /** Listener de prêmio por role (TASK-090). Retorna função pra remover. */
@@ -254,6 +284,64 @@ export class EventsService {
     });
     await this.roleSlotsListeners.emit({ event: result.event, slotId, roleName: result.roleName, before: result.before, after: result.after, promoted: result.promoted, actorUserId }, `evento ${eventId}`);
     return result;
+  }
+
+  /**
+   * Adiciona uma role ao evento já criado (TASK-092, ME6). Serviço único: painel e comando passam por aqui.
+   * A regra (estado, nome repetido, limite, catálogo) é do repo, sob a trava do evento. Depois do commit,
+   * sai um registro na timeline (antes e depois) e um aviso para refazer o embed.
+   */
+  async addRole(eventId: string, input: EventRoleAddInput, actorUserId: string): Promise<AddEventRoleResult> {
+    const result = await addEventRole(this.handle.db, {
+      eventId,
+      roleId: input.roleId,
+      name: input.name,
+      slots: input.slots,
+      buffunfaValue: input.buffunfaValue ?? 0n,
+      limit: EVENT_ROLES_LIMIT,
+    });
+    if (result.ok) {
+      await this.afterRoleListEdit(eventId, actorUserId, { kind: "added", slotId: result.slotId, name: result.name, slots: result.slots, buffunfaValue: result.buffunfaValue });
+    }
+    return result;
+  }
+
+  /**
+   * Renomeia uma role do evento (TASK-092, ME6). Mantém a vaga e os inscritos; as inscrições ativas passam a
+   * mostrar o nome novo, e as canceladas ficam com o nome de quando saíram (ver `renameEventRole`).
+   */
+  async renameRole(eventId: string, slotId: string, name: string, actorUserId: string): Promise<RenameEventRoleResult> {
+    const result = await renameEventRole(this.handle.db, { eventId, slotId, name });
+    if (result.ok && result.changed) {
+      await this.afterRoleListEdit(eventId, actorUserId, { kind: "renamed", slotId, before: result.before, after: result.after, signupsRenamed: result.signupsRenamed });
+    }
+    return result;
+  }
+
+  /**
+   * Tira uma role do evento (TASK-092, ME6). Recusa com gente inscrita e recusa tirar a última role; a regra
+   * é do repo. A linha fica, marcada como tirada: o histórico de quem saiu continua apontando para ela.
+   */
+  async removeRole(eventId: string, slotId: string, actorUserId: string): Promise<RemoveEventRoleResult> {
+    const result = await removeEventRole(this.handle.db, { eventId, slotId });
+    if (result.ok) await this.afterRoleListEdit(eventId, actorUserId, { kind: "removed", slotId, name: result.roleName });
+    return result;
+  }
+
+  /**
+   * Depois do commit (T5): um registro na timeline com ator, evento, antes e depois, e um aviso para refazer
+   * o embed. Falha de timeline ou de listener é logada e nunca chega a quem mexeu: a mudança já está gravada.
+   */
+  private async afterRoleListEdit(eventId: string, actorUserId: string, change: EventRoleListChange): Promise<void> {
+    const loaded: { event?: EventDto } = {};
+    await publishAfterCommit(this.timeline, this.logger, async () => {
+      const event = await getEvent(this.handle.db, eventId);
+      if (!event) return null;
+      loaded.event = event;
+      const people = await loadTimelinePeople(this.handle.db, [actorUserId]);
+      return roleListEntry(event, change, people.actor(actorUserId));
+    });
+    if (loaded.event) await this.rolesEditedListeners.emit({ event: loaded.event, change, actorUserId }, `evento ${eventId}`);
   }
 
   /**
@@ -365,6 +453,41 @@ export class EventsService {
     const items = signups.map((s) => `${names.get(s.userId)?.name ?? s.gameNick ?? "Membro"} · ${s.roleName} · ${s.status === "confirmed" ? "confirmado" : `espera ${s.position}`}`);
     return { ...entry, list: { title: "Inscritos", items } };
   }
+}
+
+/** Registro da timeline de uma mudança na lista de roles (TASK-092): ator, evento, antes e depois. */
+function roleListEntry(event: EventDto, change: EventRoleListChange, actor: TimelineActor): TimelineEntry {
+  const base = { actor, target: { name: event.name, id: event.id }, recordId: event.id };
+  if (change.kind === "added")
+    return {
+      ...base,
+      action: "event.role_added",
+      summary: `Role adicionada: ${event.name} · ${change.name}`,
+      details: [
+        { name: "Antes", value: "não existia" },
+        { name: "Depois", value: `${change.name} · ${change.slots} ${change.slots === 1 ? "vaga" : "vagas"} · prêmio ${formatAmount(change.buffunfaValue, "buffunfa")}` },
+      ],
+    };
+  if (change.kind === "renamed")
+    return {
+      ...base,
+      action: "event.role_renamed",
+      summary: `Role renomeada: ${event.name} · ${change.before} → ${change.after}`,
+      details: [
+        { name: "Antes", value: change.before },
+        { name: "Depois", value: change.after },
+        { name: "Inscrições com o nome novo", value: String(change.signupsRenamed) },
+      ],
+    };
+  return {
+    ...base,
+    action: "event.role_removed",
+    summary: `Role tirada: ${event.name} · ${change.name}`,
+    details: [
+      { name: "Antes", value: change.name },
+      { name: "Depois", value: "tirada do evento" },
+    ],
+  };
 }
 
 /** Campos que mudaram entre o gravado antes e o gravado depois da correção (ME8). */
