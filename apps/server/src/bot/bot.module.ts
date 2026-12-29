@@ -31,6 +31,7 @@ import { NickStaffEmbedService } from "./nick-staff-embed.service.js";
 import { PingCommand } from "./ping.command.js";
 import { ReferralCommand } from "./referral.command.js";
 import { RegisterNickCommand } from "./register-nick.command.js";
+import { SALDO_PUBLIC_URL, SaldoCommand } from "./saldo.command.js";
 import { ReadyListener } from "./ready.listener.js";
 import { DISCORD_STAFF_CHANNEL_ID, DiscordJsStaffChannelGateway, STAFF_CHANNEL_GATEWAY } from "./staff-channel.gateway.js";
 import { VoiceBootListener } from "./voice-boot.listener.js";
@@ -125,6 +126,9 @@ export class BotModule {
         // TASK-035: /registrar nick pelo Discord (mesmo serviço do painel).
         ReferralCommand,
         RegisterNickCommand,
+        // TASK-107: /saldo, só leitura do próprio saldo (mesmas leituras da carteira do painel).
+        SaldoCommand,
+        { provide: SALDO_PUBLIC_URL, useValue: env.PUBLIC_URL ?? null },
         // TASK-120: boas-vindas no privado com botão de registrar (NJ5/NJ6). O evento só chega com GuildMembers ligado.
         { provide: WELCOME_GATEWAY, useClass: DiscordJsWelcomeGateway },
         { provide: WELCOME_PUBLIC_URL, useValue: env.PUBLIC_URL ?? null },
