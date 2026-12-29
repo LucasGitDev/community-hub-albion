@@ -410,7 +410,7 @@ function EventDetail({
   const [confirming, setConfirming] = useState<ConfirmTarget | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-const [addingRole, setAddingRole] = useState(false);
+  const [addingRole, setAddingRole] = useState(false);
   const active = (roster.data?.signups ?? []).filter((s) => s.status !== "cancelled");
   /** Quem o diálogo aberto está mexendo, agora, na lista nova. Sumiu ou já mudou de situação: `gone`. */
   const confirmNow = confirming ? roster.data?.signups.find((s) => s.id === confirming.signup.id) : undefined;
@@ -541,7 +541,7 @@ const [addingRole, setAddingRole] = useState(false);
               running={runningControls}
             />
           ))}
-          {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">O template deste evento não tinha nenhuma role.</p>}
+          {roles.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">Este evento ainda não tem roles.</p>}
           {canEditRoleSlots(event, ability) && <AddRoleButton onClick={() => setAddingRole(true)} />}
           {addingRole && <AddRoleDialog eventId={event.id} onClose={() => setAddingRole(false)} onChanged={refreshAll} />}
           {active.length === 0 && roles.length > 0 && (
