@@ -40,6 +40,9 @@ import { VOICE_GUILD_ID, VoiceListener } from "./voice.listener.js";
 import { BLACKLIST_MURAL } from "../blacklist/blacklist-mural.token.js";
 import { BlacklistMuralService, BLACKLIST_MURAL_CLOCK, BLACKLIST_MURAL_INTERVAL_MS, DEFAULT_BLACKLIST_MURAL_INTERVAL_MS } from "./blacklist-mural.service.js";
 import { BlacklistMuralBootListener } from "./blacklist-mural-boot.listener.js";
+import { BLACKLIST_ALERT_GATEWAY, DiscordJsBlacklistAlertGateway } from "./blacklist-alert.gateway.js";
+import { BLACKLIST_ALERT_CLOCK, BLACKLIST_ALERT_PUBLIC_URL, BlacklistAlertService } from "./blacklist-alert.service.js";
+import { BlacklistJoinListener } from "./blacklist-join.listener.js";
 import { DISCORD_BLACKLIST_CHANNEL_ID, DiscordJsBlacklistMuralGateway, MURAL_CHANNEL_GATEWAY } from "./blacklist-mural.gateway.js";
 import { DiscordJsWelcomeGateway, WELCOME_GATEWAY, WELCOME_PUBLIC_URL } from "./welcome-dm.gateway.js";
 import { WelcomeInteractions } from "./welcome-dm.interactions.js";
@@ -170,6 +173,12 @@ export class BotModule {
         BlacklistMuralService,
         { provide: BLACKLIST_MURAL, useExisting: BlacklistMuralService },
         BlacklistMuralBootListener,
+        // TASK-114.04: aviso à staff quando alguém da blacklist entra, registra nick ou se inscreve (BL5). Mesmo canal da fila de nick.
+        { provide: BLACKLIST_ALERT_GATEWAY, useClass: DiscordJsBlacklistAlertGateway },
+        { provide: BLACKLIST_ALERT_CLOCK, useValue: () => new Date() },
+        { provide: BLACKLIST_ALERT_PUBLIC_URL, useValue: env.PUBLIC_URL ?? null },
+        BlacklistAlertService,
+        BlacklistJoinListener,
       ],
       // DISCORD_GUILD_MEMBERS_GATEWAY sai daqui para a limpeza diária (TASK-049) ler a guild com o mesmo cliente.
       // EVENT_SUMMONER sai daqui para o endpoint do painel (TASK-087) chamar o mesmo serviço do menu da call.
