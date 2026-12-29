@@ -6,9 +6,10 @@ import { measuredPresenceBp, type SplitPresenceDto } from "./loot-split.js";
 /**
  * Ganho de Buffunfa por participação em evento (TASK-057, F6-8 a F6-11).
  *
- * Tudo aqui é função pura, e é a **mesma** função que o servidor usa para gravar no ledger e que a
- * tela de fechamento usa para mostrar quem recebe — pelo mesmo motivo do loot split: o número
- * conferido na tela precisa ser o número creditado, inclusive no corte dos 90%.
+ * Tudo aqui é função pura. A prévia (`attendanceRows`) é a **mesma** conta que o servidor usa para
+ * gravar no ledger, e o recibo (`attendanceReceiptRows`) é a leitura dos lançamentos gravados — pelo
+ * mesmo motivo do loot split: o número conferido na tela precisa ser o número creditado, inclusive no
+ * corte dos 90%, e depois do pagamento ele não pode mudar porque alguém editou a presença.
  *
  * As três regras que este módulo faz valer:
  * - o valor é **por role** e vale o do fechamento para todos daquela role (F6-9), então nada aqui
@@ -41,7 +42,7 @@ export function meetsAttendance(presenceBp: number): boolean {
 }
 
 /** Por que uma pessoa que esteve no evento não recebe. Um motivo por linha, sempre o primeiro que bate. */
-export type AttendanceSkipReason = "no_channel" | "not_signed_up" | "waitlisted" | "no_account" | "below_presence" | "zero_value";
+export type AttendanceSkipReason = "no_channel" | "not_signed_up" | "waitlisted" | "no_account" | "below_presence" | "zero_value" | "not_paid";
 
 /** Frase curta do motivo, para a tabela do fechamento. */
 export const ATTENDANCE_SKIP_LABELS: Record<AttendanceSkipReason, string> = {
@@ -51,6 +52,7 @@ export const ATTENDANCE_SKIP_LABELS: Record<AttendanceSkipReason, string> = {
   no_account: "sem conta no painel",
   below_presence: "presença abaixo de 90%",
   zero_value: "role sem valor definido",
+  not_paid: "não recebeu no fechamento",
 };
 
 /** Uma linha do pagamento de Buffunfa: quem, por qual role, quanto e — quando não recebe — por quê. */
@@ -67,6 +69,11 @@ export interface AttendanceRow {
   roleValue: bigint;
   amount: bigint;
   skip: AttendanceSkipReason | null;
+  /**
+   * A presença desta pessoa foi editada depois do pagamento? Só o recibo liga isto (a prévia não tem
+   * pagamento para comparar): o caller vê que a presença mostrada hoje não é a que pagou.
+   */
+  presenceEditedAfterPayment: boolean;
 }
 
 export interface AttendanceInput {
@@ -85,44 +92,123 @@ export interface AttendanceInput {
 
 const nickOf = (nick: string | null, discordUserId: string): string => nick ?? `Discord ${discordUserId.slice(-4)}`;
 
+/** Valor da role no fechamento; role sem nome ou sem valor cadastrado conta como zero. */
+const roleValueOf = (roleName: string | null, valueByRole: ReadonlyMap<string, bigint>): bigint => (roleName && valueByRole.get(roleName)) || 0n;
+
 /**
- * Transforma a presença medida do evento nas linhas do pagamento, na ordem "quem recebe primeiro,
- * maior presença antes". Quem não recebe continua na lista com o motivo — o caller precisa ver que a
- * pessoa apareceu e ficou de fora, senão o "não recebi" vira conversa sem registro.
+ * Motivo de quem está na presença, na ordem, com a conta de hoje (prévia e recibo sem lançamento).
+ * Quem ficou na espera e não chegou a 90% é dito assim, e não como "presença baixa"; quem o caller
+ * subiu para 90% ou mais passa direto e recebe (ME9).
+ */
+function currentSkip(p: SplitPresenceDto, input: Pick<AttendanceInput, "measured" | "waitlistZeroes">, roleValue: bigint): AttendanceSkipReason | null {
+  if (!input.measured) return "no_channel";
+  if (!p.signedUp || !p.roleName) return "not_signed_up";
+  if (p.waitlisted && input.waitlistZeroes && !meetsAttendance(p.presenceBp)) return "waitlisted";
+  if (p.userId === null) return "no_account";
+  if (!meetsAttendance(p.presenceBp)) return "below_presence";
+  return roleValue <= 0n ? "zero_value" : null;
+}
+
+/** Uma linha a partir da presença medida, com o que a linha vai receber e o motivo (se não recebe). */
+function rowFrom(
+  p: SplitPresenceDto,
+  o: { nick: string | null; roleName: string | null; roleValue: bigint; amount: bigint; skip: AttendanceSkipReason | null; presenceEditedAfterPayment: boolean },
+): AttendanceRow {
+  return {
+    key: p.discordUserId,
+    userId: p.userId,
+    nick: nickOf(o.nick, p.discordUserId),
+    roleName: o.roleName,
+    presenceMs: p.presenceMs,
+    presenceBp: p.presenceBp,
+    roleValue: o.roleValue,
+    amount: o.amount,
+    skip: o.skip,
+    presenceEditedAfterPayment: o.presenceEditedAfterPayment,
+  };
+}
+
+/** Quem recebe primeiro, maior presença antes; empate pelo tempo medido e depois pelo nome. */
+const sortRows = (rows: AttendanceRow[]): AttendanceRow[] =>
+  rows.sort((a, b) => (a.skip === null ? 0 : 1) - (b.skip === null ? 0 : 1) || b.presenceBp - a.presenceBp || b.presenceMs - a.presenceMs || a.nick.localeCompare(b.nick, "pt-BR"));
+
+/**
+ * Transforma a presença medida do evento nas linhas da **prévia**, antes do pagamento: quem recebe
+ * hoje, com o valor de hoje. Quem não recebe continua na lista com o motivo — o caller precisa ver que
+ * a pessoa apareceu e ficou de fora, senão o "não recebi" vira conversa sem registro.
  */
 export function attendanceRows(present: readonly SplitPresenceDto[], input: AttendanceInput): AttendanceRow[] {
-  const rows = present.map((p): AttendanceRow => {
-    const roleValue = (p.roleName && input.valueByRole.get(p.roleName)) || 0n;
-    // PE5: a presença que conta é a do fechamento — a medida, ou a que o caller editou por cima.
-    const presenceBp = p.presenceBp;
-    // Motivo verdadeiro, na ordem: quem ficou na espera e não chegou a 90% é dito assim, e não como
-    // "presença baixa". Quem o caller subiu para 90% ou mais passa direto e recebe (ME9).
-    const skip: AttendanceSkipReason | null = !input.measured
-      ? "no_channel"
-      : !p.signedUp || !p.roleName
-        ? "not_signed_up"
-        : p.waitlisted && input.waitlistZeroes && !meetsAttendance(presenceBp)
-          ? "waitlisted"
-          : p.userId === null
-            ? "no_account"
-            : !meetsAttendance(presenceBp)
-              ? "below_presence"
-              : roleValue <= 0n
-                ? "zero_value"
-                : null;
-    return {
-      key: p.discordUserId,
-      userId: p.userId,
-      nick: nickOf(p.nick, p.discordUserId),
-      roleName: p.roleName,
-      presenceMs: p.presenceMs,
-      presenceBp,
-      roleValue,
-      amount: skip === null ? roleValue : 0n,
-      skip,
-    };
-  });
-  return rows.sort((a, b) => (a.skip === null ? 0 : 1) - (b.skip === null ? 0 : 1) || b.presenceBp - a.presenceBp || b.presenceMs - a.presenceMs || a.nick.localeCompare(b.nick, "pt-BR"));
+  return sortRows(
+    present.map((p) => {
+      const roleValue = roleValueOf(p.roleName, input.valueByRole);
+      // PE5: a presença que conta é a do fechamento — a medida, ou a que o caller editou por cima.
+      const skip = currentSkip(p, input, roleValue);
+      return rowFrom(p, { nick: p.nick, roleName: p.roleName, roleValue, amount: skip === null ? roleValue : 0n, skip, presenceEditedAfterPayment: false });
+    }),
+  );
+}
+
+/** Lançamento `event_attendance` gravado no pagamento: é o que o recibo mostra para quem recebeu. */
+export interface ReceiptCredit {
+  userId: string;
+  discordUserId: string;
+  nick: string | null;
+  /** Role com que a pessoa foi paga, lida do memo do lançamento. */
+  roleName: string | null;
+  amount: bigint;
+}
+
+export interface AttendanceReceiptInput extends AttendanceInput {
+  /** Um por pessoa paga: o que de fato saiu do ledger para este evento. */
+  credits: readonly ReceiptCredit[];
+  /** `discordUserId`s cuja presença foi editada depois de `buffunfa_paid_at`. */
+  editedAfterPayment: ReadonlySet<string>;
+}
+
+/**
+ * Recibo depois do pagamento: quem recebeu e quanto vêm dos lançamentos gravados, e nunca da conta de
+ * hoje (que muda quando a presença é editada). Regras:
+ * - quem tem lançamento recebe o valor dele, seja qual for a presença atual, e aparece mesmo se já não
+ *   estiver na lista de presença;
+ * - quem não tem lançamento fica com 0 e o motivo da conta de hoje, quando ela dá um — com um motivo
+ *   que não é "não recebeu" só se a presença não foi editada depois do pagamento;
+ * - quem não tem lançamento e teve a presença editada depois, ou cuja conta de hoje diria que recebe,
+ *   leva `not_paid`: o motivo da época não se sabe mais.
+ * A presença mostrada é a atual; `presenceEditedAfterPayment` diz quando ela já não é a que pagou.
+ */
+export function attendanceReceiptRows(present: readonly SplitPresenceDto[], input: AttendanceReceiptInput): AttendanceRow[] {
+  const creditByUser = new Map(input.credits.map((c) => [c.userId, c]));
+  const paidListed = new Set<string>();
+  const rows: AttendanceRow[] = [];
+  for (const p of present) {
+    const edited = input.editedAfterPayment.has(p.discordUserId);
+    const credit = p.userId === null ? undefined : creditByUser.get(p.userId);
+    if (credit) {
+      paidListed.add(credit.userId);
+      rows.push(rowFrom(p, { nick: p.nick ?? credit.nick, roleName: credit.roleName ?? p.roleName, roleValue: credit.amount, amount: credit.amount, skip: null, presenceEditedAfterPayment: edited }));
+      continue;
+    }
+    const roleValue = roleValueOf(p.roleName, input.valueByRole);
+    const skip = edited ? "not_paid" : (currentSkip(p, input, roleValue) ?? "not_paid");
+    rows.push(rowFrom(p, { nick: p.nick, roleName: p.roleName, roleValue, amount: 0n, skip, presenceEditedAfterPayment: edited }));
+  }
+  // Quem recebeu e já não está na lista de presença continua no recibo, com o que foi gravado.
+  for (const credit of input.credits) {
+    if (paidListed.has(credit.userId)) continue;
+    rows.push({
+      key: credit.discordUserId,
+      userId: credit.userId,
+      nick: nickOf(credit.nick, credit.discordUserId),
+      roleName: credit.roleName,
+      presenceMs: 0,
+      presenceBp: 0,
+      roleValue: credit.amount,
+      amount: credit.amount,
+      skip: null,
+      presenceEditedAfterPayment: input.editedAfterPayment.has(credit.discordUserId),
+    });
+  }
+  return sortRows(rows);
 }
 
 /** Total de Buffunfa que o fechamento vai criar. É criação do nada: quem olha isto precisa do número. */
@@ -133,6 +219,11 @@ export function attendanceTotal(rows: readonly AttendanceRow[]): bigint {
 /** Memo do lançamento: o extrato do membro precisa dizer de qual evento e de qual role veio. */
 export function attendanceMemo(eventName: string, roleName: string): string {
   return `Presença em ${eventName} (${roleName})`;
+}
+
+/** Role lida do memo: é o último parêntese, para o nome do evento poder ter parênteses. `null` se não casar. */
+export function attendanceRoleFromMemo(memo: string | null): string | null {
+  return memo?.match(/\(([^()]+)\)$/)?.[1] ?? null;
 }
 
 /* ------------------------------------------------------------------- dtos */
@@ -158,6 +249,7 @@ export interface EventAttendanceLineDto {
   roleValue: string;
   amount: string;
   skip: AttendanceSkipReason | null;
+  presenceEditedAfterPayment: boolean;
 }
 
 /** Prévia (antes) e recibo (depois) do pagamento: mesma forma, para a tela não ter dois desenhos. */
@@ -166,7 +258,7 @@ export interface EventAttendanceDto {
   windowMs: number;
   /** Evento tem canal de presença carimbado? False = ninguém recebe (F6-11). */
   measured: boolean;
-  /** Já pago? A partir daqui nada muda: o ledger é imutável (AC#6). */
+  /** Já pago? Então as linhas são o recibo dos lançamentos gravados, e o ledger é imutável (AC#6). */
   paidAt: string | null;
   lines: EventAttendanceLineDto[];
   /** Soma do que vai ser (ou foi) criado, como string. */
@@ -183,6 +275,7 @@ export const attendanceLineToDto = (row: AttendanceRow): EventAttendanceLineDto 
   roleValue: row.roleValue.toString(),
   amount: row.amount.toString(),
   skip: row.skip,
+  presenceEditedAfterPayment: row.presenceEditedAfterPayment,
 });
 
 export const attendanceLineFromDto = (dto: EventAttendanceLineDto): AttendanceRow => ({
@@ -195,6 +288,7 @@ export const attendanceLineFromDto = (dto: EventAttendanceLineDto): AttendanceRo
   roleValue: BigInt(dto.roleValue),
   amount: BigInt(dto.amount),
   skip: dto.skip,
+  presenceEditedAfterPayment: dto.presenceEditedAfterPayment,
 });
 
 /** Faixa da role do evento, já em bigint, para a tela e o servidor checarem a mesma coisa. */

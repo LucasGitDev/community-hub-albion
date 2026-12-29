@@ -4,11 +4,15 @@ import {
   ATTENDANCE_SKIP_LABELS,
   attendanceMemo,
   attendancePresenceBp,
+  attendanceReceiptRows,
+  attendanceRoleFromMemo,
   attendanceRows,
   attendanceTotal,
   eventRoleBuffunfaSchema,
   meetsAttendance,
   type AttendanceInput,
+  type AttendanceReceiptInput,
+  type ReceiptCredit,
 } from "./event-attendance.js";
 import { buffunfaSuggestionText, formatBuffunfaRange, inBuffunfaRange, isBuffunfaValue } from "./event-templates.js";
 import { measuredPresenceBp, type SplitPresenceDto } from "./loot-split.js";
@@ -186,5 +190,77 @@ describe("linhas do pagamento (F6-9, F6-10, F6-11)", () => {
 
   it("o memo diz o evento e a role", () => {
     expect(attendanceMemo("DG de grupo", "Tank")).toBe("Presença em DG de grupo (Tank)");
+  });
+});
+
+/* ------------------------------------------------------------ recibo (fix) */
+
+describe("recibo da Buffunfa paga (fix)", () => {
+  /** Lançamento `event_attendance` gravado no pagamento, por userId. */
+  const credit = (over: Partial<ReceiptCredit> = {}): ReceiptCredit => ({ userId: "u-1", discordUserId: "111", nick: "Tanque", roleName: "Tank", amount: 40n, ...over });
+
+  const receipt = (present: readonly SplitPresenceDto[], over: Partial<AttendanceReceiptInput> = {}) =>
+    attendanceReceiptRows(present, { ...input(), credits: [], editedAfterPayment: new Set(), ...over });
+
+  it("quem tem lançamento recebe o valor do lançamento, seja qual for a presença atual", () => {
+    // Zerou a presença depois de pago: o lançamento continua valendo e a linha continua paga.
+    const rows = receipt([person({ presenceMs: 0, presenceBp: 0 })], { credits: [credit()], editedAfterPayment: new Set(["111"]) });
+    expect(rows[0]).toMatchObject({ amount: 40n, skip: null, roleValue: 40n, presenceBp: 0, presenceEditedAfterPayment: true });
+    expect(attendanceTotal(rows)).toBe(40n);
+  });
+
+  it("quem tem lançamento e saiu da lista de presença continua na lista, com o valor gravado", () => {
+    const rows = receipt([], { credits: [credit({ userId: "u-2", discordUserId: "222", nick: "Saiu", roleName: "DPS", amount: 10n })] });
+    expect(rows).toEqual([
+      expect.objectContaining({ key: "222", userId: "u-2", nick: "Saiu", roleName: "DPS", amount: 10n, skip: null, presenceEditedAfterPayment: false }),
+    ]);
+  });
+
+  it("quem não tem lançamento e a conta atual dá motivo mostra esse motivo", () => {
+    const rows = receipt([person({ discordUserId: "9", userId: "u-9", presenceMs: HOUR * 0.5 })]);
+    expect(rows[0]).toMatchObject({ amount: 0n, skip: "below_presence" });
+  });
+
+  it("quem não tem lançamento e a conta atual diria que recebe leva o motivo 'não recebeu no fechamento'", () => {
+    const rows = receipt([person({ discordUserId: "9", userId: "u-9", presenceMs: HOUR })]);
+    expect(rows[0]).toMatchObject({ amount: 0n, skip: "not_paid", presenceEditedAfterPayment: false });
+    expect(ATTENDANCE_SKIP_LABELS.not_paid).toBe("não recebeu no fechamento");
+  });
+
+  it("quem não tem lançamento e teve a presença editada depois vai para 'não recebeu', sem o motivo da época", () => {
+    // Abaixo do corte hoje, mas a edição foi depois do pagamento: o motivo de antes não se sabe mais.
+    const rows = receipt([person({ discordUserId: "9", userId: "u-9", presenceMs: HOUR * 0.5, presenceBp: 9_500 })], {
+      editedAfterPayment: new Set(["9"]),
+    });
+    expect(rows[0]).toMatchObject({ amount: 0n, skip: "not_paid", presenceEditedAfterPayment: true });
+  });
+
+  it("a linha marca a edição só de quem teve a presença editada depois do pagamento", () => {
+    const rows = receipt([person({ discordUserId: "1", userId: "u-1" }), person({ discordUserId: "2", userId: "u-2", nick: "Outro" })], {
+      credits: [credit({ userId: "u-1", discordUserId: "1" }), credit({ userId: "u-2", discordUserId: "2", nick: "Outro", amount: 40n })],
+      editedAfterPayment: new Set(["2"]),
+    });
+    expect(Object.fromEntries(rows.map((r) => [r.key, r.presenceEditedAfterPayment]))).toEqual({ "1": false, "2": true });
+  });
+
+  it("o total é a soma dos lançamentos, e a ordem é quem recebeu primeiro", () => {
+    const rows = receipt(
+      [person({ discordUserId: "1", userId: "u-1", presenceMs: HOUR * 0.2 }), person({ discordUserId: "2", userId: "u-2", nick: "Cheio", presenceMs: HOUR })],
+      { credits: [credit({ userId: "u-1", discordUserId: "1", nick: "Tanque", amount: 15n })] },
+    );
+    expect(rows.map((r) => [r.nick, r.amount, r.skip])).toEqual([
+      ["Tanque", 15n, null],
+      ["Cheio", 0n, "not_paid"],
+    ]);
+    expect(attendanceTotal(rows)).toBe(15n);
+  });
+
+  it("a prévia de evento não pago continua sem marcação de edição", () => {
+    expect(attendanceRows([person()], input())[0]!.presenceEditedAfterPayment).toBe(false);
+  });
+
+  it("o papel do lançamento sai do memo, mesmo quando o nome do evento tem parênteses", () => {
+    expect(attendanceRoleFromMemo(attendanceMemo("DG (2) de grupo", "Tank"))).toBe("Tank");
+    expect(attendanceRoleFromMemo("Estorno qualquer")).toBeNull();
   });
 });
