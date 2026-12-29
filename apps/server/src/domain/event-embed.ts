@@ -14,7 +14,7 @@ import {
   roleButtonLabel,
   type EventStatus,
 } from "@albion-hub/shared";
-import type { EmbedButton, EmbedField, EmbedView } from "./embed-view.js";
+import { MAX_MESSAGE_BUTTONS, type EmbedButton, type EmbedField, type EmbedView } from "./embed-view.js";
 
 /**
  * Embed de inscrição do evento no canal de eventos (TASK-022, Q27). Funções puras: montam dados planos
@@ -74,6 +74,33 @@ export interface EventEmbedInput {
    * descobre o preço depois de pagar não teve escolha nenhuma. Zero não aparece — evento gratuito é o normal.
    */
   entryFee?: bigint;
+  /** Página do evento no painel (TASK-110): título e botão "Abrir no painel" levam para ela. Null = sem link. */
+  pageUrl?: string | null;
+}
+
+/**
+ * Endereço da página do evento (TASK-110). Só com `PUBLIC_URL` em https: link para http, ou sem a
+ * variável, não sai na mensagem, e ela continua como era.
+ */
+export function eventPageUrl(publicUrl: string | null | undefined, eventId: string): string | null {
+  if (!publicUrl?.startsWith("https://")) return null;
+  const url = `${publicUrl.replace(/\/+$/, "")}/eventos/${eventId}`;
+  try {
+    return new URL(url).protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+const PAGE_LINK_LABEL = "Abrir no painel";
+
+/**
+ * O botão de link entra na frente, se ainda couber nos 25 botões do Discord. Se as roles e o "Sair" já
+ * ocupam tudo, ele não entra: quem ainda tem o título (que leva o link sempre) chega à página do mesmo jeito.
+ */
+function withPageLink(buttons: EmbedButton[], pageUrl: string | null | undefined): EmbedButton[] {
+  if (!pageUrl || buttons.length >= MAX_MESSAGE_BUTTONS) return buttons;
+  return [{ url: pageUrl, label: PAGE_LINK_LABEL }, ...buttons];
 }
 
 const when = (date: Date) => `<t:${Math.floor(date.getTime() / 1000)}:f>`;
@@ -185,6 +212,15 @@ function archivedFields(base: EmbedField[], input: EventEmbedInput): EmbedField[
 }
 
 export function buildEventEmbed(input: EventEmbedInput): EmbedView {
+  const view = buildEventBody(input);
+  return {
+    ...view,
+    ...(input.pageUrl ? { titleUrl: input.pageUrl } : {}),
+    buttons: withPageLink(view.buttons, input.pageUrl),
+  };
+}
+
+function buildEventBody(input: EventEmbedInput): EmbedView {
   const open = input.status === "open";
   const cancelled = input.status === "cancelled";
   const archived = input.status === "archived";

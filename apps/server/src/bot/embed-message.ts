@@ -14,6 +14,7 @@ export function toMessagePayload(view: EmbedView) {
     embeds: [
       {
         title: view.title,
+        ...(view.titleUrl ? { url: view.titleUrl } : {}),
         ...(view.description ? { description: view.description } : {}),
         color: view.color,
         fields: view.fields.map((f) => ({ name: f.name, value: f.value, inline: f.inline ?? false })),
@@ -21,13 +22,17 @@ export function toMessagePayload(view: EmbedView) {
     ],
     components: buttonRows(view.buttons).map((row) => ({
       type: ComponentType.ActionRow,
-      components: row.map((b) => ({
-        type: ComponentType.Button,
-        custom_id: b.customId,
-        label: b.label,
-        style: STYLES[b.style],
-        ...(b.disabled ? { disabled: true } : {}),
-      })),
+      components: row.map((b) =>
+        b.url !== undefined
+          ? { type: ComponentType.Button, style: ButtonStyle.Link, label: b.label, url: b.url }
+          : {
+              type: ComponentType.Button,
+              custom_id: b.customId,
+              label: b.label,
+              style: STYLES[b.style],
+              ...(b.disabled ? { disabled: true } : {}),
+            },
+      ),
     })),
     allowedMentions: { parse: [] },
   };

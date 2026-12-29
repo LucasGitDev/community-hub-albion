@@ -240,7 +240,7 @@ describe.skipIf(!baseUrl)("pergunta de inscrição no meio da call (TASK-086, Po
   }
 
   /** Ticket da última pergunta, lido do custom id do botão de ignorar. */
-  const ticketOf = (view: EmbedView) => view.buttons.at(-1)!.customId.split("/").at(-1)!;
+  const ticketOf = (view: EmbedView) => view.buttons.at(-1)!.customId!.split("/").at(-1)!;
 
   it("AC#1: entrada de não inscrito na call do evento gera a pergunta no chat do canal de voz", async () => {
     const { event, channelId } = await runningEvent("Pergunta no chat da call");
