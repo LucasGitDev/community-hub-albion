@@ -74,8 +74,8 @@ export interface BanResponse {
   ban: { bannedAt: string; banReason: string; bannedByName: string | null };
   /** Resultado da remoção de cargos (TASK-113). Falha do Discord não vira erro: o banimento já vale. */
   roleRemoval: BanRoleRemovalView;
-  /** O que o banimento fez com a blacklist (TASK-114.01, BL2): criou, completou ou não entrou, e o que ficou de fora. */
-  blacklist: BanBlacklistView;
+  /** O que o banimento fez com a blacklist (TASK-114.01, BL2). `null` sem `blacklist:manage`: a resposta não traz nada da lista. */
+  blacklist: BanBlacklistView | null;
 }
 
 /** `publicText` é o texto do mural, opcional (BL7). O motivo vai como nota interna e nunca vira mural sozinho. */

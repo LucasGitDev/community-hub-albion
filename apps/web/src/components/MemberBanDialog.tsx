@@ -21,6 +21,7 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { banBlacklistCopy, counterState, muralTextHint } from "@/lib/blacklist";
 import { useBlacklistMural } from "@/lib/use-blacklist-mural";
+import { useCurrentUser } from "@/auth/AuthProvider";
 
 /**
  * Banir e desbanir jogador (TASK-050), com o resultado da remoção de cargos no Discord (TASK-113).
@@ -73,6 +74,8 @@ export function MemberBanDialog({
 }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  // Blacklist é de quem gere a lista (`blacklist:manage`): sem ela, o formulário não tem mural e o resultado não mostra a seção.
+  const canBlacklist = useCurrentUser().ability.can("manage", "Blacklist");
   // Guarda o membro da última vez que o diálogo esteve aberto: ao fechar, `member` já é null e o foco precisa de um alvo.
   const lastId = useRef<string | null>(null);
   useEffect(() => {
@@ -122,8 +125,8 @@ export function MemberBanDialog({
           ) : member.ban ? (
             <BannedBody key={member.id} member={member} ban={member.ban} notice={current} onNotice={publish} onBanUpdated={onBanUpdated} onUnbanned={onUnbanned} onClose={close} onBusy={setBusy} />
           ) : (
-            <BanForm key={member.id} member={member} onClose={close} onBusy={setBusy} onBanned={(ban, view, blacklist, publicText) => {
-              publish({ kind: "ban", view, removedRoles: [], hadStoredRoles: false, blacklist: { view: blacklist, publicText } });
+            <BanForm key={member.id} member={member} canBlacklist={canBlacklist} onClose={close} onBusy={setBusy} onBanned={(ban, view, blacklist, publicText) => {
+              publish({ kind: "ban", view, removedRoles: [], hadStoredRoles: false, blacklist: blacklist ? { view: blacklist, publicText } : null });
               onBanUpdated(ban);
             }} />
           ))}
@@ -179,13 +182,14 @@ function BanForm({
   onClose,
   onBanned,
   onBusy,
+  canBlacklist,
 }: {
   member: AdminMember;
   onClose: () => void;
-  onBanned: (ban: Ban, view: BanRoleRemovalView, blacklist: BanBlacklistView, publicText: string | null) => void;
+  onBanned: (ban: Ban, view: BanRoleRemovalView, blacklist: BanBlacklistView | null, publicText: string | null) => void;
   onBusy: (busy: boolean) => void;
+  canBlacklist: boolean;
 }) {
-  const muralStatus = useBlacklistMural();
   const [reason, setReason] = useState("");
   // Texto do mural: vazio por padrão e nunca copiado do motivo (BL7). O motivo é a nota interna.
   const [publicText, setPublicText] = useState("");
@@ -197,14 +201,14 @@ function BanForm({
   const check = validateBanReason(reason);
   // Só reclama depois que a pessoa começou a escrever: erro em campo vazio recém-aberto é ruído.
   const fieldError = reason.trim() && !check.ok ? check.error : null;
-  const mural = counterState(publicText.length, BLACKLIST_LIMITS.publicText);
 
   async function submit() {
     if (!check.ok) return;
     setBusy(true);
     onBusy(true);
     setError(null);
-    const text = publicText.trim() || null;
+    // Sem `blacklist:manage` o texto nem sai do formulário: a API recusa (403) e o campo nem existe.
+    const text = canBlacklist ? publicText.trim() || null : null;
     try {
       const { ban, roleRemoval, blacklist } = await banMember(member.id, check.reason, text);
       // Gravado: o formulário sai da tela, e o diálogo precisa de novo poder de fechar.
@@ -250,27 +254,11 @@ function BanForm({
           aria-invalid={fieldError !== null}
         />
         <p id={`${reasonId}-help`} className={fieldError ? "text-xs text-destructive" : "text-xs text-muted-foreground"} role={fieldError ? "alert" : undefined}>
-          {fieldError ?? "Obrigatório. Só a staff vê: fica no histórico do membro e na nota da blacklist, nunca no mural."}
+          {fieldError ?? (canBlacklist ? "Obrigatório. Só a staff vê: fica no histórico do membro e na nota da blacklist, nunca no mural." : "Obrigatório. Só a staff vê: fica no histórico do membro.")}
         </p>
       </div>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={publicTextId}>Texto do mural (opcional)</Label>
-        <Textarea
-          id={publicTextId}
-          value={publicText}
-          onChange={(e) => setPublicText(e.target.value)}
-          maxLength={BLACKLIST_LIMITS.publicText}
-          rows={2}
-          disabled={busy}
-          placeholder="Vazio: a pessoa entra na blacklist sem texto no mural."
-          aria-describedby={`${publicTextId}-help`}
-        />
-        <p id={`${publicTextId}-help`} className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
-          <span>{muralTextHint(muralStatus)}</span>
-          <span className={`num shrink-0 ${mural.state === "over" ? "text-destructive" : ""}`}>{mural.text}</span>
-        </p>
-      </div>
+      {canBlacklist && <MuralField id={publicTextId} value={publicText} onChange={setPublicText} disabled={busy} />}
 
       {error && <ErrorMessage key={error.id} text={error.text} />}
 
@@ -504,6 +492,31 @@ function BannedBody({
 }
 
 const splitRemoved = (roles: readonly BanRoleView[]) => roles.filter((r) => r.status === "removed").length;
+
+/** Campo do texto do mural (BL7). Só existe para quem gere a blacklist, e só então lê a situação do mural. */
+function MuralField({ id, value, onChange, disabled }: { id: string; value: string; onChange: (text: string) => void; disabled: boolean }) {
+  const muralStatus = useBlacklistMural();
+  const mural = counterState(value.length, BLACKLIST_LIMITS.publicText);
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>Texto do mural (opcional)</Label>
+      <Textarea
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        maxLength={BLACKLIST_LIMITS.publicText}
+        rows={2}
+        disabled={disabled}
+        placeholder="Vazio: a pessoa entra na blacklist sem texto no mural."
+        aria-describedby={`${id}-help`}
+      />
+      <p id={`${id}-help`} className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
+        <span>{muralTextHint(muralStatus)}</span>
+        <span className={`num shrink-0 ${mural.state === "over" ? "text-destructive" : ""}`}>{mural.text}</span>
+      </p>
+    </div>
+  );
+}
 
 /**
  * O que o banimento fez com a blacklist (BL2). Diz o que entrou, o que ficou de fora e por quê. O mural ainda não
