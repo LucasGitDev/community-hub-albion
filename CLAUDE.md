@@ -127,6 +127,16 @@ data em que entrou. Serve para a staff ver quem está na lista, não para o púb
 - Trocar `DISCORD_BLACKLIST_CHANNEL_ID` para outro canal **não apaga** as mensagens do canal anterior: apague-as à mão
   nele, senão ficam lá sem serem mais atualizadas.
 
+## Boas-vindas no privado (TASK-120)
+
+Quem entra no servidor recebe no privado um embed com o botão "Registrar meu nick" (decisões NJ5 e NJ6 no doc-005). O botão abre o formulário do nick e o envio cria o mesmo pedido do `/registrar`, pelo mesmo caminho (`bot/register-nick.flow.ts`). Não cria conta: a conta nasce no envio.
+
+- Onde ligar: na aplicação do Discord, Developer Portal → Bot → **Server Members Intent**, e reiniciar o servidor. Sem env nova.
+- Como funciona: o intent `GuildMembers` entra no login só se a permissão estiver ligada. A checagem é no boot, por `GET /applications/@me` com prazo de 5 s e sem retry (`bot/bot-intents.ts`, regra pura em `domain/bot-intents.ts`).
+- Sem a permissão, ou se a consulta falhar, o bot sobe normal, sem o intent, e loga `Boas-vindas no privado desligadas: ...` com o que ligar. Os comandos e os botões continuam funcionando.
+- Não recebe: bot, banido, quem já tem nick aprovado, quem tem pedido pendente, e quem entrou em outro servidor. Privado fechado (50007) vira uma linha de log, nunca exceção nem mensagem pública.
+- `PUBLIC_URL`, se configurada, vira o link do painel no embed. Sem ela, o embed só não cita o link.
+
 ## Uso automático de skills
 Invocar skill via Skill tool sem o usuário pedir sempre que o gatilho do doc "Skills" (backlog) bater.
 Resumo:
