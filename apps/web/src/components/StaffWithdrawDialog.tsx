@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Loader2, Search } from "lucide-react";
+import { Loader2, Lock, Search } from "lucide-react";
 import { toast } from "sonner";
 import { checkWithdrawalRequest, formatAmount, formatAmountShort, ownWithdrawalMessage, parseAmount, type WithdrawalDto } from "@albion-hub/shared";
 import { useCurrentUser } from "@/auth/AuthProvider";
@@ -128,6 +128,8 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
       {!picked ? (
         <MemberPicker
           onPick={(m) => {
+            // "Já paguei" é de uma pessoa só: ao escolher membro, o atalho volta desligado (SS2, prata).
+            setPaidInGame(false);
             setPicked(m);
             setBalance(undefined);
           }}
@@ -156,7 +158,15 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
               </p>
             </div>
             {!member && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setPicked(null)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPaidInGame(false);
+                  setPicked(null);
+                }}
+              >
                 Trocar
               </Button>
             )}
@@ -212,37 +222,37 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
             <p className="mt-1 text-xs text-muted-foreground">Fica no histórico do saque e na timeline: é a explicação de um saque que o dono não pediu.</p>
           </div>
 
-          {/* Atalho de SS2: a prata já saiu no jogo, então o saque nasce liquidado e pula a fila. */}
-          <label
+          {/* Atalho de SS2: a prata já saiu no jogo, então o saque nasce liquidado e pula a fila. Travado (aria-disabled)
+              quando a pessoa escolhida é quem abre: fica focável e o motivo vai pela descrição. */}
+          <div
             className={cn(
-              "press flex items-start gap-3 rounded-lg border p-3 text-sm",
-              ownPaidBlock ? "cursor-not-allowed" : "cursor-pointer",
+              "rounded-lg border p-3 text-sm",
               payNow ? "border-warning/60 bg-warning/10" : !ownPaidBlock && "hover:bg-accent",
             )}
           >
-            <input
-              type="checkbox"
-              checked={payNow}
-              disabled={!!ownPaidBlock}
-              onChange={(e) => setPaidInGame(e.target.checked)}
-              aria-describedby={ownPaidBlock ? "staff-withdraw-own-paid" : undefined}
-              className="mt-0.5 size-4 accent-[var(--primary)] disabled:opacity-50"
-            />
-            <span className="min-w-0">
-              {/* Só a caixa e a descrição esmaecem: o motivo do bloqueio precisa ser lido com contraste cheio. */}
-              <span className={cn("block", ownPaidBlock && "opacity-60")}>
-                <span className="font-medium">Já paguei no jogo</span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  A prata já mudou de mão: o saque nasce entregue, debita na hora e não passa pela fila. Sem aprovação de ninguém — confira o valor.
-                </span>
-              </span>
-              {ownPaidBlock && (
-                <span id="staff-withdraw-own-paid" className="mt-2 block border-l-2 border-warning pl-3 text-sm text-foreground">
-                  {ownPaidBlock}
-                </span>
-              )}
-            </span>
-          </label>
+            <label className={cn("flex items-start gap-3", ownPaidBlock ? "cursor-not-allowed" : "cursor-pointer")}>
+              <input
+                type="checkbox"
+                checked={payNow}
+                aria-disabled={!!ownPaidBlock}
+                onChange={(e) => {
+                  if (!ownPaidBlock) setPaidInGame(e.target.checked);
+                }}
+                aria-describedby={ownPaidBlock ? "staff-withdraw-paid-desc staff-withdraw-own-paid" : "staff-withdraw-paid-desc"}
+                className={cn("mt-0.5 size-4 accent-[var(--primary)]", ownPaidBlock && "opacity-50")}
+              />
+              <span className="font-medium text-muted-foreground">Já paguei no jogo</span>
+            </label>
+            <p id="staff-withdraw-paid-desc" className="mt-0.5 pl-7 text-xs text-muted-foreground">
+              A prata já mudou de mão: o saque nasce entregue, debita na hora e não passa pela fila. Sem aprovação de ninguém — confira o valor.
+            </p>
+            {ownPaidBlock && (
+              <p id="staff-withdraw-own-paid" className="mt-2 flex items-start gap-2 pl-7 text-sm">
+                <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                {ownPaidBlock}
+              </p>
+            )}
+          </div>
 
           {error && (
             <p role="alert" className="text-sm text-destructive">
