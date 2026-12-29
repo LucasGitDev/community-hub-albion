@@ -1,3 +1,5 @@
+import { sameNick } from "./nick.js";
+
 /**
  * Consulta de nick na API pública do Albion (TASK-016, Q14/Q15). Ajuda pra staff, nunca bloqueia registro nem aprovação.
  * Endpoint conferido em 2026-09: GET https://<host>/api/gameinfo/search?q=<nick> → { guilds: [...], players: [{ Id, Name, GuildName, ... }] }.
@@ -31,18 +33,31 @@ export interface AlbionPlayerMatch {
   guildName: string | null;
 }
 
-/** Acha o jogador com nome exato (sem caixa) na resposta da busca. null = não achou; "invalid" = resposta fora do formato (quem chama trata como indisponível). */
+/**
+ * Acha o jogador com nome exato (sem caixa) na resposta da busca. null = não achou; "invalid" = resposta fora do formato (quem chama trata como indisponível).
+ * Havendo mais de um de nome igual sem caixa, prefere o de grafia idêntica ao digitado (TASK-118): é o que o jogo mostra.
+ */
 export function matchAlbionPlayer(body: unknown, nick: string): AlbionPlayerMatch | null | "invalid" {
   const players = typeof body === "object" && body !== null ? (body as { players?: unknown }).players : undefined;
   if (!Array.isArray(players)) return "invalid";
   const target = nick.toLowerCase();
+  const candidates: AlbionPlayerMatch[] = [];
   for (const p of players as unknown[]) {
     if (typeof p !== "object" || p === null) continue;
     const { Id, Name, GuildName } = p as { Id?: unknown; Name?: unknown; GuildName?: unknown };
     if (typeof Id === "string" && typeof Name === "string" && Name.toLowerCase() === target)
-      return { playerId: Id, name: Name, guildName: typeof GuildName === "string" && GuildName.trim() ? GuildName : null };
+      candidates.push({ playerId: Id, name: Name, guildName: typeof GuildName === "string" && GuildName.trim() ? GuildName : null });
   }
-  return null;
+  return candidates.find((c) => c.name === nick) ?? candidates[0] ?? null;
+}
+
+/**
+ * Nick a gravar: a grafia oficial do jogo (NJ1) só quando a consulta achou o jogador e é o mesmo nick sem caixa.
+ * Achou outro nick, não achou, falhou ou está desligada: vale o digitado (NJ2). Nunca troca letras.
+ */
+export function officialNick(typed: string, result: AlbionLookupResult): string {
+  if (result.status !== "found" || !sameNick(typed, result.name)) return typed;
+  return result.name;
 }
 
 /** Texto PT-BR do resultado pro painel e (TASK-015) pro embed. null = consulta desligada, não mostrar nada. */

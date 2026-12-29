@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { albionSearchUrl, describeAlbionLookup, matchAlbionPlayer } from "./albion.js";
+import { albionSearchUrl, describeAlbionLookup, matchAlbionPlayer, officialNick, type AlbionLookupResult } from "./albion.js";
 
 const player = (Name: string, GuildName = "", Id = `id-${Name}`) => ({ Id, Name, GuildName, AllianceName: "" });
 
@@ -40,5 +40,33 @@ describe("describeAlbionLookup", () => {
     expect(describeAlbionLookup({ status: "not_found", region: "europe", checkedAt })).toBe("Não encontrado no Albion (Europe)");
     expect(describeAlbionLookup({ status: "unavailable", region: "europe", checkedAt })).toBe("API do Albion indisponível agora");
     expect(describeAlbionLookup({ status: "disabled" })).toBeNull();
+  });
+});
+
+describe("grafia oficial do nick (TASK-118, NJ1 e NJ2)", () => {
+  const checkedAt = "2026-09-15T00:00:00.000Z";
+  const found = (name: string): AlbionLookupResult => ({ status: "found", region: "americas", playerId: "1", name, guildName: null, checkedAt });
+
+  it("devolve a grafia do jogo quando achou e é o mesmo nick sem caixa", () => {
+    expect(officialNick("erijj", found("Erijj"))).toBe("Erijj");
+    expect(officialNick("ERIJJ", found("Erijj"))).toBe("Erijj");
+    expect(officialNick("Erijj", found("Erijj"))).toBe("Erijj");
+  });
+
+  it("nunca troca letras: achou outro nick, vale o digitado", () => {
+    expect(officialNick("Erijj", found("Erijk"))).toBe("Erijj");
+    expect(officialNick("Erijj", found("Erij"))).toBe("Erijj");
+  });
+
+  it("sem achar, fora do ar ou desligada, vale o digitado (NJ2)", () => {
+    expect(officialNick("Erijj", { status: "not_found", region: "americas", checkedAt })).toBe("Erijj");
+    expect(officialNick("Erijj", { status: "unavailable", region: "americas", checkedAt })).toBe("Erijj");
+    expect(officialNick("Erijj", { status: "disabled" })).toBe("Erijj");
+  });
+
+  it("com mais de um jogador de grafia parecida, prefere o de grafia idêntica ao digitado", () => {
+    const body = { players: [player("ERIJJ", "Outra"), player("Erijj", "Certa"), player("erijj", "Terceira")] };
+    expect(matchAlbionPlayer(body, "Erijj")).toMatchObject({ name: "Erijj", guildName: "Certa" });
+    expect(matchAlbionPlayer(body, "eRIJJ")).toMatchObject({ name: "ERIJJ" });
   });
 });
