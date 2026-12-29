@@ -69,7 +69,7 @@ test("navegação segue o papel: membro, caller e staff (TASK-010 AC#2)", async 
 
   await loginAs(page, "grimwald");
   await expect(page.getByRole("link", { name: "Fila de saques" }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Papéis" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Acessos" })).toHaveCount(0);
 });
 
 test("rota sem permissão acessada direto mostra acesso negado (TASK-010 AC#3)", async ({ page }) => {
@@ -103,27 +103,30 @@ test("refresh em rota client-side e /api servidos pelo Nest (TASK-004)", async (
   expect(missing.headers()["content-type"]).toContain("application/json");
 });
 
-test("admin concede e remove caller pelo painel (TASK-011 AC#1)", async ({ page }, testInfo) => {
+test("admin concede e remove caller pelo painel (TASK-011 AC#1, TASK-052.03)", async ({ page }, testInfo) => {
   // Usuário próprio por projeto (desktop/mobile rodam em paralelo no mesmo banco).
   const who = testInfo.project.name === "mobile" ? "brann" : "orin";
   await loginAs(page, who);
   await loginAs(page, "valdris");
-  await page.goto("/admin/papeis");
-  const row = page.getByRole("listitem").filter({ hasText: `@${who}` });
-  const caller = row.getByRole("button", { name: "Caller" });
-  await expect(caller).toHaveAttribute("aria-pressed", "false");
-  await caller.click();
-  await expect(page.getByText(`Caller concedido a ${who}`)).toBeVisible();
-  await expect(caller).toHaveAttribute("aria-pressed", "true");
-  await snap(page, "admin-papeis");
+  await page.goto("/admin/acessos");
+  await page.getByRole("link", { name: new RegExp(`@${who}`) }).click();
+  // Caller é um conjunto pronto (PF3): aplicar marca as caixas, e nada é gravado antes de salvar.
+  await page.getByRole("button", { name: "Aplicar Caller" }).click();
+  await expect(page.getByRole("button", { name: "Salvar" })).toBeVisible();
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByText(`Permissões de ${who} salvas`)).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(`@${who}`) })).toContainText("Caller");
+  await snap(page, "admin-acessos");
 
   await loginAs(page, who);
   await expect(page.getByRole("link", { name: "Central de eventos" }).first()).toBeVisible();
 
   await loginAs(page, "valdris");
-  await page.goto("/admin/papeis");
-  await page.getByRole("listitem").filter({ hasText: `@${who}` }).getByRole("button", { name: "Caller" }).click();
-  await expect(page.getByText(`Caller removido de ${who}`)).toBeVisible();
+  await page.goto("/admin/acessos");
+  await page.getByRole("link", { name: new RegExp(`@${who}`) }).click();
+  await page.getByRole("button", { name: "Limpar" }).click();
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByText(`Permissões de ${who} salvas`)).toBeVisible();
 });
 
 test("tema escuro é o padrão e a troca pra claro persiste no reload (TASK-036)", async ({ page }) => {
