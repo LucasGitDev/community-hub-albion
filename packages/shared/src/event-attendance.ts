@@ -221,9 +221,14 @@ export function attendanceMemo(eventName: string, roleName: string): string {
   return `Presença em ${eventName} (${roleName})`;
 }
 
-/** Role lida do memo: é o último parêntese, para o nome do evento poder ter parênteses. `null` se não casar. */
-export function attendanceRoleFromMemo(memo: string | null): string | null {
-  return memo?.match(/\(([^()]+)\)$/)?.[1] ?? null;
+/**
+ * Role lida do memo. Casa primeiro com as roles do evento, a de nome mais longo antes: nome de role e de
+ * evento podem ter parênteses. Sem casar (role renomeada), vale o último parêntese; `null` se não houver.
+ */
+export function attendanceRoleFromMemo(memo: string | null, roleNames: Iterable<string> = []): string | null {
+  if (memo === null) return null;
+  const known = [...roleNames].sort((a, b) => b.length - a.length).find((name) => memo.endsWith(` (${name})`));
+  return known ?? memo.match(/\(([^()]+)\)$/)?.[1] ?? null;
 }
 
 /* ------------------------------------------------------------------- dtos */
