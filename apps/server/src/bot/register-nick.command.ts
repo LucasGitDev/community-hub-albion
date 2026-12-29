@@ -3,12 +3,13 @@ import type { DbHandle } from "@albion-hub/db";
 import { MessageFlags } from "discord.js";
 import { Context, Options, SlashCommand, StringOption, UserOption } from "necord";
 import { buildReferralReply, REFERRAL_COMMAND } from "@albion-hub/shared";
-import { BOT_BANNED_REPLY, loadBotActor } from "../auth/bot-actor.js";
+import { BOT_BANNED_REPLY } from "../auth/bot-actor.js";
 import { DB_HANDLE } from "../db/db.module.js";
-import { buildRegisterReply, isConfiguredGuild, REGISTER_COMMAND, REGISTER_REPLIES } from "../domain/register-nick.js";
+import { isConfiguredGuild, REGISTER_COMMAND, REGISTER_REPLIES } from "../domain/register-nick.js";
 import { ReferralService } from "../members/referral.service.js";
-import { NickRegistrationService, toRegisterOutcome } from "../members/nick-registration.service.js";
+import { NickRegistrationService } from "../members/nick-registration.service.js";
 import { DISCORD_GUILD_ID } from "./discord-guild.gateway.js";
+import { registerNickFromDiscord } from "./register-nick.flow.js";
 import type { ReferrerPick } from "./referral.command.js";
 
 export class RegisterNickOptions {
@@ -65,19 +66,16 @@ export class RegisterNickCommand {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       deferred = true;
       const { user } = interaction;
-      // TASK-112: banido não troca nick nem declara indicação. Quem não tem conta segue e a conta nasce aqui.
-      if ((await loadBotActor(this.handle.db, { discordId: user.id })).status === "banned") {
+      // TASK-112: banido não troca nick nem declara indicação (o fluxo compartilhado recusa antes de tocar a conta).
+      const outcome = await registerNickFromDiscord(this.handle, this.registration, { discordId: user.id, discordUsername: user.username, displayName: user.globalName, avatar: user.avatar }, nick);
+      if (outcome.banned) {
         await interaction.editReply({ content: BOT_BANNED_REPLY });
         return;
       }
-      const { result, userId } = await this.registration.registerFromDiscord(
-        { discordId: user.id, discordUsername: user.username, displayName: user.globalName, avatar: user.avatar },
-        nick,
-      );
-      let content = buildRegisterReply(toRegisterOutcome(result));
+      let content = outcome.reply;
       // A indicação é um segundo gesto na mesma interação, e opcional: quem não preenche registra igual
       // (AC#1). Ela vem depois de propósito — o registro já está gravado, e uma recusa aqui não o desfaz.
-      if (referrer !== undefined && userId) content += `\n\n${buildReferralReply(await this.referrals.declareByDiscordId(userId, referrer.id, referrer.globalName ?? referrer.username))}`;
+      if (referrer !== undefined && outcome.userId) content += `\n\n${buildReferralReply(await this.referrals.declareByDiscordId(outcome.userId, referrer.id, referrer.globalName ?? referrer.username))}`;
       await interaction.editReply({ content });
     } catch (error) {
       this.logger.error(`/registrar de ${interaction.user.id} falhou: ${String(error)}`);
