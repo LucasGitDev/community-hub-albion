@@ -8,6 +8,7 @@ import { errorText } from "@/api/http";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { InviteCopyButton, NickCopy, NoNickNote } from "@/components/invite-copy";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { nickOf, type RoleView } from "@/lib/events";
@@ -171,6 +172,7 @@ export interface RunningRosterControls {
 export function RunningSignupRow({
   signup,
   nick,
+  gameNick,
   isOwner,
   roles,
   busy,
@@ -182,6 +184,8 @@ export function RunningSignupRow({
 }: {
   signup: EventSignupListItemDto;
   nick: string;
+  /** Nick do jogo aprovado, ou nulo: é dele que sai o `/invite`. */
+  gameNick: string | null;
   isOwner: boolean;
   roles: RoleView[];
   busy: boolean;
@@ -197,12 +201,13 @@ export function RunningSignupRow({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-busy={busy || undefined}>
-      <span className={cn(NAME, "text-sm")} title={nick}>
+      <span className={cn(NAME, "text-sm")}>
         {waiting && <span className="num mr-1.5 text-muted-foreground">{signup.position}º</span>}
-        {nick}
+        <NickCopy nick={nick} gameNick={gameNick} />
         {isOwner && <Crown role="img" className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}
       </span>
       <span className="flex items-center gap-1.5">
+        {gameNick ? <InviteCopyButton userId={signup.userId} gameNick={gameNick} /> : <NoNickNote />}
         {waiting && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
