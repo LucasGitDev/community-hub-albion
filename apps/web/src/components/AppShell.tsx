@@ -11,7 +11,7 @@ import { useShopOrderQueue } from "@/api/ShopQueueProvider";
 import { useWithdrawalQueue } from "@/api/QueueProvider";
 import { ThemeToggle } from "@/theme/theme";
 import { AppVersionLabel } from "@/components/AppVersionLabel";
-import { useNovidadesDot } from "@/lib/novidades";
+import { seesManagement, useNovidadesDot } from "@/lib/novidades";
 
 interface NavItem {
   to: string;
@@ -45,7 +45,7 @@ export function AppShell() {
   // O contador da loja conta o que ainda ninguém pegou: pedido já `claimed` tem dono e não é trabalho novo.
   const shopOpen = shopQueue.filter((o) => o.status === "reserved").length;
 
-  const novidadesDot = useNovidadesDot();
+  const novidadesDot = useNovidadesDot(seesManagement(user));
 
   const personal: NavItem[] = [
     { to: "/carteira", label: "Carteira", icon: <Coins /> },

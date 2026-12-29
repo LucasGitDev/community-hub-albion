@@ -8,7 +8,8 @@ para a página **Novidades** do painel.
 1. Adicione uma entrada em `CHANGELOG.md`, dentro de `## [Unreleased]`. Escreva em linguagem de quem usa: o que
    a pessoa consegue fazer agora, uma ou duas linhas. Sem nome de tarefa, tabela, rota ou biblioteca.
 2. Agrupe por tema com `### Título` (ex.: `### Eventos e inscrição`, `### Gestão (staff e admin)`). O membro vê
-   os temas na ordem em que estão no arquivo.
+   os temas na ordem em que estão no arquivo. `### Gestão (staff e admin)` só aparece para quem tem permissão no
+   painel: use esse nome exato. O arquivo é público no repositório, então nada de segredo nele.
 3. Não mexa na versão do `package.json` no PR. A versão sobe só ao cortar o release.
 
 ## Cortar a versão

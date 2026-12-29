@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOVIDADES_KEY, formatDateExtenso, hasNewerVersion, latestVersion, markNovidadesSeen, readSeenVersion, RELEASED_VERSIONS } from "./novidades";
+import { NOVIDADES_KEY, formatDateExtenso, hasNewerVersion, latestVersion, MANAGEMENT_GROUP, markNovidadesSeen, readSeenVersion, RELEASED_VERSIONS, seesManagement, versionsFor } from "./novidades";
 
 /** Storage em memória com o mesmo contrato do localStorage para o que o módulo usa. */
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -82,5 +82,27 @@ describe("formatDateExtenso", () => {
   it("data fora do formato AAAA-MM-DD volta como veio, e ausente vira null", () => {
     expect(formatDateExtenso("ontem")).toBe("ontem");
     expect(formatDateExtenso(undefined)).toBeNull();
+  });
+});
+
+describe("versionsFor", () => {
+  const gestao = { label: MANAGEMENT_GROUP, items: ["x"] };
+  const loja = { label: "Loja", items: ["y"] };
+  const versions = [
+    { version: "1.1.0", groups: [gestao] },
+    { version: "1.0.0", groups: [loja, gestao] },
+  ];
+
+  it("membro não lê gestão, e versão só de gestão nem conta como nova para ele", () => {
+    expect(versionsFor(false, versions)).toEqual([{ version: "1.0.0", groups: [loja] }]);
+    expect(latestVersion(versionsFor(false, versions))).toBe("1.0.0");
+  });
+
+  it("quem gere lê tudo, e o nome do grupo existe no changelog real", () => {
+    expect(versionsFor(true, versions)).toEqual(versions);
+    expect(RELEASED_VERSIONS.some((v) => v.groups.some((g) => g.label === MANAGEMENT_GROUP))).toBe(true);
+    expect(seesManagement({ roles: ["member"], capabilities: [] })).toBe(false);
+    expect(seesManagement({ roles: ["member"], capabilities: ["shop:manage"] })).toBe(true);
+    expect(seesManagement({ roles: ["admin"], capabilities: [] })).toBe(true);
   });
 });

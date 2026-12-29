@@ -27,6 +27,9 @@ test.describe("novidades (TASK-101)", () => {
     await expect(page.getByText("29 de dezembro de 2026")).toBeVisible();
     await expect(page.getByText("atual", { exact: true })).toBeVisible();
     await expect(page.getByText("Cada evento tem um código curto e único")).toBeVisible();
+    // Gestão não aparece para o membro comum.
+    await expect(page.getByRole("heading", { name: "Eventos e inscrição" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Gestão/ })).toHaveCount(0);
     // Não lançado nunca aparece para o membro.
     await expect(page.getByText("Não lançado")).toHaveCount(0);
     await expect(page.getByText("[Unreleased]")).toHaveCount(0);
@@ -36,6 +39,13 @@ test.describe("novidades (TASK-101)", () => {
     await page.goto("/carteira");
     await expect(page.getByTestId("novidades-dot").filter({ visible: true })).toHaveCount(0);
     await expect(page.getByRole("link", { name: /Novidades/ }).filter({ visible: true })).not.toHaveAccessibleName(/versão nova/);
+  });
+
+  test("admin lê também o grupo de gestão", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile", "Staff ou acima: conferido só no computador.");
+    await login(page, "1105", "novidades-admin", { roles: ["admin"] });
+    await page.goto("/novidades");
+    await expect(page.getByRole("heading", { name: "Gestão (staff e admin)" })).toBeVisible();
   });
 
   test("rodapé da versão leva à página de novidades", async ({ page }, testInfo) => {
