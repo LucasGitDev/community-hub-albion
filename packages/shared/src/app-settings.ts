@@ -30,15 +30,15 @@ export interface AppSettingDefinition {
 }
 
 const DEFINITIONS = [
-  { key: "DISCORD_STAFF_CHANNEL_ID", label: "Canal da staff", help: "Pedidos de apelido, saques parados e avisos da blacklist.", type: "text_channel", section: "channels", required: true },
-  { key: "DISCORD_EVENTS_CHANNEL_ID", label: "Canal de eventos", help: "Embed de inscrição de cada evento aberto.", type: "text_channel", section: "channels", required: true },
+  { key: "DISCORD_STAFF_CHANNEL_ID", label: "Canal da staff", help: "Pedidos de nick, saques parados e avisos da blacklist.", type: "text_channel", section: "channels", required: true },
+  { key: "DISCORD_EVENTS_CHANNEL_ID", label: "Canal de eventos", help: "Mensagem de inscrição de cada evento aberto.", type: "text_channel", section: "channels", required: true },
   { key: "DISCORD_TIMELINE_CHANNEL_ID", label: "Canal da timeline", help: "Registro das operações para admins. Mostra valores; não use canal visível para todos.", type: "text_channel", section: "channels", required: false },
   { key: "DISCORD_BLACKLIST_CHANNEL_ID", label: "Mural da blacklist", help: "Lista quem está na blacklist, com motivo. Quem vê o canal vê os nomes.", type: "text_channel", section: "channels", required: false },
   { key: "DISCORD_WAITING_VOICE_CHANNEL_ID", label: "Canal de espera", help: "Canal de voz \"Aguardando Evento\": o início de evento só arrasta quem está aqui.", type: "voice_channel", section: "voice", required: true },
   { key: "DISCORD_EVENT_CATEGORY_ID", label: "Categoria dos eventos", help: "Onde o canal de voz de cada evento é criado e apagado.", type: "category", section: "voice", required: true },
-  { key: "DISCORD_MEMBER_ROLE_ID", label: "Cargo Membro", help: "Cargo dado na primeira aprovação de apelido.", type: "role", section: "members", required: true },
-  { key: "DISCORD_BUFFUNFA_EMOJI_ID", label: "Emoji da Buffunfa", help: "Emoji usado na Buffunfa. Vazio: o bot procura pelo nome ou cria a partir do PNG.", type: "emoji", section: "members", required: false },
-  { key: "ALBION_REGION", label: "Região do Albion", help: "Confere o apelido na API pública do Albion. Vazio: a conferência fica desligada.", type: "region", section: "albion", required: false },
+  { key: "DISCORD_MEMBER_ROLE_ID", label: "Cargo Membro", help: "Cargo dado na primeira aprovação de nick.", type: "role", section: "members", required: true },
+  { key: "DISCORD_BUFFUNFA_EMOJI_ID", label: "Emoji da Buffunfa", help: "Emoji usado na Buffunfa. Vazio: o bot procura pelo nome ou cria com a imagem padrão.", type: "emoji", section: "members", required: false },
+  { key: "ALBION_REGION", label: "Região do Albion", help: "Confere o nick na API pública do Albion. Vazio: a conferência fica desligada.", type: "region", section: "albion", required: false },
 ] as const satisfies readonly AppSettingDefinition[];
 
 export const APP_SETTINGS: readonly AppSettingDefinition[] = DEFINITIONS;

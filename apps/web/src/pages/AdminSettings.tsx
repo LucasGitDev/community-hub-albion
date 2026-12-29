@@ -25,7 +25,7 @@ const STATE_PILL: Record<SettingRow["state"], { tone: Tone; label: string }> = {
 /** O que para de funcionar quando a configuração é limpa. Texto da tela, não da API. */
 const CLEAR_IMPACT: Record<string, string> = {
   DISCORD_STAFF_CHANNEL_ID: "A fila de nicks, o aviso de saque parado e o aviso da blacklist deixam de aparecer no Discord.",
-  DISCORD_EVENTS_CHANNEL_ID: "O embed de inscrição dos eventos deixa de ser publicado.",
+  DISCORD_EVENTS_CHANNEL_ID: "A mensagem de inscrição dos eventos deixa de ser publicada.",
   DISCORD_WAITING_VOICE_CHANNEL_ID: "O início e o fim de evento deixam de arrastar gente da sala de espera.",
   DISCORD_EVENT_CATEGORY_ID: "Novos eventos deixam de criar canal de voz.",
   DISCORD_MEMBER_ROLE_ID: "A aprovação de nick deixa de dar o cargo Membro.",
