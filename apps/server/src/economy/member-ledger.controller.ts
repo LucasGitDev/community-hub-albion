@@ -1,6 +1,6 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Query, Res } from "@nestjs/common";
 import { getAdminMemberProfile, getLedgerBalancesByCurrency, getWithdrawalBalance, listLedgerEntriesWithAuthor, type DbHandle, type LedgerEntryWithAuthor } from "@albion-hub/db";
-import { asSubject, encodeLedgerCursor, parseLedgerPageQuery, type LedgerBalancesDto, type LedgerCurrencyFilter, type MemberLedgerEntryDto, type WithdrawalBalanceDto } from "@albion-hub/shared";
+import { asSubject, canReadGuildLedger, encodeLedgerCursor, parseLedgerPageQuery, type LedgerBalancesDto, type LedgerCurrencyFilter, type MemberLedgerEntryDto, type WithdrawalBalanceDto } from "@albion-hub/shared";
 import type { Response } from "express";
 import { Authorize, CurrentAuth, type AuthorizedRequest } from "../auth/authorize.js";
 import { DB_HANDLE } from "../db/db.module.js";
@@ -32,6 +32,11 @@ export interface MemberLedgerResponse {
   /** Moeda que este extrato está mostrando; `"all"` é o default. */
   currency: LedgerCurrencyFilter;
   entries: MemberLedgerEntryDto[];
+  /**
+   * `true` quando as linhas foram escondidas de quem lê: extrato de outra pessoa sem `wallets:view` (TASK-052.02, item 2).
+   * Saldo continua aparecendo, para o saque aberto pela staff; `entries` e `nextCursor` vêm vazios.
+   */
+  entriesHidden: boolean;
   /** Cursor da próxima página; null quando o extrato acabou. */
   nextCursor: string | null;
 }
@@ -79,7 +84,11 @@ export class MemberLedgerController {
     const balance = await getWithdrawalBalance(this.handle.db, userId);
     // Os dois saldos, separados (F6-27): a staff responde "cadê minha Buffunfa" na mesma tela.
     const balances = await getLedgerBalancesByCurrency(this.handle.db, userId);
-    const page = await listLedgerEntriesWithAuthor(this.handle.db, userId, parsed.currency, { limit: parsed.limit, cursor: parsed.cursor ?? null });
+    // Linhas: a própria pessoa, ou quem lê o extrato da guilda (`wallets:view`). `withdrawals:open` só mostra o saldo.
+    const fullEntries = userId === auth.user.id || canReadGuildLedger(auth.ability);
+    const page = fullEntries
+      ? await listLedgerEntriesWithAuthor(this.handle.db, userId, parsed.currency, { limit: parsed.limit, cursor: parsed.cursor ?? null })
+      : { entries: [], nextCursor: null };
 
     res.setHeader("Cache-Control", "no-store");
     return {
@@ -88,6 +97,7 @@ export class MemberLedgerController {
       balances: toBalancesDto(balances),
       currency: parsed.currency,
       entries: page.entries.map(toDto),
+      entriesHidden: !fullEntries,
       nextCursor: page.nextCursor ? encodeLedgerCursor({ createdAt: page.nextCursor.createdAt.toISOString(), id: page.nextCursor.id }) : null,
     };
   }
