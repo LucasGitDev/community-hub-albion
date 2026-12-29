@@ -14,6 +14,7 @@ services:
       DISCORD_TOKEN: ${DISCORD_TOKEN:?defina DISCORD_TOKEN no .env}
       GUILD_ID: ${GUILD_ID:?defina GUILD_ID no .env}
       DISCORD_BOT_ENABLED: ${DISCORD_BOT_ENABLED:-true}
+      # Sementes do primeiro boot (TASK-122): sem efeito depois que o banco tem valor; a escolha vale em Configurações.
       DISCORD_MEMBER_ROLE_ID: ${DISCORD_MEMBER_ROLE_ID:-}
       DISCORD_STAFF_CHANNEL_ID: ${DISCORD_STAFF_CHANNEL_ID:-}
       DISCORD_EVENTS_CHANNEL_ID: ${DISCORD_EVENTS_CHANNEL_ID:-}

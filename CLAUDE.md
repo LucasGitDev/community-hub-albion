@@ -16,6 +16,9 @@ Skills/tools do agent: doc "Skills" no backlog — **ler antes de qualquer taref
 ## Regras
 - Status: **setup/planejamento**. Não implementar features sem plano aprovado.
 - Commits: Conventional Commits, atômicos, **sem** `Co-Authored-By`.
+- Parâmetro de funcionamento (canal, cargo, categoria, emoji, região) é **configuração no banco**, editada por admin em
+  Configurações (TASK-122), não env. Env fica só para o que o processo precisa antes do banco (token, guild, banco, OAuth,
+  PUBLIC_URL, porta, sessão). Canal de env antiga vira semente do primeiro boot (`app_settings`, só preenche linha ausente).
 - Ledger é imutável: correção só via estorno. Nunca UPDATE/DELETE em lançamentos.
 - Valores monetários: inteiros (sem float).
 - Início de evento, distribuição, etc: um serviço interno; comando Discord / painel / botão embed só chamam o serviço.
@@ -92,8 +95,9 @@ sempre alvo, nunca ator. Login sem Discord continua só no dev-login, proibido e
 Canal `#timeline` com uma linha por operação que muda estado (decisões T1 a T14 no doc-005). Serve para
 depurar e auditar, **não** para a guilda: mostra valores de prata e Buffunfa por inteiro.
 
-- Ligar: `DISCORD_TIMELINE_CHANNEL_ID=<id do canal>` no env, com o bot ligado. **Opcional**: vazia ou
-  ausente = timeline desligada e a aplicação sobe normal (T6). Com `DISCORD_BOT_ENABLED=false` também fica desligada.
+- Ligar: admin escolhe o canal em **Configurações** (`/admin/configuracoes`, TASK-122), sem reiniciar. Vazio = timeline
+  desligada e a aplicação sobe normal (T6). Com `DISCORD_BOT_ENABLED=false` também fica desligada. `DISCORD_TIMELINE_CHANNEL_ID`
+  na env é só semente do primeiro boot.
 - **O canal é criado pelo admin, não pelo bot** (T13). No Discord: criar canal de texto `#timeline` →
   Editar canal → Permissões → em `@everyone` negar **Ver canal**; liberar **Ver canal** só para o cargo de
   admin; no cargo (ou membro) do bot liberar **Ver canal**, **Enviar mensagens** e **Inserir links** (embeds).
@@ -116,8 +120,8 @@ data em que entrou. Serve para a staff ver quem está na lista, não para o púb
   **Ver canal**; liberar **Ver canal** só para o cargo de admin/staff que deve ver o mural.
 - Permissões do bot (cargo do bot ou membro do bot no canal): **Ver canal**, **Enviar mensagens**, **Inserir links**
   (embeds) e **Ver histórico de mensagens** (o bot lê as próprias mensagens para reconciliar).
-- Ligar: `DISCORD_BLACKLIST_CHANNEL_ID=<id do canal>` no env, com o bot ligado, e reiniciar. **Opcional**: vazia ou
-  ausente = mural desligado e a aplicação sobe normal. Com `DISCORD_BOT_ENABLED=false` também fica desligado.
+- Ligar: admin escolhe o canal em **Configurações** (TASK-122), sem reiniciar. Vazio = mural desligado e a aplicação
+  sobe normal. Com `DISCORD_BOT_ENABLED=false` também fica desligado. `DISCORD_BLACKLIST_CHANNEL_ID` na env é só semente.
 - O canal é a fonte do que está publicado. Cada passada lê o banco e o canal inteiro (páginas de 100) e corrige a
   diferença: publica o que falta, edita o que mudou, apaga o que saiu e as duplicatas. Só toca mensagens do próprio
   bot com a marca do rodapé. Roda ao bot ficar pronto, depois de cada mudança da blacklist e a cada 10 minutos.
@@ -129,7 +133,7 @@ data em que entrou. Serve para a staff ver quem está na lista, não para o púb
   Entrada sem texto aparece mesmo assim.
 - O que nunca aparece: nota interna, id do Discord, @ do Discord e quem cadastrou. Banido sem nick do jogo sai como "Pessoa sem nick do jogo". Nenhuma mensagem do mural menciona
   ou notifica alguém (`allowedMentions` vazio, e os textos digitados são escapados).
-- Trocar `DISCORD_BLACKLIST_CHANNEL_ID` para outro canal **não apaga** as mensagens do canal anterior: apague-as à mão
+- Trocar o canal do mural (em Configurações) **não apaga** as mensagens do canal anterior: apague-as à mão
   nele, senão ficam lá sem serem mais atualizadas.
 
 ## Boas-vindas no privado (TASK-120)
