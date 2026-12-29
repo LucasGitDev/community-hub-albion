@@ -23,6 +23,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - Buffunfa é a segunda moeda: tem saldo e extrato próprios, separados da prata.
 - Presença em evento rende Buffunfa, paga só depois que o evento é finalizado.
 - O comando `/saldo` no Discord mostra o seu saldo e os últimos lançamentos.
+- O bot avisa no privado quando o seu saque ou o seu pedido da loja muda. Dá para desligar em Meu perfil.
 
 ### Loja
 
@@ -32,13 +33,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 - O nick no painel é igual ao do jogo, com as maiúsculas certas.
 - Boas-vindas no privado, com botão para registrar o seu nick.
-- Dá para copiar os comandos do jogo já com o seu nick, com um clique.
 - Na indicação, basta marcar o @ do membro, sem digitar o nick.
 
 ### Gestão (staff e admin)
 
 - Blacklist com tela no painel e mural no canal do Discord, com aviso para a staff.
 - Banir remove todos os cargos do Discord, e a conta banida não age mais pelo bot.
+- Tela Acessos: escolha o que cada pessoa pode fazer no painel, uma permissão por vez ou pelos conjuntos Caller e Staff.
+- Botão que copia `/invite` com o nick de cada inscrito, para montar o grupo no jogo.
+- Saque parado há mais de 24 horas gera um aviso no canal da staff.
 - Extrato da guilda com todos os lançamentos num lugar só.
 - Central de eventos: adicionar, renomear e tirar roles de um evento já criado, e gerir inscritos com o evento em andamento.
 - Prêmio em Buffunfa por role, visível no evento e editável no painel desde o rascunho.
