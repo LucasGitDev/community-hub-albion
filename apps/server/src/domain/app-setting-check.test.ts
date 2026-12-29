@@ -18,6 +18,11 @@ describe("checkSettingValue (TASK-122, item 7)", () => {
     expect(res.ok && res.warnings[0]).toContain("acima do cargo do bot");
   });
 
+  it("mural da blacklist visível para todos não avisa: quem vê o canal vê os nomes, é o propósito dele", () => {
+    const res = checkSettingValue(def("DISCORD_BLACKLIST_CHANNEL_ID"), { kind: "text_channel", botCanView: true, botCanSend: true, everyoneCanView: true });
+    expect(res).toEqual({ ok: true, warnings: [] });
+  });
+
   it("item que o bot não vê (50001) grava com aviso de acesso, sem recusar", () => {
     const res = checkSettingValue(def("DISCORD_STAFF_CHANNEL_ID"), { kind: "unseen" });
     expect(res).toMatchObject({ ok: true });
