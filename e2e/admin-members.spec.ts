@@ -19,7 +19,9 @@ async function login(page: Page, base: string, username: string, roles: string[]
 }
 
 async function snap(page: Page, name: string) {
-  await test.info().attach(name, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  const path = test.info().outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  await test.info().attach(name, { path, contentType: "image/png" });
 }
 
 test("admin vê a lista, busca e filtra por sem nick (AC#1, AC#2, AC#4)", async ({ page }) => {

@@ -74,5 +74,7 @@ export async function login(page: Page, index: string, username: string, options
 
 /** Screenshot de página inteira anexada ao relatório (revisada pelo agent, DoD#4). */
 export async function snap(page: Page, name: string): Promise<void> {
-  await test.info().attach(name, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  const path = test.info().outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  await test.info().attach(name, { path, contentType: "image/png" });
 }

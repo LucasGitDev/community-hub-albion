@@ -9,7 +9,7 @@
  * Thresholds: quality.config.json
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { buildArgs, currentBuildInfo } from "./build-info.mjs";
 import { keepAwake } from "./keep-awake.mjs";
 import { waitForSmoke } from "./image-smoke.mjs";
@@ -71,12 +71,14 @@ const checks = {
   e2e() {
     // TASK-046: a porta do e2e vem do ambiente (E2E_PORT) e `sh` repassa process.env ao Playwright.
     // Sem a variável o comportamento é o de sempre (4173); com ela, dois worktrees rodam em paralelo.
-    // TASK-105: `scripts/e2e.mjs` cria o banco desta rodada e o apaga no fim.
+    // TASK-105: `scripts/e2e.mjs` cria o banco desta rodada e o apaga no fim. O relatório antigo já foi apagado em `run`.
     const { code } = sh("node scripts/e2e.mjs");
     const stats = readJson(`${OUT}/playwright.json`)?.stats;
     const port = process.env.E2E_PORT ? ` na porta ${process.env.E2E_PORT}` : "";
-    const value = stats ? `${stats.expected} ok, ${stats.unexpected} falha(s), ${stats.flaky} flaky${port}` : "—";
-    return { id: "e2e", label: "E2E + screenshots (desktop/mobile)", status: code === 0 ? "pass" : "fail", value, threshold: "0 falhas", blocking: true };
+    // Sem relatório desta rodada não há resultado para contar: nunca reaproveitar o de uma rodada anterior.
+    if (!stats) return { id: "e2e", label: "E2E + screenshots (desktop/mobile)", status: "fail", value: "relatório desta rodada não foi gravado", threshold: "0 falhas", blocking: true };
+    const value = `${stats.expected} ok, ${stats.unexpected} falha(s), ${stats.flaky} flaky${port}`;
+    return { id: "e2e", label: "E2E + screenshots (desktop/mobile)", status: code === 0 && stats.unexpected === 0 ? "pass" : "fail", value, threshold: "0 falhas", blocking: true };
   },
 
   image() {
@@ -163,6 +165,9 @@ const checks = {
 
 function run(name) {
   if (!checks[name]) throw new Error(`check desconhecido: ${name}. Opções: ${Object.keys(checks).join(", ")}`);
+  // TASK-105: o resultado vem só desta rodada. O .json do check (e o relatório do Playwright) some antes de começar.
+  rmSync(`${OUT}/${name}.json`, { force: true });
+  if (name === "e2e") rmSync(`${OUT}/playwright.json`, { force: true });
   const results = [checks[name]()].flat();
   writeFileSync(`${OUT}/${name}.json`, JSON.stringify(results, null, 2));
   return results;
