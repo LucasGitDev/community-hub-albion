@@ -30,7 +30,7 @@ const fetchEntriesPage = (key: string, options: { cursor?: string | null; signal
 
 /** O que está aberto agora. `resume` marca um trabalho retomado: só ele limpa o pendente ao gravar. */
 type ModalBody =
-  | { kind: "create"; draft: BlacklistDraft; resume?: boolean }
+  | { kind: "create"; draft: BlacklistDraft; resume?: boolean; returnTo?: string }
   | { kind: "edit"; entry: BlacklistEntryView; draft?: BlacklistDraft; removedIds?: string[]; resume?: boolean }
   | { kind: "remove"; entry: BlacklistEntryView };
 /** `key` muda a cada abertura, para o diálogo nascer limpo mesmo quando a entrada é a mesma. */
@@ -57,9 +57,8 @@ export function AdminBlacklist() {
   const navigate = useNavigate();
   const state = (location.state ?? null) as { prefill?: BlacklistDraft; returnTo?: string } | null;
   // Vindo de "Adicionar à blacklist" na linha de um membro: abre o cadastro com nick, @ e ids que o painel conhece.
-  // `returnTo` é a tela de onde a pessoa veio: Cancelar volta para lá.
-  const [backTo] = useState<string | null>(() => state?.returnTo ?? null);
-  const [modal, setModal] = useState<Modal | null>(() => (state?.prefill ? { key: ++modalSeq, kind: "create", draft: state.prefill } : null));
+  // `returnTo` é a tela de onde a pessoa veio, e vale só para este diálogo: cancelar outro depois não sai daqui.
+  const [modal, setModal] = useState<Modal | null>(() => (state?.prefill ? { key: ++modalSeq, kind: "create", draft: state.prefill, returnTo: state.returnTo } : null));
   const [pending, setPending] = useState<Pending | null>(null);
   const [opening, setOpening] = useState<"existing" | "resume" | null>(null);
   const [q, setQ] = useState("");
@@ -74,7 +73,7 @@ export function AdminBlacklist() {
     moreError: MORE_ERROR,
   });
 
-  // O prefill já virou diálogo: tira do histórico, para o F5 não reabrir o cadastro. Mantém `returnTo` na tela.
+  // O prefill já virou diálogo: tira do histórico, para o F5 não reabrir o cadastro.
   const hasPrefill = !!state?.prefill;
   useEffect(() => {
     if (hasPrefill) void navigate(location.pathname, { replace: true, state: null });
@@ -122,8 +121,8 @@ export function AdminBlacklist() {
   const selectorFor = modal && modal.kind !== "create" ? rowSelector(modal.entry.id) : "[data-blacklist-add]";
 
   function closeDialog() {
-    if (backTo) {
-      void navigate(backTo);
+    if (modal?.kind === "create" && modal.returnTo) {
+      void navigate(modal.returnTo);
       return;
     }
     setModal(null);
