@@ -302,5 +302,89 @@ describe.skipIf(!baseUrl)("auth Discord OAuth HTTP (TASK-008, Postgres real + Di
       expect(response.body.roles.map((r: { id: string }) => r.id)).toEqual(["member", "caller", "staff", "admin"]);
     });
   });
+  describe("destino depois do login (TASK-110)", () => {
+    const EVENT_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const PAGE = `/eventos/${EVENT_ID}`;
+    /** Caminhos que não podem virar redirecionamento. Cada um cai no padrão, sem erro. */
+    const MALICIOUS = [
+      `https://evil.example/eventos/${EVENT_ID}`,
+      `//evil.example/eventos/${EVENT_ID}`,
+      `/\\evil.example/eventos/${EVENT_ID}`,
+      `%2F%2Fevil.example/eventos/${EVENT_ID}`,
+      `${PAGE}?x=1`,
+      `${PAGE}#x`,
+      `${PAGE}/`,
+      "/eventos/nao-e-uuid",
+      "/staff/eventos",
+      "/carteira",
+    ];
+
+    const destinationCookie = (res: request.Response) => cookieValue(res, "ah_login_destino");
+
+    it("AC#3: /discord com voltar válido grava o destino em cookie httpOnly do mesmo prazo do state", async () => {
+      const start = await http().get(`/api/auth/discord?voltar=${encodeURIComponent(PAGE)}`);
+      const line = setCookies(start).find((c) => c.startsWith("ah_login_destino="))!;
+      expect(line).toMatch(/HttpOnly/);
+      expect(line).toMatch(/SameSite=Lax/);
+      expect(line).toMatch(/Path=\/api\/auth\/discord/);
+      expect(line).toMatch(/Max-Age=600/);
+      expect(decodeURIComponent(destinationCookie(start)!)).toBe(PAGE);
+    });
+
+    it("AC#3: o callback com state válido leva ao evento e apaga o cookie do destino", async () => {
+      const start = await http().get(`/api/auth/discord?voltar=${encodeURIComponent(PAGE)}`);
+      const state = cookieValue(start, "ah_oauth_state")!;
+      const destino = destinationCookie(start)!;
+      const callback = await http().get(`/api/auth/discord/callback?code=${MEMBER.id}&state=${state}`).set("Cookie", `ah_oauth_state=${state}; ah_login_destino=${destino}`);
+      expect(callback.status).toBe(302);
+      expect(callback.headers.location).toBe(PAGE);
+      expect(setCookies(callback).some((c) => c.startsWith("ah_login_destino=;"))).toBe(true);
+    });
+
+    it("sem destino o login continua indo para a carteira", async () => {
+      const { callback } = await login(MEMBER.id);
+      expect(callback.headers.location).toBe("/carteira");
+    });
+
+    it("AC#3: destinos maliciosos não viram cookie e o login vai para a carteira, sem erro", async () => {
+      for (const value of MALICIOUS) {
+        const start = await http().get(`/api/auth/discord?voltar=${encodeURIComponent(value)}`);
+        expect(start.status).toBe(302);
+        // Sem destino válido, o cookie não é gravado: só vai um Set-Cookie que o apaga.
+        const destinos = setCookies(start).filter((c) => c.startsWith("ah_login_destino="));
+        expect(destinos.every((c) => c.startsWith("ah_login_destino=;"))).toBe(true);
+      }
+    });
+
+    it("AC#3: um cookie de destino malicioso, mesmo com state válido, é ignorado no callback", async () => {
+      for (const value of MALICIOUS) {
+        const start = await http().get("/api/auth/discord");
+        const state = cookieValue(start, "ah_oauth_state")!;
+        const callback = await http()
+          .get(`/api/auth/discord/callback?code=${MEMBER.id}&state=${state}`)
+          .set("Cookie", `ah_oauth_state=${state}; ah_login_destino=${encodeURIComponent(value)}`);
+        expect(callback.status).toBe(302);
+        expect(callback.headers.location).toBe("/carteira");
+      }
+    });
+
+    it("state inválido: o destino não é usado e o cookie é apagado mesmo assim", async () => {
+      const start = await http().get(`/api/auth/discord?voltar=${encodeURIComponent(PAGE)}`);
+      const state = cookieValue(start, "ah_oauth_state")!;
+      const destino = destinationCookie(start)!;
+      const callback = await http().get(`/api/auth/discord/callback?code=${MEMBER.id}&state=forjado`).set("Cookie", `ah_oauth_state=${state}; ah_login_destino=${destino}`);
+      expect(callback.headers.location).toBe("/entrar?erro=oauth");
+      expect(setCookies(callback).some((c) => c.startsWith("ah_login_destino=;"))).toBe(true);
+    });
+
+    it("login recusado (não é membro) segue como hoje e ainda apaga o destino", async () => {
+      const start = await http().get(`/api/auth/discord?voltar=${encodeURIComponent(PAGE)}`);
+      const state = cookieValue(start, "ah_oauth_state")!;
+      const destino = destinationCookie(start)!;
+      const callback = await http().get(`/api/auth/discord/callback?code=${OUTSIDER.id}&state=${state}`).set("Cookie", `ah_oauth_state=${state}; ah_login_destino=${destino}`);
+      expect(callback.headers.location).toBe("/entrar?erro=nao-membro");
+      expect(setCookies(callback).some((c) => c.startsWith("ah_login_destino=;"))).toBe(true);
+    });
+  });
 });
 
