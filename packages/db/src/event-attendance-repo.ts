@@ -148,20 +148,20 @@ export async function previewEventAttendance(db: Database, eventId: string): Pro
   const rows = event.paidAt
     ? attendanceReceiptRows(present.map(toPresence), {
         ...input,
-        ...(await receiptSources(db, eventId)),
+        ...(await receiptSources(db, eventId, slots.map((s) => s.name))),
       })
     : attendanceRows(present.map(toPresence), input);
   return { windowMs, measured: event.channelId !== null, paidAt: event.paidAt, rows, total: attendanceTotal(rows) };
 }
 
 /** O que o recibo lê do banco além da presença: os lançamentos gravados e quem editou depois do pagamento. */
-async function receiptSources(db: Reader, eventId: string): Promise<{ credits: ReceiptCredit[]; editedAfterPayment: Set<string> }> {
-  const [credits, editedAfterPayment] = await Promise.all([listAttendanceCredits(db, eventId), listEditedAfterPayment(db, eventId)]);
+async function receiptSources(db: Reader, eventId: string, roleNames: readonly string[]): Promise<{ credits: ReceiptCredit[]; editedAfterPayment: Set<string> }> {
+  const [credits, editedAfterPayment] = await Promise.all([listAttendanceCredits(db, eventId, roleNames), listEditedAfterPayment(db, eventId)]);
   return { credits, editedAfterPayment };
 }
 
 /** Lançamentos `event_attendance` em Buffunfa deste evento: um por pessoa paga, na ordem em que saíram. */
-async function listAttendanceCredits(db: Reader, eventId: string): Promise<ReceiptCredit[]> {
+async function listAttendanceCredits(db: Reader, eventId: string, roleNames: readonly string[]): Promise<ReceiptCredit[]> {
   const rows = await db
     .select({
       userId: ledgerEntries.userId,
@@ -181,7 +181,7 @@ async function listAttendanceCredits(db: Reader, eventId: string): Promise<Recei
       ),
     )
     .orderBy(asc(ledgerEntries.createdAt), asc(ledgerEntries.id));
-  return rows.map((r) => ({ userId: r.userId, discordUserId: r.discordUserId, nick: r.nick, roleName: attendanceRoleFromMemo(r.memo), amount: r.amount }));
+  return rows.map((r) => ({ userId: r.userId, discordUserId: r.discordUserId, nick: r.nick, roleName: attendanceRoleFromMemo(r.memo, roleNames), amount: r.amount }));
 }
 
 /**

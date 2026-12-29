@@ -263,4 +263,13 @@ describe("recibo da Buffunfa paga (fix)", () => {
     expect(attendanceRoleFromMemo(attendanceMemo("DG (2) de grupo", "Tank"))).toBe("Tank");
     expect(attendanceRoleFromMemo("Estorno qualquer")).toBeNull();
   });
+
+  it("role com parênteses no nome sai inteira quando está entre as roles do evento", () => {
+    const roles = ["main", "Tank", "Tank (main)"];
+    expect(attendanceRoleFromMemo(attendanceMemo("DG", "Tank (main)"), roles)).toBe("Tank (main)");
+    expect(attendanceRoleFromMemo(attendanceMemo("DG (2)", "Tank"), roles)).toBe("Tank");
+    // Role renomeada depois do pagamento: vale o que o memo diz.
+    expect(attendanceRoleFromMemo(attendanceMemo("DG", "Suporte"), roles)).toBe("Suporte");
+    expect(attendanceRoleFromMemo(null, roles)).toBeNull();
+  });
 });
