@@ -407,12 +407,18 @@ function NickForm({
   const [referrerError, setReferrerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  /** Mostra o erro e leva o foco ao campo dele: com dois campos, o errado pode estar fora da tela no celular. */
+  function fail(fieldId: string, show: (message: string) => void, message: string) {
+    show(message);
+    document.getElementById(fieldId)?.focus();
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const parsed = validateNick(value);
-    if (!parsed.ok) return setError(parsed.error);
+    if (!parsed.ok) return fail(id, setError, parsed.error);
     const referrerNick = referrer.trim();
-    if (referralRequired && !referrerNick) return setReferrerError("Diga quem te indicou: digite o nick de quem te chamou para a guilda.");
+    if (referralRequired && !referrerNick) return fail(referrerId, setReferrerError, "Diga quem te indicou: digite o nick de quem te chamou para a guilda.");
     setSaving(true);
     try {
       const data = await submitNick(parsed.nick, referralRequired ? referrerNick : undefined);
@@ -420,8 +426,8 @@ function NickForm({
       onSaved(data);
     } catch (err) {
       // Erro do campo de indicação aparece embaixo dele; o que foi digitado fica no lugar (nada se perde).
-      if (err instanceof NickSubmitError && err.field === "referrerNick") setReferrerError(err.message);
-      else setError(err instanceof Error ? err.message : "Não foi possível enviar agora. Tente de novo.");
+      if (err instanceof NickSubmitError && err.field === "referrerNick") fail(referrerId, setReferrerError, err.message);
+      else fail(id, setError, err instanceof Error ? err.message : "Não foi possível enviar agora. Tente de novo.");
     } finally {
       setSaving(false);
     }
@@ -464,14 +470,15 @@ function NickForm({
       </p>
       {referralRequired && (
         <div className="mt-4">
-          <Label htmlFor={referrerId}>Quem te indicou</Label>
+          <Label htmlFor={referrerId}>Nick de quem te indicou</Label>
           <Input
             id={referrerId}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
             maxLength={NICK_MAX_LENGTH + 4}
-            placeholder="Nick de quem te chamou para a guilda"
+            placeholder="Ex.: Ravenmoor"
+            aria-required
             value={referrer}
             onChange={(e) => {
               setReferrer(e.target.value);
@@ -485,7 +492,7 @@ function NickForm({
             {referrerError ? (
               <span className="text-destructive">{referrerError}</span>
             ) : (
-              <span className="text-muted-foreground">Nick no jogo de quem te chamou para a guilda. A staff confere antes de aprovar, e a indicação não muda depois.</span>
+              <span className="text-muted-foreground">Obrigatório: o nick no jogo de quem te chamou para a guilda. Confira antes de enviar, porque não dá para trocar depois.</span>
             )}
           </p>
           {/* Botões depois da mensagem: o erro fica colado no campo dele, inclusive no celular. */}
