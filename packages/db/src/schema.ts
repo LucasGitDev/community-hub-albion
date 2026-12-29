@@ -272,6 +272,21 @@ export const blacklistIdentifiers = pgTable(
   ],
 );
 
+/**
+ * Último aviso à staff sobre alguém da blacklist (TASK-114.04, BL5): uma linha por pessoa (`discord_id`) e tipo
+ * (`join`, `nick`, `signup`). A reserva é um INSERT ... ON CONFLICT ... WHERE, então sobrevive a reinício e duas
+ * chamadas ao mesmo tempo geram um aviso só. Não guarda histórico: só a última hora de aviso.
+ */
+export const blacklistAlerts = pgTable(
+  "blacklist_alerts",
+  {
+    discordId: text("discord_id").notNull(),
+    kind: text("kind").notNull(),
+    lastAlertAt: timestamp("last_alert_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ name: "blacklist_alerts_pkey", columns: [t.discordId, t.kind] }), check("blacklist_alerts_kind_known", sql`${t.kind} in ('join', 'nick', 'signup')`)],
+);
+
 export const nickSyncActionEnum = pgEnum("nick_sync_action", NICK_SYNC_ACTIONS);
 export const nickSyncReasonEnum = pgEnum("nick_sync_reason", NICK_SYNC_REASONS);
 

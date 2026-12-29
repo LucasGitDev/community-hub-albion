@@ -267,6 +267,13 @@
       "when": 1798504650938,
       "tag": "0037_waitlist_presence_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798549248797,
+      "tag": "0038_blacklist_alerts",
+      "breakpoints": true
     }
   ]
 }
