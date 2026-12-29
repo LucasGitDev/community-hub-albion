@@ -102,6 +102,7 @@ const toPresence = (c: Awaited<ReturnType<typeof listEventPresence>>[number]): S
   userId: c.userId,
   nick: c.nick,
   signedUp: c.signedUp,
+  waitlisted: c.waitlisted,
   roleName: c.roleName,
   presenceMs: c.presenceMs,
   presenceBp: c.presenceBp,
@@ -123,7 +124,13 @@ const toPresence = (c: Awaited<ReturnType<typeof listEventPresence>>[number]): S
  */
 export async function previewEventAttendance(db: Database, eventId: string): Promise<EventAttendancePreview | null> {
   const [event] = await db
-    .select({ startedAt: events.startedAt, finishedAt: events.finishedAt, channelId: events.presenceChannelId, paidAt: events.buffunfaPaidAt })
+    .select({
+      startedAt: events.startedAt,
+      finishedAt: events.finishedAt,
+      channelId: events.presenceChannelId,
+      paidAt: events.buffunfaPaidAt,
+      waitlistPresenceCounts: events.waitlistPresenceCounts,
+    })
     .from(events)
     .where(eq(events.id, eventId));
   if (!event) return null;
@@ -132,6 +139,7 @@ export async function previewEventAttendance(db: Database, eventId: string): Pro
     windowMs,
     measured: event.channelId !== null,
     valueByRole: new Map(slots.map((s) => [s.name, s.value])),
+    waitlistZeroes: !event.waitlistPresenceCounts,
   });
   return { windowMs, measured: event.channelId !== null, paidAt: event.paidAt, rows, total: attendanceTotal(rows) };
 }
@@ -154,6 +162,7 @@ export async function payEventAttendance(db: Database, eventId: string, options:
         finishedAt: events.finishedAt,
         channelId: events.presenceChannelId,
         paidAt: events.buffunfaPaidAt,
+        waitlistPresenceCounts: events.waitlistPresenceCounts,
       })
       .from(events)
       .where(eq(events.id, eventId))
@@ -164,7 +173,12 @@ export async function payEventAttendance(db: Database, eventId: string, options:
     if (!event.channelId) return { ok: false as const, reason: "not_measured" as const };
 
     const [present, slots, windowMs] = await Promise.all([listEventPresence(tx, eventId), listEventRoleBuffunfa(tx, eventId), eventCallWindowMs(tx, eventId)]);
-    const rows = attendanceRows(present.map(toPresence), { windowMs, measured: true, valueByRole: new Map(slots.map((s) => [s.name, s.value])) });
+    const rows = attendanceRows(present.map(toPresence), {
+      windowMs,
+      measured: true,
+      valueByRole: new Map(slots.map((s) => [s.name, s.value])),
+      waitlistZeroes: !event.waitlistPresenceCounts,
+    });
 
     for (const row of rows) {
       if (row.skip !== null || row.userId === null || row.roleName === null) continue;

@@ -105,6 +105,7 @@ export async function listEventPresence(db: Database | EventTx, eventId: string)
       startedAt: events.startedAt,
       finishedAt: events.finishedAt,
       channelId: events.presenceChannelId,
+      waitlistPresenceCounts: events.waitlistPresenceCounts,
     })
     .from(events)
     .where(eq(events.id, eventId));
@@ -114,7 +115,7 @@ export async function listEventPresence(db: Database | EventTx, eventId: string)
   const put = (discordUserId: string): Candidate => {
     const found = byDiscordId.get(discordUserId);
     if (found) return found;
-      const created: Candidate = { discordUserId, presenceMs: 0, signedUp: false, presenceBp: 0, measuredPresenceBp: 0, userId: null, nick: null, roleName: null };
+    const created: Candidate = { discordUserId, presenceMs: 0, signedUp: false, waitlisted: false, presenceBp: 0, measuredPresenceBp: 0, userId: null, nick: null, roleName: null };
     byDiscordId.set(discordUserId, created);
     return created;
   };
@@ -122,7 +123,14 @@ export async function listEventPresence(db: Database | EventTx, eventId: string)
   // As inscrições vêm **antes** das sessões: quem foi aceito no meio (TASK-086, PE8) traz o instante
   // do aceite, e a medição precisa dele para cortar a sessão de voz dessa pessoa.
   const signups = await db
-    .select({ discordId: users.discordId, userId: users.id, nick: memberNick(users), roleName: eventSignups.roleName, presenceFrom: eventSignups.presenceFrom })
+    .select({
+      discordId: users.discordId,
+      userId: users.id,
+      nick: memberNick(users),
+      roleName: eventSignups.roleName,
+      status: eventSignups.status,
+      presenceFrom: eventSignups.presenceFrom,
+    })
     .from(eventSignups)
     .innerJoin(users, eq(users.id, eventSignups.userId))
     .where(and(eq(eventSignups.eventId, eventId), inArray(eventSignups.status, [...ACTIVE_EVENT_SIGNUP_STATUSES])));
@@ -130,6 +138,8 @@ export async function listEventPresence(db: Database | EventTx, eventId: string)
   for (const signup of signups) {
     const candidate = put(signup.discordId);
     candidate.signedUp = true;
+    // ME9: na espera no fim do evento é porque nunca foi aceito. Quem foi aceito no meio vira `confirmed`.
+    candidate.waitlisted = signup.status === "waitlist";
     candidate.userId = signup.userId;
     candidate.nick = signup.nick;
     candidate.roleName = signup.roleName;
@@ -175,10 +185,12 @@ export async function listEventPresence(db: Database | EventTx, eventId: string)
   }
 
   // A presença que vale (PE3): a medida sobre a janela da call, ou a que o caller editou por cima.
+  // A regra da espera (ME9) é do evento: evento finalizado antes da TASK-115 segue a antiga.
   const [windowMs, overrides] = await Promise.all([eventCallWindowMs(db, eventId), listEventPresenceOverrides(db, eventId)]);
+  const waitlistZeroes = !event.waitlistPresenceCounts;
   for (const candidate of byDiscordId.values()) {
     candidate.measuredPresenceBp = measuredPresenceBp(candidate.presenceMs, windowMs);
-    candidate.presenceBp = effectivePresenceBp(candidate, windowMs, overrides.get(candidate.discordUserId));
+    candidate.presenceBp = effectivePresenceBp(candidate, windowMs, overrides.get(candidate.discordUserId), waitlistZeroes);
   }
 
   // Ordem estável e útil: maior presença primeiro, empate pelo tempo medido e depois pelo snowflake.
