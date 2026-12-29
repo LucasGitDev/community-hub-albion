@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { copyText } from "@/lib/clipboard";
 import { buildGameCommand } from "@/lib/game-commands";
@@ -85,58 +86,66 @@ export function InviteCopyProvider({ eventId, children }: { eventId: string; chi
   return <InviteCopyContext.Provider value={value}>{children}</InviteCopyContext.Provider>;
 }
 
-/** Faixa do topo da lista: aviso de falha com o campo selecionado, e "Limpar marcas" quando há alguma. */
-export function InviteCopyBar() {
-  const { count, clearMarks, failure, dismissFailure, announcement } = useInviteCopyState();
+/** Anúncio para leitor de tela e, na falha de cópia, o campo com o texto selecionado. */
+export function InviteCopyStatus() {
+  const { failure, dismissFailure, announcement } = useInviteCopyState();
   return (
     <>
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
       {failure && <CopyFallback text={failure.text} onDismiss={dismissFailure} />}
-      {count > 0 && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2">
-          <span className="text-xs text-muted-foreground">
-            {count} {count === 1 ? "já copiado" : "já copiados"}
-          </span>
-          <Button variant="ghost" size="sm" className="h-11 sm:h-8" onClick={clearMarks}>
-            Limpar marcas
-          </Button>
-        </div>
-      )}
     </>
   );
 }
 
-/** Falha de cópia: o texto aparece num campo somente leitura, já selecionado, com foco nele. */
+/**
+ * Faixa logo acima da lista: quantos já foram copiados e "Limpar marcas". Fica sempre ali, com altura fixa:
+ * se aparecesse só depois da primeira cópia, empurraria as linhas e o próximo clique cairia na pessoa errada.
+ */
+export function InviteCopyBar({ total }: { total: number }) {
+  const { count, clearMarks } = useInviteCopyState();
+  return (
+    <div className="flex h-12 items-center justify-between gap-3 px-4">
+      <span className="num text-xs text-muted-foreground">
+        /invite: {count} de {total} {total === 1 ? "copiado" : "copiados"}
+      </span>
+      {count > 0 && (
+        <Button variant="ghost" size="sm" className="h-11 sm:h-8" onClick={clearMarks}>
+          Limpar marcas
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Falha de cópia: diálogo com o texto já selecionado. Diálogo, e não um aviso no topo da lista: com 20
+ * inscritos ele ficaria fora da tela, e focar o campo rolaria a página para longe da linha clicada.
+ */
 function CopyFallback({ text, onDismiss }: { text: string; onDismiss: () => void }) {
   const field = useRef<HTMLInputElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    field.current?.focus();
-    field.current?.select();
-  }, [text]);
-
   return (
-    <div role="alert" aria-labelledby={titleId} className="space-y-2 border-b bg-destructive/10 px-4 py-3">
-      <p id={titleId} className="text-sm text-destructive">
-        Não consegui copiar sozinho. O texto está selecionado: copie à mão com Ctrl+C ou Cmd+C.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          ref={field}
-          readOnly
-          value={text}
-          aria-label="Texto para copiar à mão"
-          onFocus={(e) => e.currentTarget.select()}
-          className="h-11 min-w-0 flex-1 font-mono text-sm sm:h-9"
-        />
-        <Button variant="ghost" className="h-11 sm:h-9" onClick={onDismiss}>
-          Fechar
-        </Button>
-      </div>
-    </div>
+    <Dialog open onOpenChange={(open) => !open && onDismiss()}>
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          field.current?.focus();
+          field.current?.select();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>Não consegui copiar sozinho</DialogTitle>
+          <DialogDescription>O texto está selecionado: copie à mão com Ctrl+C ou Cmd+C.</DialogDescription>
+        </DialogHeader>
+        <Input ref={field} readOnly value={text} aria-label="Texto para copiar à mão" onFocus={(e) => e.currentTarget.select()} className="h-11 font-mono text-sm sm:h-9" />
+        <DialogFooter>
+          <Button variant="outline" className="h-11 sm:h-9" onClick={onDismiss}>
+            Fechar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -172,7 +181,7 @@ export function InviteCopyButton({ userId, gameNick }: { userId: string; gameNic
  * Nome do alvo de cópia do nick: 44px de altura no celular; no desktop, uma linha com reticências. O nome
  * inteiro sai no `title`, e no celular quebra em vez de cortar.
  */
-const NICK_COPY = "press inline-flex min-h-11 max-w-full items-center rounded-md px-1 -mx-1 text-left text-sm [overflow-wrap:anywhere] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:min-h-0 sm:[overflow-wrap:normal]";
+const NICK_COPY = "press inline-flex min-h-11 max-w-full items-center rounded-md px-1 -mx-1 text-left text-sm [overflow-wrap:anywhere] hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:min-h-0 sm:[overflow-wrap:normal]";
 
 /** O nick do jogo, copiável sozinho; sem nick aprovado é só texto (o nome do Discord não se copia). */
 export function NickCopy({ nick, gameNick, className }: { nick: string; gameNick: string | null; className?: string }) {
@@ -186,7 +195,7 @@ export function NickCopy({ nick, gameNick, className }: { nick: string; gameNick
       onClick={() => void copyNick(gameNick)}
       className={cn(NICK_COPY, "sm:truncate", className)}
     >
-      <span className="min-w-0 sm:truncate">{nick}</span>
+      <span className="min-w-0 underline decoration-muted-foreground/60 decoration-dashed underline-offset-4 sm:truncate">{gameNick}</span>
     </button>
   );
 }

@@ -169,11 +169,15 @@ test("copia /invite com o nick exato, marca quem foi, sobrevive à atualização
   await expect(copyLong).toContainText("copiado");
   await expect(copyWaiting).toContainText("copiado");
 
+  // A faixa conta quem já foi e não muda de altura ao marcar: a linha seguinte não foge do clique.
+  await expect(detail.getByText(/^\/invite: 3 de 3 copiados$/)).toBeVisible();
+  const marked = (await copyShort.boundingBox())!.y;
   // Limpar marcas devolve a linha ao estado de antes da cópia.
   await detail.getByRole("button", { name: "Limpar marcas", exact: true }).click();
   await expect(copyShort).toContainText("/invite");
   await expect(copyShort).not.toContainText("copiado");
   await expect(detail.getByRole("button", { name: "Limpar marcas", exact: true })).toHaveCount(0);
+  expect((await copyShort.boundingBox())!.y).toBeCloseTo(marked, 0);
 });
 
 test("com o evento em andamento, a linha da lista também copia e marca (AC#1, AC#2)", async ({ page }) => {
@@ -213,17 +217,17 @@ test("cópia recusada: a tela avisa e mostra o comando num campo já selecionado
   const copy = detail.getByRole("button", { name: `Copiar /invite de ${short}`, exact: true });
   await copy.click();
 
-  const alert = page.getByRole("alert").filter({ hasText: "Não consegui copiar" });
-  await expect(alert).toBeVisible();
-  const field = alert.getByRole("textbox", { name: "Texto para copiar à mão" });
+  const failure = page.getByRole("dialog", { name: "Não consegui copiar sozinho" });
+  await expect(failure).toBeVisible();
+  const field = failure.getByRole("textbox", { name: "Texto para copiar à mão" });
   await expect(field).toHaveValue(`/invite ${short}`);
   await expect(field).toBeFocused();
   // Selecionado por inteiro: uma tecla de copiar basta.
   expect(await field.evaluate((el: HTMLInputElement) => el.selectionStart === 0 && el.selectionEnd === el.value.length)).toBe(true);
+  await snap(page, `copia-recusada-${tag()}`);
+  await failure.getByRole("button", { name: "Fechar", exact: true }).first().click();
+  await expect(failure).toHaveCount(0);
   // Recusa não marca ninguém como copiado.
   await expect(copy).toContainText("/invite");
   await expect(copy).not.toContainText("copiado");
-  await snap(page, `copia-recusada-${tag()}`);
-  await alert.getByRole("button", { name: "Fechar", exact: true }).click();
-  await expect(alert).toHaveCount(0);
 });
