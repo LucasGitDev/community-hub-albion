@@ -48,7 +48,7 @@ export function dependentsOf(name: string): string[] {
   const out = new Set<string>();
   const visit = (target: string) => {
     for (const c of CAPABILITIES) {
-      if (!c.requires?.includes(target) || out.has(c.name)) continue;
+      if (!requiresOf(c.name).includes(target) || out.has(c.name)) continue;
       out.add(c.name);
       visit(c.name);
     }

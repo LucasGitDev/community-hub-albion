@@ -10,7 +10,7 @@ import { RequireAbility, RequireAnyWalletReader, RequireAuth, RequirePermission 
 import { AppShell } from "./components/AppShell";
 import { AdminBlacklist } from "./pages/AdminBlacklist";
 import { AdminMembers } from "./pages/AdminMembers";
-import { AdminRoles } from "./pages/AdminRoles";
+import { AdminAccess } from "./pages/AdminAccess";
 import { Events } from "./pages/Events";
 import { WalletProvider } from "./api/WalletProvider";
 import { QueueProvider } from "./api/QueueProvider";
@@ -153,14 +153,16 @@ const router = createBrowserRouter(
                 </RequirePermission>
               }
             />
+            {/* Acessos (TASK-052.03) troca Papéis: o endereço antigo leva para a tela nova, que confere a mesma permissão. */}
             <Route
-              path="/admin/papeis"
+              path="/admin/acessos"
               element={
                 <RequirePermission action="read" subject="UserRole">
-                  <AdminRoles />
+                  <AdminAccess />
                 </RequirePermission>
               }
             />
+            <Route path="/admin/papeis" element={<Navigate to="/admin/acessos" replace />} />
           </Route>
           <Route path="*" element={<Navigate to="/carteira" replace />} />
     </>,
