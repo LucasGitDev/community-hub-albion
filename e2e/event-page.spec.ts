@@ -69,7 +69,7 @@ test("AC#1 e AC#2: a lista leva à página; a página entra numa role, sai e cop
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 
   // Entrar pela página: a tela de situação e a role mudam sem recarregar a página inteira.
-  await page.getByRole("button", { name: /^Tank,/ }).click();
+  await page.getByRole("button", { name: "Entrar em Tank" }).click();
   await expect(page.getByText("Vaga garantida em Tank")).toBeVisible();
   await expect(page.getByRole("region", { name: "Minha situação" }).getByText("Tank, confirmado")).toBeVisible();
 
@@ -113,6 +113,114 @@ test("evento cancelado: a página mostra o aviso e nenhum botão de entrar", asy
   await login(page, "76000000000000005", "membroC");
   await page.goto(`/eventos/${id}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Tank,/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Entrar/ })).toHaveCount(0);
   await expect(page.getByText(/cancelad/i).first()).toBeVisible();
+});
+
+test("estados da página no escuro: cancelado, finalizado, espera, lotado, carregando, erro e não encontrado", async ({ page }) => {
+  test.setTimeout(150_000);
+  const run = `${tag()}${Date.now().toString(36)}s`;
+  const { id } = await openEvent(page, run);
+  await login(page, "76000000000000006", "membroS");
+  const me = (await (await page.request.get("/api/auth/me")).json()) as { user: { id: string } };
+  const real = (await (await page.request.get(`/api/events/${id}/page`)).json()) as {
+    event: { roles: { id: string; name: string; slots: number }[] };
+    occupancy: { eventId: string; slotId: string; confirmed: number; waitlist: number }[];
+    mySignups: unknown[];
+    signups: unknown[];
+    members: { userId: string; nick: string; gameNick: string | null }[];
+  };
+  const tank = real.event.roles.find((r) => r.name === "Tank")!;
+  const now = new Date().toISOString();
+  const signup = (userId: string, status: "confirmed" | "waitlist", position: number) => ({
+    id: `s-${userId}-${status}`,
+    eventId: id,
+    userId,
+    slotId: tank.id,
+    roleName: "Tank",
+    status,
+    position,
+    decidedByUserId: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const occupancy = (confirmed: number, waitlist: number) => [{ eventId: id, slotId: tank.id, confirmed, waitlist }];
+  const page200 = (over: Record<string, unknown>) => ({ ...real, ...over });
+
+  // Cada estado troca a resposta de uma mesma rota. `ok` devolve JSON; `hang` nunca responde (carregando).
+  let answer: (route: import("@playwright/test").Route) => Promise<void> = (route) => route.fulfill({ json: real });
+  await page.route(`**/api/events/${id}/page`, (route) => answer(route));
+  // localStorage só existe na origem da página: abre uma tela pública antes de gravar o tema.
+  await page.goto("/entrar");
+  await page.evaluate(() => localStorage.setItem("albion-hub:theme", "dark"));
+
+  const states: { name: string; setup: () => void }[] = [
+    {
+      name: "cancelado",
+      setup: () => {
+        answer = (route) => route.fulfill({ json: page200({ event: { ...real.event, status: "cancelled", cancelReason: "sem gente" }, occupancy: occupancy(0, 0), mySignups: [] }) });
+      },
+    },
+    {
+      name: "finalizado",
+      setup: () => {
+        answer = (route) => route.fulfill({ json: page200({ event: { ...real.event, status: "finished" }, occupancy: occupancy(1, 0), signups: [signup("outro", "confirmed", 0)], members: [...real.members, { userId: "outro", nick: "Tanque Antigo", gameNick: null }] }) });
+      },
+    },
+    {
+      name: "espera",
+      setup: () => {
+        answer = (route) =>
+          route.fulfill({
+            json: page200({
+              occupancy: occupancy(1, 1),
+              mySignups: [signup(me.user.id, "waitlist", 2)],
+              signups: [signup("outro", "confirmed", 0), signup(me.user.id, "waitlist", 2)],
+              members: [...real.members, { userId: "outro", nick: "Tanque Antigo", gameNick: null }],
+            }),
+          });
+      },
+    },
+    {
+      name: "lotado",
+      setup: () => {
+        answer = (route) => route.fulfill({ json: page200({ occupancy: occupancy(1, 0), mySignups: [], signups: [signup("outro", "confirmed", 0)], members: [...real.members, { userId: "outro", nick: "Tanque Antigo", gameNick: null }] }) });
+      },
+    },
+    {
+      name: "carregando",
+      setup: () => {
+        answer = () => new Promise<void>(() => undefined);
+      },
+    },
+    {
+      name: "erro",
+      setup: () => {
+        answer = (route) => route.fulfill({ status: 500, json: { message: "Falha no servidor. Tente de novo." } });
+      },
+    },
+    {
+      name: "nao-encontrado",
+      setup: () => {
+        answer = (route) => route.fulfill({ status: 404, json: { statusCode: 404, message: "Evento não encontrado ou sem acesso.", error: "Not Found" } });
+      },
+    },
+  ];
+
+  for (const state of states) {
+    state.setup();
+    await page.goto(`/eventos/${id}`);
+    if (state.name === "carregando") {
+      await expect(page.getByText("Carregando evento…")).toBeAttached();
+    } else if (state.name === "erro") {
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+    } else if (state.name === "nao-encontrado") {
+      await expect(page.getByText("Evento não encontrado ou sem acesso.")).toBeVisible();
+    } else {
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    }
+    await snap(page, `estado-${state.name}-dark`, 1440);
+    await snap(page, `estado-${state.name}-dark`, 390);
+  }
 });
