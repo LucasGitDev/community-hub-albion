@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_STATUSES, EVENT_PARTY_SIZE_MAX, eventRoleSlotsSchema, roleSlotsEditable, roleSlotsFrozenError, roleSlotsIncreaseEffect, roleSlotsReductionError } from "./index.js";
+import { BUFFUNFA_ROLE_MAX, EVENT_ROLES_LIMIT, EVENT_STATUSES, EVENT_PARTY_SIZE_MAX, MAX_EVENT_ROLE_BUTTONS, eventRoleAddSchema, eventRoleRenameSchema, eventRoleSlotsSchema, roleLimitError, roleNameKey, roleRemoveBlockedError, roleSlotsEditable, roleSlotsFrozenError, roleSlotsIncreaseEffect, roleSlotsReductionError } from "./index.js";
 
 describe("vagas de role depois de criado o evento (TASK-091, ME1 a ME5)", () => {
   it("muda em rascunho, aberto, fechado e em andamento; o resto recusa", () => {
@@ -74,5 +74,37 @@ describe("vagas de role depois de criado o evento (TASK-091, ME1 a ME5)", () => 
       expect(roleSlotsIncreaseEffect({ status: "open", added: 0, waiting: 3 })).toBeNull();
       expect(roleSlotsIncreaseEffect({ status: "open", added: -1, waiting: 3 })).toBeNull();
     });
+  });
+});
+
+describe("roles do evento já criado (TASK-092)", () => {
+  const uuid = "11111111-1111-4111-8111-111111111111";
+
+  it("aceita role do catálogo ou nome livre, nunca os dois nem nenhum", () => {
+    expect(eventRoleAddSchema.safeParse({ roleId: uuid, slots: 2 }).success).toBe(true);
+    expect(eventRoleAddSchema.safeParse({ name: "Guilda", slots: 2, buffunfaValue: "40" }).success).toBe(true);
+    expect(eventRoleAddSchema.safeParse({ roleId: uuid, name: "Guilda", slots: 2 }).success).toBe(false);
+    expect(eventRoleAddSchema.safeParse({ slots: 2 }).success).toBe(false);
+  });
+
+  it("prêmio acima do teto do sistema e nome vazio são recusados", () => {
+    expect(eventRoleAddSchema.safeParse({ name: "Guilda", slots: 1, buffunfaValue: String(BUFFUNFA_ROLE_MAX + 1n) }).success).toBe(false);
+    expect(eventRoleRenameSchema.safeParse({ name: "   " }).success).toBe(false);
+    expect(eventRoleRenameSchema.safeParse({ name: "  Cura  " })).toMatchObject({ success: true, data: { name: "Cura" } });
+  });
+
+  it("compara nome sem caixa e sem espaço nas pontas", () => {
+    expect(roleNameKey("  Healer ")).toBe(roleNameKey("healer"));
+    expect(roleNameKey("Healer Dois")).not.toBe(roleNameKey("Healer"));
+  });
+
+  it("diz quantas pessoas mover antes de remover", () => {
+    expect(roleRemoveBlockedError({ roleName: "Tank", active: 1 })).toBe("Há 1 pessoa em Tank. Mova essa pessoa para outra role antes de remover.");
+    expect(roleRemoveBlockedError({ roleName: "Tank", active: 3 })).toBe("Há 3 pessoas em Tank. Mova essas 3 pessoas para outra role antes de remover.");
+  });
+
+  it("limite de roles é o de botões do embed", () => {
+    expect(EVENT_ROLES_LIMIT).toBe(MAX_EVENT_ROLE_BUTTONS);
+    expect(roleLimitError()).toContain(String(EVENT_ROLES_LIMIT));
   });
 });
