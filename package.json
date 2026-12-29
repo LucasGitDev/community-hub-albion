@@ -13,7 +13,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "turbo run build --filter=./packages/* && vitest run",
     "coverage": "turbo run build --filter=./packages/* && vitest run --coverage",
-    "e2e": "playwright test",
+    "e2e": "node scripts/e2e.mjs",
     "dup": "jscpd",
     "deadcode": "knip",
     "audit:prod": "pnpm audit --prod --audit-level=high",
