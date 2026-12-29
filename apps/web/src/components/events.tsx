@@ -84,7 +84,7 @@ export function EntryFeePill({ entryFee, className }: { entryFee: bigint; classN
 /** Código do evento (TASK-061). O rótulo oculto existe porque "#H6Q2" sozinho não diz a quem ouve o que ele é. */
 export function EventCode({ code, className }: { code: string; className?: string }) {
   return (
-    <span className={cn("num font-medium", className)}>
+    <span className={cn("num relative font-medium", className)}>
       <span className="sr-only">código </span>
       {formatEventCode(code)}
     </span>
