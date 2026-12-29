@@ -198,7 +198,7 @@ describe.skipIf(!baseUrl)("falha de nick no Discord: apelido e cargo (TASK-106)"
       });
       const result = await retry.retry(p.user.id, p.staff.id);
       expect(result).toEqual({ ok: true, person: null, results: [{ action: "member_role", outcome: "banned" }] });
-      expect(timeline.only("account.nick_sync_retried").details).toEqual([{ name: "Cargo Membro", value: "não dado: conta banida" }]);
+      expect(timeline.only("account.nick_sync_retried").details).toEqual([{ name: "Cargo Membro", value: "não dado porque a conta está banida" }]);
     });
 
     it("ajuste 3: ação sem apelido vigente vira 'nada a aplicar', não 'aplicado'", async () => {
@@ -244,6 +244,9 @@ describe.skipIf(!baseUrl)("falha de nick no Discord: apelido e cargo (TASK-106)"
       expect(entry.details).toHaveLength(2);
       expect(entry.details?.[0]?.name).toBe("Apelido");
       expect(entry.details?.[1]?.name).toBe("Cargo Membro");
+      // Timeline sem pontuação dobrada nem parênteses: o texto do motivo sai sem o ponto final.
+      expect(entry.details?.[0]?.value).toBe("O Discord recusou: o bot não tem permissão, ou o cargo dele está abaixo do cargo Membro ou do membro. Confira Gerenciar Apelidos e Gerenciar Cargos");
+      expect(entry.details?.[1]?.value).toBe("A pessoa não está mais no servidor do Discord");
     });
 
     it("aprovação sem falha não publica nada de falha", async () => {
