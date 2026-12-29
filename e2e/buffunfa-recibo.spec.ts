@@ -45,7 +45,7 @@ test("recibo pago mostra a presença editada depois do pagamento e quem não rec
     expect(res.status(), `transição ${action}`).toBe(200);
   }
 
-  // Recibo já pago: uma pessoa recebeu e depois teve a presença editada; outra ficou de fora.
+  // Recibo já pago: uma pessoa recebeu e depois teve a presença editada; outra ficou de fora e subiu para 95% depois.
   const receipt = {
     id: eventId,
     windowMs: 3_600_000,
@@ -71,11 +71,11 @@ test("recibo pago mostra a presença editada depois do pagamento e quem não rec
         nick: "Ficou de Fora",
         roleName: "Tank",
         presenceMs: 1_800_000,
-        presenceBp: 5_000,
+        presenceBp: 9_500,
         roleValue: "25",
         amount: "0",
         skip: "not_paid",
-        presenceEditedAfterPayment: false,
+        presenceEditedAfterPayment: true,
       },
     ],
   };
@@ -92,11 +92,13 @@ test("recibo pago mostra a presença editada depois do pagamento e quem não rec
   await expect(buffunfa.getByText("1 pessoa recebeu — 25 de Buffunfa criada no fechamento.")).toBeVisible();
   // A linha de quem recebeu diz que a presença mudou depois do pagamento, em texto de apoio.
   const recebeu = buffunfa.getByRole("row").filter({ hasText: "Tanque Recibo" });
-  await expect(recebeu.getByText("presença editada depois do pagamento")).toBeVisible();
+  await expect(recebeu.getByText("presença mudou depois do pagamento; vale o que foi pago")).toBeVisible();
+  await expect(buffunfa.getByRole("columnheader", { name: "Presença atual" })).toBeVisible();
   // Quem não recebeu continua na lista com o motivo do recibo, não com o da conta de hoje.
   const ficou = buffunfa.getByRole("row").filter({ hasText: "Ficou de Fora" });
   await expect(ficou.getByText("não recebeu no fechamento")).toBeVisible();
-  await expect(ficou.getByText("presença editada depois do pagamento")).toHaveCount(0);
+  await expect(ficou.getByText("presença mudou depois do pagamento; vale o que foi pago")).toBeVisible();
+  await expect(ficou.getByText("0 BUF")).toBeVisible();
   // Pago: não há botão de pagar nem campo de valor por role.
   await expect(buffunfa.getByRole("button", { name: "Pagar Buffunfa" })).toHaveCount(0);
   await snap(page, `buffunfa-recibo-${tag()}`);

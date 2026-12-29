@@ -45,6 +45,10 @@ describe("resumo do fechamento", () => {
     expect(attendancePayoutText(dto({ paidAt: "2026-03-01T22:00:00.000Z", lines: [line(), line({ key: "2" })], total: "60" }))).toBe(
       "2 pessoas receberam — 60 de Buffunfa criada no fechamento.",
     );
+    // Pago sem ninguém receber: não afirma o motivo, que já não se sabe.
+    expect(attendancePayoutText(dto({ paidAt: "2026-03-01T22:00:00.000Z", lines: [line({ skip: "not_paid", amount: "0" })], total: "0" }))).toBe(
+      "Ninguém recebeu: o fechamento não criou Buffunfa nenhuma.",
+    );
   });
 });
 
