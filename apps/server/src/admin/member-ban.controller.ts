@@ -44,6 +44,10 @@ export class MemberBanController {
     // Texto do mural é opcional e vem só do campo próprio (BL7): o motivo nunca vira mural sozinho.
     const publicText = blacklistBanPublicTextSchema.safeParse(body?.publicText ?? null);
     if (!publicText.success) throw new BadRequestException(publicText.error.issues[0]?.message ?? "Texto do mural inválido.");
+    // Texto do mural é escrita na blacklist: quem não gere a lista não escreve nela, nem junto do banimento (TASK-052.02).
+    if (publicText.data !== null && !auth.ability.can("manage", "Blacklist")) {
+      throw new ForbiddenException("Só quem gere a blacklist escreve o texto do mural.");
+    }
 
     const result = await this.bans.ban(userId, auth.user.id, reason.reason, publicText.data);
     if (!result.ok) {
