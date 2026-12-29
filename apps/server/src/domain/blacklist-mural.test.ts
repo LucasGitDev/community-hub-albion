@@ -56,6 +56,24 @@ describe("conteúdo do mural (TASK-114.03, AC 1)", () => {
     expect(content.fields.map((f) => f.name)).toEqual(["Identificadores do jogo", "Na blacklist desde"]);
   });
 
+  it("banido sem nick do jogo: o @ ou o id do Discord usado como nome nunca vai para o mural", () => {
+    const discord = [
+      { kind: "discord_id" as const, value: "912345678901234567" },
+      { kind: "discord_handle" as const, value: "handle_secreto" },
+    ];
+    for (const displayName of ["@handle_secreto", "Handle_Secreto", "912345678901234567"]) {
+      const content = buildMuralContent(entrada({ displayName, identifiers: discord }));
+      expect(content.title).toBe("Pessoa sem nick do jogo");
+      expect(JSON.stringify(content).toLowerCase()).not.toMatch(/handle|912345678901234567/);
+    }
+    // O identificador pode ter ficado de fora da entrada (já estava em outra): o @ no nome basta para esconder.
+    expect(buildMuralContent(entrada({ displayName: "@outro_handle", identifiers: [] })).title).toBe("Pessoa sem nick do jogo");
+  });
+
+  it("nome que é o @ do Discord dá lugar ao primeiro identificador do jogo", () => {
+    expect(buildMuralContent(entrada({ displayName: "@handle_secreto" })).title).toBe("NickDoJogo");
+  });
+
   it("texto só com espaço conta como sem texto", () => {
     expect(buildMuralContent(entrada({ publicText: "   \n  " })).description).toBeUndefined();
   });

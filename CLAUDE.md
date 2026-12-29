@@ -122,7 +122,7 @@ data em que entrou. Serve para a staff ver quem está na lista, não para o púb
   pendente, ligado (com a hora e a quantidade) ou erro em frase, com a última tentativa e a última que deu certo.
 - O que aparece no canal: nome, texto do mural (se houver), nick do jogo, apelido, id no Albion e a data em que entrou.
   Entrada sem texto aparece mesmo assim.
-- O que nunca aparece: nota interna, id do Discord, @ do Discord e quem cadastrou. Nenhuma mensagem do mural menciona
+- O que nunca aparece: nota interna, id do Discord, @ do Discord e quem cadastrou. Banido sem nick do jogo sai como "Pessoa sem nick do jogo". Nenhuma mensagem do mural menciona
   ou notifica alguém (`allowedMentions` vazio, e os textos digitados são escapados).
 - Trocar `DISCORD_BLACKLIST_CHANNEL_ID` para outro canal **não apaga** as mensagens do canal anterior: apague-as à mão
   nele, senão ficam lá sem serem mais atualizadas.
