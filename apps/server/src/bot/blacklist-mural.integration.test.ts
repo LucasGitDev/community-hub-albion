@@ -284,7 +284,7 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     expect(m.status()).toMatchObject({ state: "ok" });
   });
 
-  it("sem canal: não assina a blacklist, não liga o timer e a criação não toca o Discord", async () => {
+  it("sem canal: a criação não toca o Discord, e o timer não escreve nada", async () => {
     const admin = await actorOf();
     const gateway = new FakeBlacklistMuralGateway();
     const registry = new SchedulerRegistry();
@@ -295,7 +295,8 @@ describe.skipIf(!baseUrl)("mural da blacklist com Postgres (TASK-114.03)", () =>
     await m.settled();
     expect(gateway.calls.readPage).toBe(0);
     expect(gateway.writes).toEqual([]);
-    expect(registry.doesExist("interval", BLACKLIST_MURAL_ROUTINE)).toBe(false);
+    // O timer liga com o bot (TASK-122: o canal pode ser escolhido depois, sem reiniciar); sem canal, a passada não escreve.
+    expect(registry.doesExist("interval", BLACKLIST_MURAL_ROUTINE)).toBe(true);
   });
 
   it("timer: ligado no boot com o intervalo injetado e desligado ao encerrar", async () => {

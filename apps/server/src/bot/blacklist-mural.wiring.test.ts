@@ -36,12 +36,13 @@ function envComBot(canal?: string): Env {
  * com o gateway do banimento; este teste trava isso.
  */
 describe("fiação do mural da blacklist (TASK-114.03)", () => {
-  it("bot ligado com canal: o token é o serviço real, com o gateway do Discord e o mesmo BlacklistService da API", async () => {
+  it("bot ligado: o token é o serviço real, com o gateway do Discord e o mesmo BlacklistService da API (canal vem de Configurações, sem banco aqui: off)", async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(envComBot("834567890123456789"), { bot: true, readApplicationFlags: async () => 0 })] }).compile();
     try {
       const mural = moduleRef.get(BLACKLIST_MURAL, { strict: false });
       expect(mural).toBeInstanceOf(BlacklistMuralService);
-      expect(mural.status()).toEqual({ state: "pending" });
+      // O canal vem de Configurações (TASK-122) e este teste não tem banco: sem valor, o mural fica desligado com a frase.
+      expect(mural.status()).toEqual({ state: "off", reason: "Escolha o canal do mural em Configurações." });
       const inner = mural as unknown as { gateway: unknown; blacklist: unknown };
       expect(inner.gateway).toBeInstanceOf(DiscordJsBlacklistMuralGateway);
       expect(inner.blacklist).toBe(moduleRef.get(BlacklistService, { strict: false }));
