@@ -528,9 +528,13 @@ test("diálogo de horário: os dois campos alinhados e o rótulo do fechamento n
   await panel(page).getByRole("button", { name: "Mudar horário" }).click();
   const d = dialog(page);
   await expect(d.getByLabel("Início previsto", { exact: true })).toBeVisible();
-  const starts = await d.getByLabel("Início previsto", { exact: true }).boundingBox();
-  const closes = await d.getByLabel("Fechamento das inscrições", { exact: true }).boundingBox();
-  expect(Math.abs(starts!.y - closes!.y)).toBeLessThanOrEqual(1);
+  // As duas medidas saem do mesmo quadro: o diálogo ainda pode estar animando, e medir uma de cada vez pega
+  // cada campo numa posição diferente do movimento.
+  const closes = await d.getByLabel("Fechamento das inscrições", { exact: true }).elementHandle();
+  const gap = await d
+    .getByLabel("Início previsto", { exact: true })
+    .evaluate((starts, other) => Math.abs(starts.getBoundingClientRect().y - (other as Element).getBoundingClientRect().y), closes);
+  expect(gap).toBeLessThanOrEqual(1);
   // Rótulo do fechamento em uma linha: a altura do rótulo não passa de uma linha de texto-sm (20px).
   const label = await d.getByText("Fechamento das inscrições", { exact: true }).evaluate((el) => (el as HTMLElement).offsetHeight);
   expect(label).toBeLessThanOrEqual(20);
