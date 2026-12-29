@@ -2,7 +2,7 @@ import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { CAPABILITIES, CAPABILITY_SETS } from "@albion-hub/shared";
-import { createDb, runMigrations, schema, type DbHandle } from "@albion-hub/db";
+import { createDb, insertLedgerEntry, runMigrations, schema, type DbHandle } from "@albion-hub/db";
 import { eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -189,13 +189,13 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
     const boss = await session(["admin"]);
     const abridor = await session();
     const membro = await session();
-    await setCapabilities(boss, abridor.id, ["withdrawals:open"]);
+    await setCapabilities(boss, abridor.id, ["withdrawals:open", "members:view"]);
     const corpo = { userId: membro.id, amount: "10", reason: "pediu no Discord", paidInGame: true };
     const semPagar = await http().post("/api/withdrawals").set("Cookie", abridor.cookie).set("Origin", PUBLIC_URL).send(corpo);
     expect(semPagar.status).toBe(403);
     expect(semPagar.body.message).toMatch(/pagar saques/);
 
-    await setCapabilities(boss, abridor.id, ["withdrawals:open", "withdrawals:pay"]);
+    await setCapabilities(boss, abridor.id, ["withdrawals:open", "withdrawals:pay", "members:view"]);
     const comPagar = await http().post("/api/withdrawals").set("Cookie", abridor.cookie).set("Origin", PUBLIC_URL).send(corpo);
     expect(comPagar.status).not.toBe(403);
 
@@ -206,11 +206,29 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
   it("item 10: o extrato da guilda exige wallets:view; withdrawals:open sozinho não basta", async () => {
     const boss = await session(["admin"]);
     const pessoa = await session();
-    await setCapabilities(boss, pessoa.id, ["withdrawals:open"]);
+    await setCapabilities(boss, pessoa.id, ["withdrawals:open", "members:view"]);
     expect((await http().get("/api/admin/ledger").set("Cookie", pessoa.cookie)).status).toBe(403);
     expect((await http().get("/api/admin/ledger.csv").set("Cookie", pessoa.cookie)).status).toBe(403);
     await setCapabilities(boss, pessoa.id, ["wallets:view"]);
     expect((await http().get("/api/admin/ledger").set("Cookie", pessoa.cookie)).status).toBe(200);
+  });
+
+  it("item 4: PUT recusa capacidade sem a que ela precisa (400 com os rótulos), e aceita o par", async () => {
+    const boss = await session(["admin"]);
+    const alvo = await session(["member"]);
+    const recusa = await http()
+      .put(`/api/admin/users/${alvo.id}/capabilities`)
+      .set("Cookie", boss.cookie)
+      .set("Origin", PUBLIC_URL)
+      .send({ capabilities: ["bans:manage"] });
+    expect(recusa.status).toBe(400);
+    expect(recusa.body.message).toContain('"Banir membros" precisa também de "Ver membros".');
+    const aceita = await http()
+      .put(`/api/admin/users/${alvo.id}/capabilities`)
+      .set("Cookie", boss.cookie)
+      .set("Origin", PUBLIC_URL)
+      .send({ capabilities: ["bans:manage", "members:view"] });
+    expect(aceita.status).toBe(200);
   });
 
   it("item 2: extrato individual de outra pessoa sem wallets:view traz o saldo, nunca as linhas", async () => {
@@ -243,7 +261,7 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
   it("AC8 e AC13: quem não é admin não bane nem desbane quem tem capacidade fora do conjunto Caller", async () => {
     const boss = await session(["admin"]);
     const banidor = await session();
-    await setCapabilities(boss, banidor.id, ["bans:manage"]);
+    await setCapabilities(boss, banidor.id, ["bans:manage", "members:view"]);
     const protegido = await session();
     await setCapabilities(boss, protegido.id, ["members:view"]);
     const caller = await session(["caller"]);
@@ -280,7 +298,7 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
   it("item 10: a resposta de banir não traz a blacklist sem blacklist:manage", async () => {
     const boss = await session(["admin"]);
     const banidor = await session();
-    await setCapabilities(boss, banidor.id, ["bans:manage"]);
+    await setCapabilities(boss, banidor.id, ["bans:manage", "members:view"]);
     const alvo = await session(["caller"]);
     const semLista = await http().post(`/api/admin/members/${alvo.id}/ban`).set("Cookie", banidor.cookie).set("Origin", PUBLIC_URL).send({ reason: "teste" });
     expect(semLista.status).toBe(200);
@@ -295,7 +313,7 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
   it("lista de membros traz o alvo protegido, e a tela usa isso no lugar do papel", async () => {
     const boss = await session(["admin"]);
     const comCap = await session();
-    await setCapabilities(boss, comCap.id, ["members:edit"]);
+    await setCapabilities(boss, comCap.id, ["members:edit", "members:view"]);
     const soCaller = await session(["caller"]);
     const res = await http().get("/api/admin/members?pageSize=200").set("Cookie", boss.cookie);
     expect(res.status).toBe(200);

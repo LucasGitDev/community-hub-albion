@@ -7,8 +7,10 @@ import { SHOP_CAPABILITIES, type ShopCapability } from "./shop.js";
  * capacidade de cada vez. É a fonte única das regras que antes moravam nos blocos `caller` e `staff`.
  *
  * Três regras para mexer aqui:
- * - cada capacidade precisa servir sozinha (somada à base do membro), sem contar com outra para a
- *   leitura que a própria ação exige;
+ * - cada capacidade precisa servir sozinha (somada à base do membro): a tela que ela abre não pode
+ *   depender de outra capacidade para funcionar. Quando depende de uma leitura de outra área (a lista de
+ *   membros, por exemplo), declara em `requires`, e o PUT recusa a combinação sem ela. Nada de leitura
+ *   escondida concedida por trás;
  * - nenhuma concede nada em `UserRole` (PF5: só o admin concede);
  * - `manage` casa com qualquer ação, inclusive as futuras. Permissão que precisa ficar de fora de um
  *   `manage` vai para um subject próprio (é o caso de `InGamePayment`).
@@ -34,6 +36,11 @@ interface CapabilityDefinition {
   help: string;
   /** Regras CASL concedidas. `userId` é quem recebe, para as regras com condição de dono. */
   grant: (can: AbilityBuilder<AppAbility>["can"], userId: string) => void;
+  /**
+   * Outras capacidades que a tela desta precisa para funcionar sozinha (ex.: a busca de membro usa a lista
+   * de membros, que é `members:view`). Não concede nada: só o PUT recusa a combinação sem elas.
+   */
+  requires?: readonly `${string}:${string}`[];
 }
 
 /** Dá ao catálogo um tipo declarável sem perder os nomes literais. */
@@ -126,6 +133,7 @@ export const CAPABILITIES = catalog(
       can("read", "Wallet");
       can(["read", "createFor"], "Withdrawal");
     },
+    requires: ["members:view"],
   },
   {
     name: "requests:review",
@@ -133,6 +141,7 @@ export const CAPABILITIES = catalog(
     label: "Analisar pedidos de nick",
     help: "Aprova ou recusa os pedidos de entrada e de troca de nick.",
     grant: (can) => can("manage", "MemberRequest"),
+    requires: ["members:view"],
   },
   {
     name: "members:view",
@@ -147,6 +156,7 @@ export const CAPABILITIES = catalog(
     label: "Editar membros",
     help: "Edita nick e tag, escreve notas internas e revalida o personagem no Albion.",
     grant: (can) => can("manage", "MemberProfile"),
+    requires: ["members:view"],
   },
   {
     name: "bans:manage",
@@ -154,6 +164,7 @@ export const CAPABILITIES = catalog(
     label: "Banir membros",
     help: "Bane e desbane jogadores.",
     grant: (can) => can("ban", "Ban"),
+    requires: ["members:view"],
   },
   {
     name: "blacklist:manage",
@@ -186,6 +197,7 @@ export const CAPABILITIES = catalog(
     label: "Ver indicações",
     help: "Vê quem indicou quem e os bônus pagos.",
     grant: (can) => can("read", "Referral"),
+    requires: ["members:view"],
   },
   {
     name: "referrals:reverse",
@@ -193,10 +205,41 @@ export const CAPABILITIES = catalog(
     label: "Estornar indicações",
     help: "Vê as indicações e estorna um bônus pago por engano.",
     grant: (can) => can(["read", "reverse"], "Referral"),
+    requires: ["members:view"],
   },
 );
 
 export type CapabilityName = (typeof CAPABILITIES)[number]["name"];
+
+const LABEL_BY_NAME = new Map<string, string>(CAPABILITIES.map((c) => [c.name, c.label]));
+
+/** Uma frase por requisito não atendido, com os rótulos do catálogo: `"Banir membros" precisa também de "Ver membros".` */
+export function capabilityRequirementErrors(names: readonly string[]): string[] {
+  const held = new Set(names);
+  const errors: string[] = [];
+  for (const c of CAPABILITIES) {
+    if (!held.has(c.name) || !c.requires) continue;
+    const missing = c.requires.filter((r) => !held.has(r));
+    if (missing.length === 0) continue;
+    const label = (name: string) => `"${LABEL_BY_NAME.get(name) ?? name}"`;
+    errors.push(`${label(c.name)} precisa também de ${missing.map(label).join(" e ")}.`);
+  }
+  return errors;
+}
+
+/** O maior subconjunto de `names` que cumpre todos os `requires`: o que cai é o que depende de algo que saiu. */
+export function closeRequirements(names: readonly string[]): string[] {
+  let kept = [...new Set(names)];
+  for (;;) {
+    const held = new Set(kept);
+    const next = kept.filter((name) => {
+      const requires = CAPABILITY_BY_NAME.get(name)?.requires ?? [];
+      return requires.every((r) => held.has(r));
+    });
+    if (next.length === kept.length) return next;
+    kept = next;
+  }
+}
 
 /** Por nome, para ler o que vem de fora. `Map` de propósito: `"toString"` num objeto acharia o protótipo. */
 export const CAPABILITY_BY_NAME: ReadonlyMap<string, CapabilityDefinition> = new Map(CAPABILITIES.map((c) => [c.name, c]));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPABILITIES, CAPABILITY_AREAS, CAPABILITY_SETS, type CapabilityName } from "./capabilities.js";
+import { CAPABILITIES, CAPABILITY_AREAS, CAPABILITY_SETS, capabilityRequirementErrors, closeRequirements, type CapabilityName } from "./capabilities.js";
 import { asSubject, canMarkPaidInGame, canReadAnyWithdrawal, defineAbilityFor, type Action, type AppAbility, type SubjectType } from "./permissions.js";
 import { SHOP_CAPABILITIES } from "./shop.js";
 
@@ -208,5 +208,42 @@ describe("capacidades gravadas por pessoa (TASK-052.02)", () => {
 
   it("withdrawals:open é o que a frase diz: saque já pago no jogo também pede pagar (AC11)", () => {
     expect(CAPABILITIES.find((c) => c.name === "withdrawals:open")?.help).toMatch(/Pagar saques/);
+  });
+});
+
+describe("capacidades que dependem de outra (requires, TASK-052.02 item 4)", () => {
+  const requiring = CAPABILITIES.filter((c) => c.requires && c.requires.length > 0);
+
+  it("os requisitos existem no catálogo e nenhuma capacidade exige a si mesma", () => {
+    const names = new Set<string>(CAPABILITIES.map((c) => c.name));
+    for (const c of requiring) {
+      for (const r of c.requires ?? []) {
+        expect(names.has(r)).toBe(true);
+        expect(r).not.toBe(c.name);
+      }
+    }
+  });
+
+  it("as capacidades que mostram a lista de membros exigem Ver membros, e as outras não exigem nada", () => {
+    expect(requiring.map((c) => c.name).sort()).toEqual(
+      ["bans:manage", "members:edit", "referrals:reverse", "referrals:view", "requests:review", "withdrawals:open"].sort(),
+    );
+    for (const c of requiring) expect(c.requires).toEqual(["members:view"]);
+  });
+
+  it("cada conjunto pronto cumpre os próprios requisitos, e a união também", () => {
+    expect(capabilityRequirementErrors(CAPABILITY_SETS.caller)).toEqual([]);
+    expect(capabilityRequirementErrors(CAPABILITY_SETS.staff)).toEqual([]);
+    expect(capabilityRequirementErrors([...CAPABILITY_SETS.caller, ...CAPABILITY_SETS.staff])).toEqual([]);
+  });
+
+  it("recusa com o rótulo das duas pontas, em português", () => {
+    expect(capabilityRequirementErrors(["bans:manage"])).toEqual(['"Banir membros" precisa também de "Ver membros".']);
+    expect(capabilityRequirementErrors(["bans:manage", "members:view"])).toEqual([]);
+  });
+
+  it("fecha o conjunto: tirar Ver membros derruba quem depende dele, nunca concede nada novo", () => {
+    expect(closeRequirements(["bans:manage", "members:view", "shop:fulfill"]).sort()).toEqual(["bans:manage", "members:view", "shop:fulfill"]);
+    expect(closeRequirements(["bans:manage", "shop:fulfill"]).sort()).toEqual(["shop:fulfill"]);
   });
 });
