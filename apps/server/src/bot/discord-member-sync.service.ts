@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { clearNickSyncFailure, findDiscordIdByUserId, recordNickSyncFailure, type DbHandle } from "@albion-hub/db";
-import { NICK_SYNC_ACTION_LABELS, nickSyncReasonMessage, type NickSyncAction, type NickSyncReason } from "@albion-hub/shared";
+import { NICK_SYNC_ACTION_LABELS, nickSyncOutcomeText, type NickSyncAction, type NickSyncReason } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { planMemberSync } from "../domain/member-sync.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
@@ -86,7 +86,7 @@ export class DiscordMemberSync implements OnModuleInit, OnModuleDestroy {
         actor: people.actor(event.deciderUserId),
         target,
         recordId: event.request.id,
-        details: failures.map((f) => ({ name: NICK_SYNC_ACTION_LABELS[f.action], value: nickSyncReasonMessage(f.reason) })),
+        details: failures.map((f) => ({ name: NICK_SYNC_ACTION_LABELS[f.action], value: nickSyncOutcomeText(f.reason) })),
       };
     });
   }
