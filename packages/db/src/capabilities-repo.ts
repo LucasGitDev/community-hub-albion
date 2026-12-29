@@ -31,13 +31,6 @@ export interface Access {
   capabilities: string[];
 }
 
-/** Papéis da pessoa na ordem do enum (member, caller, staff, admin). */
-async function readRoles(db: Reader, userId: string): Promise<Role[]> {
-  const rows = await db.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId));
-  const order = roleEnum.enumValues;
-  return rows.map((r) => r.role).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-}
-
 /** Nomes das capacidades gravadas para a pessoa, em ordem estável. Inclui nome desconhecido, de propósito. */
 export async function readCapabilityNames(db: Reader, userId: string): Promise<string[]> {
   const rows = await db.select({ capability: userCapabilities.capability }).from(userCapabilities).where(eq(userCapabilities.userId, userId)).orderBy(asc(userCapabilities.capability));
