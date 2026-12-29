@@ -48,7 +48,7 @@ export function checkSettingValue(definition: AppSettingDefinition, inspection: 
   if (inspection === undefined) {
     return { ok: true, warnings: ["Não consegui conferir no Discord agora: o valor foi gravado sem conferência."] };
   }
-  if (inspection === null) return { ok: false, error: `Não achei esse item neste servidor. Escolha ${TYPE_LABEL[definition.type]} da lista.` };
+  if (inspection === null) return { ok: false, error: "Não achei esse item neste servidor. Confira o ID." };
   if (inspection.kind === "unseen") {
     return { ok: true, warnings: ["O bot não consegue ver este item no Discord. Dê ao cargo do bot Ver canal nele (ou acesso ao item) e salve de novo; sem isso a função não o usa."] };
   }
