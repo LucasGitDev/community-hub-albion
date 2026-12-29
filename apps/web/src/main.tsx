@@ -17,6 +17,7 @@ import { QueueProvider } from "./api/QueueProvider";
 import { ShopQueueProvider } from "./api/ShopQueueProvider";
 import { Login } from "./pages/Login";
 import { MyWithdrawals } from "./pages/MyWithdrawals";
+import { Novidades } from "./pages/Novidades";
 import { Profile } from "./pages/Profile";
 import { Shop } from "./pages/Shop";
 import { StaffLootSplits } from "./pages/StaffLootSplits";
@@ -56,6 +57,8 @@ const router = createBrowserRouter(
             <Route path="/carteira" element={<Wallet />} />
             <Route path="/saques" element={<MyWithdrawals />} />
             <Route path="/perfil" element={<Profile />} />
+            {/* Novidades (TASK-101): versões do CHANGELOG, para qualquer membro logado. */}
+            <Route path="/novidades" element={<Novidades />} />
             {/* TASK-041: "Meu nick" virou "Meu perfil"; link antigo (e o do bot) continua funcionando. */}
             <Route path="/nick" element={<Navigate to="/perfil" replace />} />
             {/* Loja: qualquer membro vê o catálogo e compra com Buffunfa (TASK-059). */}
