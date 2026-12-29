@@ -14,6 +14,7 @@ import { NICK_LOOKUP_WAIT, OfficialNickService } from "./official-nick.service.j
 import { NickDecisionService } from "./nick-decision.service.js";
 import { NickRegistrationService } from "./nick-registration.service.js";
 import { NickRequestService } from "./nick-request.service.js";
+import { NickCorrectionService } from "./nick-correction.service.js";
 
 const baseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: testes da grafia oficial não podem ser pulados");
@@ -56,6 +57,7 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
         NickRequestService,
         NickDecisionService,
         NickRegistrationService,
+        NickCorrectionService,
         OfficialNickService,
         { provide: AUTH_ENV, useValue: { BOOTSTRAP_ADMIN_DISCORD_IDS: [] } },
         { provide: DB_HANDLE, useValue: handle },
@@ -134,6 +136,25 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
       albion.lookup.mockRejectedValue(new Error("boom"));
       const u = await user();
       expect(await registration.register(u.id, "Erijj")).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
+    });
+
+    it("quem já tem o mesmo nick em outra grafia recebe 'já é o seu nick' com a grafia do jogo, e o banco é corrigido", async () => {
+      albion.lookup.mockResolvedValue(found("Corrigido7"));
+      const u = await user("corrigido7");
+      const result = await registration.register(u.id, "CORRIGIDO7");
+      expect(result).toEqual({ kind: "same_nick", gameNick: "Corrigido7" });
+      expect(await storedNick(u.id)).toBe("Corrigido7");
+      expect(timeline.only("account.nick_corrected").details).toEqual([
+        { name: "Nick anterior", value: "corrigido7" },
+        { name: "Nick novo", value: "Corrigido7" },
+      ]);
+    });
+
+    it("mesmo nick sem confirmação do Albion: responde com o vigente e não muda nada", async () => {
+      albion.lookup.mockResolvedValue(notFound);
+      const u = await user("Semconfirma7");
+      expect(await registration.register(u.id, "semconfirma7")).toEqual({ kind: "same_nick", gameNick: "Semconfirma7" });
+      expect(timeline.ofAction("account.nick_corrected")).toHaveLength(0);
     });
 
     it("registro do Discord (/registrar) passa pela mesma regra", async () => {

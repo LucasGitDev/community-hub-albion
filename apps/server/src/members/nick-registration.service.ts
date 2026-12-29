@@ -4,6 +4,7 @@ import { officialNick, sameNick, validateNick } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import type { RegisterNickOutcome } from "../domain/register-nick.js";
 import { AccountService } from "./account.service.js";
+import { NickCorrectionService } from "./nick-correction.service.js";
 import { OfficialNickService } from "./official-nick.service.js";
 import { NickRequestService } from "./nick-request.service.js";
 
@@ -40,6 +41,7 @@ export class NickRegistrationService {
     @Inject(OfficialNickService) private readonly official: OfficialNickService,
     @Inject(NickRequestService) private readonly requests: NickRequestService,
     @Inject(AccountService) private readonly accounts: AccountService,
+    @Inject(NickCorrectionService) private readonly corrections: NickCorrectionService,
   ) {}
 
   async register(userId: string, input: unknown): Promise<NickRegistrationResult> {
@@ -64,7 +66,11 @@ export class NickRegistrationService {
     // Consulta com prazo de 3 s antes de gravar (TASK-118): achou, grava a grafia do jogo; senão, o digitado.
     const result = await this.official.lookupWithin(nick);
     const status = await getNickStatus(this.handle.db, userId);
-    if (status.gameNick && sameNick(status.gameNick, nick)) return { kind: "same_nick", gameNick: status.gameNick };
+    if (status.gameNick && sameNick(status.gameNick, nick)) {
+      // Mesma pessoa, outra grafia: corrige pela consulta (TASK-118, item 5) e responde com o nome do jogo.
+      const fixed = await this.corrections.correct(userId, result, userId);
+      return { kind: "same_nick", gameNick: fixed.gameNick ?? status.gameNick };
+    }
     const { request, created } = await this.requests.request(userId, result ? officialNick(nick, result) : nick);
     return { kind: "requested", created, request, status };
   }
