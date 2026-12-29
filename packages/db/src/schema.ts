@@ -1194,3 +1194,15 @@ export const shopOrders = pgTable(
     check("shop_orders_reversal_needs_ledger_entry", sql`${t.reversalEntryId} is null or ${t.ledgerEntryId} is not null`),
   ],
 );
+
+/**
+ * Configurações de funcionamento (TASK-122): canais, cargo, categoria, emoji e região que antes eram env.
+ * O valor é sempre texto (id do Discord ou código), nunca número. `value` nulo = desligado de propósito:
+ * a linha existe para a env não voltar no próximo boot.
+ */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value"),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
