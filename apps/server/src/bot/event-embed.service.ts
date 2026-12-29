@@ -73,6 +73,8 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
       this.events.onEventEdited((e) => this.sync(e.event.id)),
       // Vagas de uma role mudaram (TASK-091): uma atualização só, já com as vagas e quem subiu da espera.
       this.events.onRoleSlotsChanged((e) => this.sync(e.event.id)),
+      // Roles adicionadas, renomeadas ou tiradas (TASK-092): botões e lista mudam, então o embed inteiro é refeito.
+      this.events.onRolesEdited((e) => this.sync(e.event.id)),
       // Prêmio por role mudou (TASK-090): o embed mostra o valor novo junto do nome da role.
       this.events.onRoleBuffunfaChanged((e) => this.sync(e.event.id)),
       this.signups.onSignupChanged((e) => this.sync(e.eventId)),
