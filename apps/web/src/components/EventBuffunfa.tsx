@@ -406,7 +406,7 @@ function ConfirmPayoutDialog({ dto, busy, onClose, onConfirm }: { dto: EventAtte
         <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 rounded-xl border p-3 text-sm">
           <dt>Recebem</dt>
           <dd className="num font-semibold">{paying.length === 1 ? "1 pessoa" : `${paying.length} pessoas`}</dd>
-          <dt className="text-muted-foreground">Ficam de fora (abaixo dos 90%, sem inscrição ou sem conta)</dt>
+          <dt className="text-muted-foreground">Ficam de fora (abaixo dos 90%, na espera, sem inscrição ou sem conta)</dt>
           <dd className="num text-muted-foreground">{dto.lines.length - paying.length}</dd>
           <dt className="border-t pt-2">Buffunfa criada</dt>
           <dd className="border-t pt-2">

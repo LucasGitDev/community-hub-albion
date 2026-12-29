@@ -36,6 +36,11 @@ export interface SettlementRow {
   /** Sem conta no painel: aparece, mas não pode receber (a confirmação recusa). */
   hasAccount: boolean;
   signedUp: boolean;
+  /**
+   * Ficou na lista de espera e nunca foi aceito (ME9). `null` quando a leva já confirmada não guarda
+   * esse dado: a tela não sabe dizer, e por isso não mostra o selo.
+   */
+  waitlisted: boolean | null;
   roleName: string | null;
   presenceMs: number;
   /** Presença que vale: o que o caller editou, ou a medição (PE3). É o que ele edita nesta tela. */
@@ -62,6 +67,7 @@ export const rowsFromPresence = (present: readonly SplitPresenceDto[]): Settleme
     nick: nickOf(p.nick, p.discordUserId),
     hasAccount: p.userId !== null,
     signedUp: p.signedUp,
+    waitlisted: p.waitlisted,
     roleName: p.roleName,
     presenceMs: p.presenceMs,
     presenceBp: p.presenceBp,
@@ -77,6 +83,7 @@ export const rowsFromSplit = (split: LootSplitDto, measured?: ReadonlyMap<string
     nick: nickOf(line.nick, line.discordUserId),
     hasAccount: line.userId !== null,
     signedUp: line.signedUp,
+    waitlisted: null,
     roleName: line.roleName,
     presenceMs: line.presenceMs,
     presenceBp: line.presenceBp,

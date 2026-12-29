@@ -929,6 +929,8 @@ function SettlementTable({
                 {row.roleName && <span className="ml-2 text-xs text-muted-foreground">{row.roleName}</span>}
                 <span className="ml-2 inline-flex flex-wrap gap-1.5 align-middle">
                   {!row.signedUp && <Pill tone="warning">apareceu sem inscrição</Pill>}
+                  {/* Não é erro: quem ficou na espera não tem vaga, então 0% é a regra, e o caller sobe na mão. */}
+                  {row.waitlisted === true && <Pill tone="neutral">ficou na espera</Pill>}
                   {!row.hasAccount && <Pill tone="neutral">sem conta no painel</Pill>}
                 </span>
                 <span className="num block text-xs text-muted-foreground">
