@@ -909,7 +909,7 @@ function SignupRow({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span className="min-w-0 flex-1 text-sm">
+      <span className="min-w-0 flex-1 basis-full text-sm sm:basis-auto">
         {signup.status === "waitlist" && <span className="num mr-1.5 text-muted-foreground">{signup.position}º</span>}
         <NickCopy nick={nick} gameNick={gameNick} />
         {isOwner && <Crown className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}
