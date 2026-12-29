@@ -181,6 +181,9 @@ export const canTransferOwner = (event: EventDto, ability: AppAbility): boolean 
 
 export const nickOf = (userId: string, members: readonly EventMemberDto[]): string => members.find((m) => m.userId === userId)?.nick ?? "Membro";
 
+/** Nick do jogo aprovado de quem está na lista, ou nulo: é o único que vira `/invite` (TASK-119, NJ4). */
+export const gameNickOf = (userId: string, members: readonly EventMemberDto[]): string | null => members.find((m) => m.userId === userId)?.gameNick ?? null;
+
 /** Intervalo do polling (doc-002: v1 sem realtime). 10s é rápido o bastante pra uma chamada de evento. */
 export const POLL_INTERVAL_MS = 10_000;
 
