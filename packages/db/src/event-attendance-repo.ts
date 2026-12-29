@@ -144,11 +144,17 @@ export async function previewEventAttendance(db: Database, eventId: string): Pro
   return { windowMs, measured: event.channelId !== null, paidAt: event.paidAt, rows, total: attendanceTotal(rows) };
 }
 
-export type PayEventAttendanceResult = { ok: true; alreadyPaid: boolean; preview: EventAttendancePreview } | { ok: false; reason: "not_found" | "not_measured" };
+export type PayEventAttendanceResult =
+  | { ok: true; alreadyPaid: boolean; preview: EventAttendancePreview }
+  | { ok: false; reason: "not_found" | "not_finished" | "not_measured" };
 
 /**
  * Fecha a Buffunfa do evento (AC#3, AC#6): um lançamento `event_attendance` por participante que
  * bateu os 90%, tudo numa transação.
+ *
+ * Só paga evento `finished`, com a linha do evento travada: evento em andamento ou cancelado depois de
+ * iniciado ainda não tem presença fechada, e carimbar `buffunfa_paid_at` nele deixaria a Buffunfa
+ * daquele evento impagável para sempre. Recusa com `not_finished`, sem lançamento e sem carimbo.
  *
  * Evento sem `presence_channel_id` é recusado antes de escrever qualquer coisa (F6-11): sem medição
  * não há comparecimento provado, e um carimbo de "pago zero" esconderia isso do caller.
@@ -158,6 +164,7 @@ export async function payEventAttendance(db: Database, eventId: string, options:
     const [event] = await tx
       .select({
         name: events.name,
+        status: events.status,
         startedAt: events.startedAt,
         finishedAt: events.finishedAt,
         channelId: events.presenceChannelId,
@@ -170,6 +177,7 @@ export async function payEventAttendance(db: Database, eventId: string, options:
     if (!event) return { ok: false as const, reason: "not_found" as const };
     // Segunda chamada não credita de novo: quem garante é a trava da linha do evento, não o cliente.
     if (event.paidAt) return { ok: true as const, alreadyPaid: true };
+    if (event.status !== "finished") return { ok: false as const, reason: "not_finished" as const };
     if (!event.channelId) return { ok: false as const, reason: "not_measured" as const };
 
     const [present, slots, windowMs] = await Promise.all([listEventPresence(tx, eventId), listEventRoleBuffunfa(tx, eventId), eventCallWindowMs(tx, eventId)]);

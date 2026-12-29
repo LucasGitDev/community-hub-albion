@@ -295,6 +295,38 @@ describe.skipIf(!baseUrl)("Buffunfa por presença HTTP (TASK-057)", () => {
     });
   });
 
+  describe("pagamento só de evento finalizado (fix)", () => {
+    /** Evento medido e iniciado, com o membro na call e na vaga: ainda não é hora de pagar. */
+    async function eventInProgress(end: "running" | "cancelled"): Promise<string> {
+      const created = await send("post", "/api/events", caller, { templateId, name: `Buffunfa ${++seq}` });
+      expect(created.status).toBe(201);
+      const id = (created.body as EventDto).id;
+      expect((await go(caller, id, "open")).status).toBe(200);
+      expect((await send("post", `/api/events/${id}/signups`, member, { slotId: (created.body as EventDto).roles[0]!.id })).status).toBe(200);
+      expect((await go(caller, id, "start")).status).toBe(200);
+      const channelId = `ch-andamento-${seq}`;
+      await setEventVoiceChannelId(handle.db, id, channelId);
+      await handle.db.update(schema.events).set({ startedAt: START }).where(eq(schema.events.id, id));
+      await handle.db
+        .insert(schema.voiceSessions)
+        .values({ discordUserId: membroDiscordId, channelId, startedAt: START, endedAt: new Date(START.getTime() + WINDOW), lastHeartbeatAt: FINISH });
+      if (end === "cancelled") expect((await send("post", `/api/events/${id}/transitions/cancel`, caller, { reason: "a call caiu" })).status).toBe(200);
+      return id;
+    }
+
+    it.each(["running", "cancelled"] as const)("evento %s recusa o pagamento com 409, sem lançamento e sem nada na timeline", async (end) => {
+      const id = await eventInProgress(end);
+      const before = await getLedgerBalance(handle.db, membroId, "buffunfa");
+      timeline.clear();
+      const refused = await send("post", `/api/events/${id}/attendance/payout`, caller);
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toBe("Só dá para pagar a Buffunfa de evento finalizado.");
+      expect(timeline.entries).toEqual([]);
+      expect(await getLedgerBalance(handle.db, membroId, "buffunfa")).toBe(before);
+      expect(((await attendance(caller, id)).body as EventAttendanceDto).paidAt).toBeNull();
+    });
+  });
+
   /**
    * Fica por último de propósito: este teste **credita** o mesmo membro dos outros, e o extrato
    * deles é conferido em valor absoluto.
