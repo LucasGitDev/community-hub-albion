@@ -41,7 +41,9 @@ async function freshDatabase(suffix: string): Promise<string> {
 
 /** Um owner e um template com uma vaga: o mínimo para um evento existir. */
 async function seed(handle: DbHandle) {
-  const owner = (await upsertUserByDiscordId(handle.db, { discordId: "7700000000000001", discordUsername: "dono" })).id;
+  // SQL direto: `databaseWithEvents` semeia um banco parado na 0029, e o insert do Drizzle cita toda coluna do schema atual.
+  const [user] = await handle.db.execute<{ id: string }>(sql`insert into users (discord_id, discord_username) values ('7700000000000001', 'dono') returning id`);
+  const owner = user!.id;
   const roles = await listEventRoles(handle.db);
   const saved = await saveEventTemplate(handle.db, {
     name: "Template do código",
