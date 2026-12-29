@@ -212,6 +212,24 @@ describe("parseEnv", () => {
     });
   });
 
+  describe("canal do mural da blacklist (TASK-114.03, BL6)", () => {
+    it("opcional mesmo com o bot ligado: ausente ou vazio desliga o mural e a aplicação sobe", () => {
+      for (const value of [undefined, "", "  "]) {
+        const result = parseEnv({ ...valid, DISCORD_BLACKLIST_CHANNEL_ID: value });
+        expect(result.ok && result.env.DISCORD_BOT_ENABLED).toBe(true);
+        expect(result.ok && result.env.DISCORD_BLACKLIST_CHANNEL_ID).toBeUndefined();
+      }
+    });
+
+    it("com valor, é validado como snowflake e chega limpo; lixo recusa e não mostra o valor", () => {
+      const ok = parseEnv({ ...valid, DISCORD_BLACKLIST_CHANNEL_ID: " 834567890123456789 " });
+      expect(ok.ok && ok.env.DISCORD_BLACKLIST_CHANNEL_ID).toBe("834567890123456789");
+      const bad = parseEnv({ ...valid, DISCORD_BLACKLIST_CHANNEL_ID: "mural-da-blacklist" });
+      expect(!bad.ok && bad.message).toContain("DISCORD_BLACKLIST_CHANNEL_ID: formato inválido");
+      expect(!bad.ok && bad.message).not.toContain("mural-da-blacklist");
+    });
+  });
+
   describe("canal de eventos (TASK-022)", () => {
     it("obrigatório com o bot ligado", () => {
       const rest: Record<string, string | undefined> = { ...valid, DISCORD_EVENTS_CHANNEL_ID: undefined };

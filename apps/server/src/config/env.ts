@@ -77,6 +77,14 @@ const envSchema = z.object({
     z.string().regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos, ou vazio para desligar)" }).optional(),
   ),
   /**
+   * Canal do mural da blacklist no Discord (TASK-114.03, BL6). **Opcional**: ausente, vazio ou com o bot desligado =
+   * mural desligado e a aplicação sobe normal. O canal é criado pelo admin; o bot só recebe o id.
+   */
+  DISCORD_BLACKLIST_CHANNEL_ID: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
+    z.string().regex(SNOWFLAKE, { error: "formato inválido (esperado snowflake numérico de 17 a 20 dígitos, ou vazio para desligar)" }).optional(),
+  ),
+  /**
    * Id do emoji da Buffunfa no Discord (F6-28, doc-009). Vazio = o bot procura na guild pelo nome e, se
    * não achar, tenta criar a partir do PNG. Emoji é por servidor, então nunca existe id default aqui.
    */
