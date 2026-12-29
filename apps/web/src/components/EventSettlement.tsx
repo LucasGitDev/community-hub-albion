@@ -1,6 +1,6 @@
 import {
   canMarkPaidInGame,
-  canReadAnyWallet,
+  canReadGuildLedger,
   EVENT_TEMPLATE_NAME_MAX,
   feeBreakdown,
   feeFromDto,
@@ -129,9 +129,9 @@ export function EventSettlement({ event, onChanged, onDraftChange }: { event: Ev
     <div className="divide-y">
       {/* TASK-099: o extrato geral mostra o que este evento gerou. Só para quem lê qualquer carteira. */}
       {/* TASK-103: as levas deste evento na página de levas. Quem lê as levas (staff, admin e caller do evento). */}
-      {(canReadAnyWallet(ability) || ability.can("read", "LootSplit")) && (
+      {(canReadGuildLedger(ability) || ability.can("read", "LootSplit")) && (
         <div className="flex flex-wrap justify-end gap-x-5 px-4 py-2">
-          {canReadAnyWallet(ability) && (
+          {canReadGuildLedger(ability) && (
             <Link to={`/staff/extrato?eventId=${event.id}`} className={cn("press inline-flex min-h-11 items-center text-sm font-medium md:min-h-8", INLINE_LINK)}>
               Ver lançamentos deste evento
             </Link>

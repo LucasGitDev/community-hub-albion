@@ -66,6 +66,12 @@ describe("prévia do estorno sem wallets:view", () => {
     expect(reversalPreview).toHaveBeenCalledWith(expect.anything(), SPLIT, false);
   });
 
+  it("withdrawals:open sozinho (lê qualquer saldo) não recebe o saldo de todos na prévia", async () => {
+    const { reversalPreview, run } = previewSetup(["splits:manage", "withdrawals:open"]);
+    await run();
+    expect(reversalPreview).toHaveBeenCalledWith(expect.anything(), SPLIT, false);
+  });
+
   it("com wallets:view a prévia traz o saldo", async () => {
     const { reversalPreview, run } = previewSetup(["splits:manage", "wallets:view"]);
     await run();

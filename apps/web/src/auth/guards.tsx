@@ -1,4 +1,4 @@
-import { canReadAnyWallet, type Action, type SubjectType } from "@albion-hub/shared";
+import { canReadGuildLedger, type Action, type SubjectType } from "@albion-hub/shared";
 import type { AppAbility } from "@albion-hub/shared";
 import { ShieldX } from "lucide-react";
 import type { ReactNode } from "react";
@@ -38,16 +38,16 @@ export function RequirePermission({ action, subject, children }: { action: Actio
 
 /**
  * Rota que exige uma regra de habilidade, não só um tipo. Usar para o que depende de dono: `read Wallet`
- * sozinho vale para a própria carteira de todo mundo, então o extrato da guilda usa `canReadAnyWallet`.
+ * sozinho vale para a própria carteira de todo mundo, então o extrato da guilda usa `canReadGuildLedger` (`wallets:view`).
  */
 export function RequireAbility({ check, children }: { check: (ability: AppAbility) => boolean; children: ReactNode }) {
   const { ability } = useCurrentUser();
   return check(ability) ? children : <AccessDenied />;
 }
 
-/** Extrato da guilda (TASK-099): quem lê qualquer carteira (staff e admin). Membro e caller veem acesso negado. */
+/** Extrato da guilda (TASK-099, TASK-052.02): quem tem `wallets:view`. Sem ela, acesso negado. */
 export function RequireAnyWalletReader({ children }: { children: ReactNode }) {
-  return <RequireAbility check={canReadAnyWallet}>{children}</RequireAbility>;
+  return <RequireAbility check={canReadGuildLedger}>{children}</RequireAbility>;
 }
 
 function AccessDenied() {
