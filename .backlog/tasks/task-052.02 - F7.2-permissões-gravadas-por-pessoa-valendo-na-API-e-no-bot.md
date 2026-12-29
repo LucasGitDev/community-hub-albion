@@ -1,10 +1,10 @@
 ---
 id: TASK-052.02
 title: 'F7.2: permissões gravadas por pessoa, valendo na API e no bot'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:33'
-updated_date: '2026-12-29 00:04'
+updated_date: '2026-12-29 13:27'
 labels: []
 milestone: m-7
 dependencies:
@@ -63,6 +63,12 @@ Dois pontos dependem do papel e viram falha de segurança se ficarem para trás:
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Tabela user_capabilities e migration que dá a cada caller e staff o conjunto equivalente, sem apagar nada. 2. Um caminho único de leitura para API e bot, sem cache; papel caller e staff vira só marca da tela Papéis. 3. Rotas só de admin para ler e substituir, com trava e timeline. 4. Limpeza diária e hierarquia de banir e desbanir por capacidade. 5. Fechar os vazamentos que permissão avulsa abriria, listados nas notas. 6. Prova de que a marca sem capacidade é recusada em cada rota e comando.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

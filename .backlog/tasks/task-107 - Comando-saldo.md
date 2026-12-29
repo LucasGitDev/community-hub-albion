@@ -1,9 +1,10 @@
 ---
 id: TASK-107
 title: Comando /saldo
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:51'
+updated_date: '2026-12-29 13:27'
 labels: []
 milestone: m-12
 dependencies: []
@@ -39,3 +40,9 @@ O membro vê o próprio saldo no Discord sem abrir o painel, como na albion-teso
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Função pura que monta o embed com prata disponível, reservada, Buffunfa e últimos lançamentos. 2. Comando efêmero que usa as mesmas leituras da carteira do painel. 3. Testes comparando os números com a API da carteira e fiação com o bot ligado.
+<!-- SECTION:PLAN:END -->
