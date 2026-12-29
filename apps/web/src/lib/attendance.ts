@@ -42,8 +42,13 @@ export function attendanceBlockedReason(dto: EventAttendanceDto): string | null 
 
 /** Frase do que o fechamento vai criar. É moeda nascendo do nada: o número aparece antes do clique. */
 export function attendancePayoutText(dto: EventAttendanceDto): string {
-  const { paying, total } = attendanceSummary(dto);
+  const { paying, total, paid } = attendanceSummary(dto);
   if (!dto.measured) return "Nada a pagar: a presença deste evento não foi medida.";
+  // Depois do pagamento a linha é recibo do que saiu: pretérito, não a previsão de agora.
+  if (paid) {
+    if (paying === 0) return "Ninguém bateu os 90% de presença: o fechamento não criou Buffunfa nenhuma.";
+    return `${paying === 1 ? "1 pessoa recebeu" : `${paying} pessoas receberam`} — ${total} de Buffunfa criada no fechamento.`;
+  }
   if (paying === 0) return "Ninguém bateu os 90% de presença: o fechamento não cria Buffunfa nenhuma.";
   return `${paying === 1 ? "1 pessoa recebe" : `${paying} pessoas recebem`} — ${total} de Buffunfa criada no fechamento.`;
 }

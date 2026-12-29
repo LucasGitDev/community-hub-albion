@@ -360,6 +360,7 @@ function AttendanceTable({ dto }: { dto: EventAttendanceDto }) {
                   <span className="font-medium">{line.nick}</span>
                   {line.roleName && <span className="ml-2 text-xs text-muted-foreground">{line.roleName}</span>}
                   {skip && <span className="ml-2 inline-flex align-middle"><Pill tone="neutral">{skip}</Pill></span>}
+                  {line.presenceEditedAfterPayment && <span className="block text-xs text-muted-foreground">presença editada depois do pagamento</span>}
                   <span className="num block text-xs text-muted-foreground sm:hidden">
                     {line.presenceMs > 0 ? `${formatPresence(line.presenceMs)} na call` : "não entrou na call"}
                   </span>

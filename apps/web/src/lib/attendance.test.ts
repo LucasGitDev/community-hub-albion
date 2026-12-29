@@ -12,6 +12,7 @@ const line = (over: Partial<EventAttendanceLineDto> = {}): EventAttendanceLineDt
   roleValue: "30",
   amount: "30",
   skip: null,
+  presenceEditedAfterPayment: false,
   ...over,
 });
 
@@ -37,6 +38,13 @@ describe("resumo do fechamento", () => {
     expect(attendancePayoutText(dto({ lines: [line(), line({ key: "2" })], total: "60" }))).toBe("2 pessoas recebem — 60 de Buffunfa criada no fechamento.");
     expect(attendancePayoutText(dto({ lines: [line({ skip: "below_presence", amount: "0" })], total: "0" }))).toContain("Ninguém bateu os 90%");
     expect(attendancePayoutText(dto({ measured: false, total: "0" }))).toContain("não foi medida");
+  });
+
+  it("depois de pago, o resumo fala do que saiu (recibo), no pretérito", () => {
+    expect(attendancePayoutText(dto({ paidAt: "2026-03-01T22:00:00.000Z" }))).toBe("1 pessoa recebeu — 30 de Buffunfa criada no fechamento.");
+    expect(attendancePayoutText(dto({ paidAt: "2026-03-01T22:00:00.000Z", lines: [line(), line({ key: "2" })], total: "60" }))).toBe(
+      "2 pessoas receberam — 60 de Buffunfa criada no fechamento.",
+    );
   });
 });
 
