@@ -96,8 +96,12 @@ export {
 export { addUserNote, listUserNotes, type AddUserNoteInput, type UserNote } from "./user-notes-repo.js";
 export {
   decideNickRequest,
+  correctGameNick,
   getNickRequest,
   getNickRequestEmbedData,
+  latestNickRequestId,
+  listGameNicksToCheck,
+  type GameNickCorrection,
   getNickStatus,
   listPendingNickRequests,
   requestNick,
