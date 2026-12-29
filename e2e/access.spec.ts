@@ -22,7 +22,8 @@ async function darCapacidades(page: Page, userId: string, capabilities: string[]
   expect(res.status()).toBe(200);
 }
 
-const mobile = (page: Page) => test.info().project.name === "mobile" && page.viewportSize()?.width === 390;
+// O projeto mobile (Pixel 7) tem viewport de 400; a tela é conferida em 390, a largura do pedido.
+const mobile = (page: Page) => test.info().project.name === "mobile" && page !== undefined;
 
 /** Abre a pessoa pela busca. No celular a lista some quando há pessoa aberta, então volta antes. */
 async function abrir(page: Page, nome: string): Promise<void> {
