@@ -24,6 +24,7 @@ import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
 import { RolePrizeEditor } from "@/components/EventBuffunfa";
+import { InviteCopyBar, InviteCopyButton, InviteCopyProvider, NickCopy, NoNickNote } from "@/components/invite-copy";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
 import {
   AddSignupButton,
@@ -63,6 +64,7 @@ import {
   canTransferOwner,
   eventFill,
   groupEvents,
+  gameNickOf,
   nickOf,
   roleViews,
   type EventBoard,
@@ -488,7 +490,9 @@ function EventDetail({
   }
 
   const rosterPanel = (
-    <>
+    <InviteCopyProvider eventId={event.id}>
+      <>
+        <InviteCopyBar />
       {roster.loading && (
         <div className="p-4">
           <Skeleton className="h-24 w-full" aria-label="Carregando inscritos…" />
@@ -544,7 +548,8 @@ function EventDetail({
           )}
         </div>
       )}
-    </>
+      </>
+    </InviteCopyProvider>
   );
 
   return (
@@ -825,6 +830,7 @@ function RoleRoster({
         key={signup.id}
         signup={signup}
         nick={nickOf(signup.userId, members)}
+        gameNick={gameNickOf(signup.userId, members)}
         isOwner={signup.userId === ownerUserId}
         roles={roles}
         busy={running.busy(signup.userId)}
@@ -893,6 +899,7 @@ function SignupRow({
   onTransfer: (signup: EventSignupDto) => Promise<void>;
 }) {
   const nick = nickOf(signup.userId, members);
+  const gameNick = gameNickOf(signup.userId, members);
   /**
    * Destinos do caller (TASK-063). Confirmado só vê as outras roles — mandar para a role onde já está
    * seria um clique sem efeito. Quem está na espera vê **todas**, inclusive a sua própria: devolver
@@ -902,10 +909,13 @@ function SignupRow({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span className="min-w-0 flex-1 truncate text-sm">
+      <span className="min-w-0 flex-1 text-sm">
         {signup.status === "waitlist" && <span className="num mr-1.5 text-muted-foreground">{signup.position}º</span>}
-        {nick}
+        <NickCopy nick={nick} gameNick={gameNick} />
         {isOwner && <Crown className="ml-1.5 inline size-3.5 text-muted-foreground" aria-label="caller do evento" />}
+      </span>
+      <span className="flex items-center gap-1.5">
+        {gameNick ? <InviteCopyButton userId={signup.userId} gameNick={gameNick} /> : <NoNickNote />}
       </span>
       {canMove && (
         <span className="flex flex-wrap items-center gap-1">
