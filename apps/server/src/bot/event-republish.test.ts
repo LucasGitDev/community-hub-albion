@@ -121,7 +121,8 @@ const buttonClick = (discordId: string) =>
 const answer = (i: { editReply: { mock: { calls: unknown[][] } } }) => (i.editReply.mock.calls.at(-1)?.[0] as { content: string } | undefined)?.content;
 
 const field = (payload: MessagePayload | undefined, prefix: string) => payload?.embeds[0]!.fields.find((f) => f.name.startsWith(prefix))?.value;
-const buttons = (payload: MessagePayload | undefined) => payload?.components.flatMap((row) => row.components) ?? [];
+/** Botões da mensagem. Os de link (TASK-110) não têm `custom_id`; estes testes só leem botões de ação. */
+const buttons = (payload: MessagePayload | undefined) => (payload?.components.flatMap((row) => row.components) ?? []) as { label: string; custom_id: string; disabled?: boolean }[];
 /** Parâmetros que o Necord tira do custom id do botão que está **na mensagem**. */
 function params(payload: MessagePayload, label: string, pattern: string): Record<string, string> {
   const customId = buttons(payload).find((b) => b.label.startsWith(label))!.custom_id;

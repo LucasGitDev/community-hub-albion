@@ -12,7 +12,7 @@ import { NickSyncRetryService } from "./nick-sync-retry.service.js";
 import { NICK_SYNC_RETRIER } from "../members/nick-sync-retrier.token.js";
 import { DiscordMemberImportService } from "../members/discord-member-import.service.js";
 import { MEMBER_IMPORTER } from "../members/member-importer.token.js";
-import { EventEmbedService } from "./event-embed.service.js";
+import { EVENT_PAGE_PUBLIC_URL, EventEmbedService } from "./event-embed.service.js";
 import { SettingsChangeSyncService } from "./settings-change-sync.service.js";
 import { EventSignupInteractions } from "./event-signup.interactions.js";
 import { DISCORD_EVENT_CATEGORY_ID, DISCORD_WAITING_VOICE_CHANNEL_ID, DiscordJsEventVoiceGateway, EVENT_VOICE_GATEWAY } from "./event-voice.gateway.js";
@@ -137,6 +137,7 @@ export class BotModule {
         // TASK-022: embed de inscrição do evento com botão por role e lista de espera.
         settingPort(DISCORD_EVENTS_CHANNEL_ID, "DISCORD_EVENTS_CHANNEL_ID"),
         { provide: EVENTS_CHANNEL_GATEWAY, useClass: DiscordJsEventsChannelGateway },
+        { provide: EVENT_PAGE_PUBLIC_URL, useValue: env.PUBLIC_URL ?? null },
         EventEmbedService,
         EventSignupInteractions,
         // TASK-024: canal de voz por evento (start cria e arrasta; finish devolve e apaga) + /evento iniciar|encerrar.

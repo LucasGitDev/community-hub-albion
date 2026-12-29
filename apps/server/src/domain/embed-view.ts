@@ -12,25 +12,41 @@ export interface EmbedField {
 
 export type EmbedButtonStyle = "primary" | "secondary" | "success" | "danger";
 
-export interface EmbedButton {
+/** Botão que dispara uma interação (o bot recebe o clique pelo `customId`). */
+export interface EmbedActionButton {
   customId: string;
   label: string;
   style: EmbedButtonStyle;
   /** Botão visível mas sem clique (ex.: inscrição fechada). */
   disabled?: boolean;
+  url?: never;
 }
+
+/** Botão de link: abre a `url` no navegador e não passa pelo bot (TASK-110, página do evento). */
+export interface EmbedLinkButton {
+  url: string;
+  label: string;
+  customId?: never;
+  style?: never;
+  disabled?: never;
+}
+
+export type EmbedButton = EmbedActionButton | EmbedLinkButton;
 
 export interface EmbedView {
   title: string;
+  /** Quando existe, o título vira link (o Discord aceita `url` no embed). */
+  titleUrl?: string;
   description?: string;
   color: number;
   fields: EmbedField[];
   buttons: EmbedButton[];
 }
 
-/** Limites do Discord: 5 botões por linha, 5 linhas por mensagem. */
+/** Limites do Discord: 5 botões por linha, 5 linhas por mensagem (25 no total). */
 const BUTTONS_PER_ROW = 5;
 const MAX_BUTTON_ROWS = 5;
+export const MAX_MESSAGE_BUTTONS = BUTTONS_PER_ROW * MAX_BUTTON_ROWS;
 
 /** Quebra os botões em linhas e descarta o que não cabe (o embed continua legível em vez de a mensagem ser recusada). */
 export function buttonRows(buttons: readonly EmbedButton[]): EmbedButton[][] {

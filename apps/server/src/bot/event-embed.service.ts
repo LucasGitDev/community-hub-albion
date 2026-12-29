@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import {
   deleteEventPublication,
   findEventPublication,
@@ -16,13 +16,16 @@ import { formatEventCode, type EventDto, type EventStatus } from "@albion-hub/sh
 import { DB_HANDLE } from "../db/db.module.js";
 import { describeDiscordError, describeEventCopyError } from "../domain/discord-errors.js";
 import type { EmbedView } from "../domain/embed-view.js";
-import { buildEventEmbed, type EventEmbedMember, type EventEmbedRole } from "../domain/event-embed.js";
+import { buildEventEmbed, eventPageUrl, type EventEmbedMember, type EventEmbedRole } from "../domain/event-embed.js";
 import { isRepublishable } from "../domain/event-voice.js";
 import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.js";
 import { EventSignupsService } from "../events/event-signups.service.js";
 import { EventsService } from "../events/events.service.js";
 import { loadTimelinePeople, publishAfterCommit } from "../timeline/timeline-people.js";
 import { EVENTS_CHANNEL_GATEWAY, type EventsChannelGateway } from "./events-channel.gateway.js";
+
+/** `PUBLIC_URL` do painel: a página do evento sai da mensagem só com ela em https (TASK-110). */
+export const EVENT_PAGE_PUBLIC_URL = Symbol("EVENT_PAGE_PUBLIC_URL");
 
 const UNKNOWN_CHANNEL = 10003;
 const UNKNOWN_MESSAGE = 10008;
@@ -65,6 +68,7 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
     @Inject(EVENTS_CHANNEL_GATEWAY) private readonly gateway: EventsChannelGateway,
     @Inject(TIMELINE_PUBLISHER) private readonly timeline: TimelinePublisher,
+    @Optional() @Inject(EVENT_PAGE_PUBLIC_URL) private readonly publicUrl: string | null = null,
   ) {}
 
   onModuleInit(): void {
@@ -179,6 +183,7 @@ export class EventEmbedService implements OnModuleInit, OnModuleDestroy {
       roles: rolesWithMembers(event, members),
       cancelReason: event.cancelReason,
       entryFee: BigInt(event.entryFee),
+      pageUrl: eventPageUrl(this.publicUrl, event.id),
     });
     return { event, view };
   }
