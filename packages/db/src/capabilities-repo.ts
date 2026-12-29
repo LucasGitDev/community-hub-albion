@@ -1,5 +1,5 @@
 import { CAPABILITY_BY_NAME, CAPABILITY_SETS, type Role } from "@albion-hub/shared";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { lockUsersForModeration } from "./bans-repo.js";
 import type { BlacklistTx } from "./blacklist-repo.js";
@@ -46,8 +46,20 @@ export async function readCapabilityNames(db: Reader, userId: string): Promise<s
 
 /** Papéis e capacidades de uma pessoa. O único jeito de saber o que alguém pode, fora do CASL montado. */
 export async function loadAccess(db: Reader, userId: string): Promise<Access> {
-  const roles = await readRoles(db, userId);
-  const capabilities = await readCapabilityNames(db, userId);
+  // Uma consulta só, que funciona dentro de transação e fora dela: papéis e capacidades juntos.
+  const rows = await db.execute<{ kind: "role" | "capability"; value: string }>(sql`
+    select 'role' as kind, role::text as value from user_roles where user_id = ${userId}
+    union all
+    select 'capability' as kind, capability as value from user_capabilities where user_id = ${userId}`);
+  const order = roleEnum.enumValues;
+  const roles = rows
+    .filter((r) => r.kind === "role")
+    .map((r) => r.value as Role)
+    .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const capabilities = rows
+    .filter((r) => r.kind === "capability")
+    .map((r) => r.value)
+    .sort();
   return { roles, capabilities };
 }
 
