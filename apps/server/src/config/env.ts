@@ -42,15 +42,15 @@ const envSchema = z.object({
     .enum(["true", "false"], { error: "deve ser true ou false" })
     .default("true")
     .transform((value) => value === "true"),
-  // Cargo "Membro" concedido na primeira aprovação de nick (TASK-014, Q31). Obrigatório com o bot ligado.
+  // Cargo "Membro" concedido na primeira aprovação de nick (TASK-014, Q31). Semente do primeiro boot (TASK-122): a escolha vale em Configurações.
   DISCORD_MEMBER_ROLE_ID: settingSeed,
-  // Canal da staff onde o bot publica pedidos de nick com botões (TASK-015). Obrigatório com o bot ligado.
+  // Canal da staff onde o bot publica pedidos de nick com botões (TASK-015). Semente do primeiro boot (TASK-122): a escolha vale em Configurações.
   DISCORD_STAFF_CHANNEL_ID: settingSeed,
-  // Canal onde o bot publica o embed de inscrição dos eventos (TASK-022). Obrigatório com o bot ligado.
+  // Canal onde o bot publica o embed de inscrição dos eventos (TASK-022). Semente do primeiro boot (TASK-122): a escolha vale em Configurações.
   DISCORD_EVENTS_CHANNEL_ID: settingSeed,
-  // Canal de voz fixo "Aguardando Evento": o start só arrasta quem está aqui (TASK-024, Q28/Q29). Obrigatório com o bot ligado.
+  // Canal de voz fixo "Aguardando Evento": o start só arrasta quem está aqui (TASK-024, Q28/Q29). Semente do primeiro boot (TASK-122): a escolha vale em Configurações.
   DISCORD_WAITING_VOICE_CHANNEL_ID: settingSeed,
-  // Categoria onde o canal de voz de cada evento é criado no start e apagado no finish (TASK-024, Q28). Obrigatório com o bot ligado.
+  // Categoria onde o canal de voz de cada evento é criado no start e apagado no finish (TASK-024, Q28). Semente do primeiro boot (TASK-122): a escolha vale em Configurações.
   DISCORD_EVENT_CATEGORY_ID: settingSeed,
   /**
    * Canal #timeline só de admins (TASK-076, T6/T13). **Opcional** mesmo com o bot ligado: ausente ou vazio
