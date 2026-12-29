@@ -27,6 +27,7 @@ const role = (slotId: string, name: string, full: boolean): RoleView => ({
   waitlist: 0,
   free: full ? 0 : 2,
   full,
+  buffunfaValue: 0n,
   mine: null,
   myPosition: 0,
 });

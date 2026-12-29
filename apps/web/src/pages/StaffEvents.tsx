@@ -23,6 +23,7 @@ import * as api from "@/api/events";
 import { errorText } from "@/api/http";
 import { usePoll } from "@/api/use-poll";
 import { EventCode, EntryFeePill, EventArchivedNote, EventCancelledNote, EventMeta, EventStatusPill, FillMeter, Freshness, eventStatusText } from "@/components/events";
+import { RolePrizeEditor } from "@/components/EventBuffunfa";
 import { DraftBlocksArchiveNote, EventSettlement } from "@/components/EventSettlement";
 import {
   AddSignupButton,
@@ -57,6 +58,7 @@ import {
   canManageRoster,
   canReopenEvent,
   canSummonAbsentees,
+  canEditRolePrize,
   canSetEntryFee,
   canTransferOwner,
   eventFill,
@@ -382,6 +384,8 @@ function EventDetail({
   const [reopening, setReopening] = useState(false);
   const canChangeSchedule = canEditSchedule(event, ability);
   const canReopen = canReopenEvent(event, ability);
+  /** Prêmio por role antes de finalizar; finalizado já edita no acerto, então não aparece aqui duas vezes (TASK-090). */
+  const prizeEditable = canEditRolePrize(event, ability) && event.status !== "finished";
 
   /**
    * Com o evento em andamento, quem edita a lista ganha menu por pessoa, "Dar vaga" na espera e a adição
@@ -498,6 +502,11 @@ function EventDetail({
 
       {roster.data && (
         <div className="divide-y">
+          {prizeEditable && (
+            <div className="px-4 py-3">
+              <RolePrizeEditor event={event} onChanged={refreshAll} />
+            </div>
+          )}
           {runningControls && (
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <h3 className="text-sm font-medium">Inscritos</h3>
