@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Ban, Check, CircleCheck, Clock, Loader2, RefreshCw, ShieldCheck, TriangleAlert, X } from "lucide-react";
-import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, BAN_ROLE_PENDING_REASON, validateBanReason, type BanRoleRemovalView, type BanRoleView } from "@albion-hub/shared";
+import { BAN_EFFECTS, BAN_NON_EFFECTS, BAN_REASON_MAX_LENGTH, BAN_ROLE_PENDING_REASON, BLACKLIST_LIMITS, validateBanReason, type BanBlacklistView, type BanRoleRemovalView, type BanRoleView } from "@albion-hub/shared";
 import { banMember, fetchBanState, retryBanRoles, unbanMember, type AdminMember } from "@/api/members";
 import { errorText } from "@/api/http";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
   unbanRolesText,
 } from "@/lib/ban-roles";
 import { formatDateTime } from "@/lib/format";
+import { banBlacklistCopy, counterState } from "@/lib/blacklist";
 
 /**
  * Banir e desbanir jogador (TASK-050), com o resultado da remoção de cargos no Discord (TASK-113).
@@ -42,6 +43,8 @@ interface Notice {
   view: BanRoleRemovalView | null;
   removedRoles: BanRoleView[];
   hadStoredRoles: boolean;
+  /** Só no resultado de banir: o que a blacklist fez e o texto do mural que a staff escreveu (vazio = nenhum). */
+  blacklist?: { view: BanBlacklistView; publicText: string | null } | null;
 }
 type NoticeInput = Omit<Notice, "memberId" | "id">;
 
@@ -118,8 +121,8 @@ export function MemberBanDialog({
           ) : member.ban ? (
             <BannedBody key={member.id} member={member} ban={member.ban} notice={current} onNotice={publish} onBanUpdated={onBanUpdated} onUnbanned={onUnbanned} onClose={close} onBusy={setBusy} />
           ) : (
-            <BanForm key={member.id} member={member} onClose={close} onBusy={setBusy} onBanned={(ban, view) => {
-              publish({ kind: "ban", view, removedRoles: [], hadStoredRoles: false });
+            <BanForm key={member.id} member={member} onClose={close} onBusy={setBusy} onBanned={(ban, view, blacklist, publicText) => {
+              publish({ kind: "ban", view, removedRoles: [], hadStoredRoles: false, blacklist: { view: blacklist, publicText } });
               onBanUpdated(ban);
             }} />
           ))}
@@ -170,26 +173,41 @@ const TARGET = "h-auto min-h-11 py-2 whitespace-normal text-center break-words s
 // O título do componente comum reserva folga para o X; este diálogo não tem X, então a folga some (alinha com o texto).
 const TITLE = "flex items-start gap-2 px-0 text-left sm:pr-0 [overflow-wrap:anywhere]";
 
-function BanForm({ member, onClose, onBanned, onBusy }: { member: AdminMember; onClose: () => void; onBanned: (ban: Ban, view: BanRoleRemovalView) => void; onBusy: (busy: boolean) => void }) {
+function BanForm({
+  member,
+  onClose,
+  onBanned,
+  onBusy,
+}: {
+  member: AdminMember;
+  onClose: () => void;
+  onBanned: (ban: Ban, view: BanRoleRemovalView, blacklist: BanBlacklistView, publicText: string | null) => void;
+  onBusy: (busy: boolean) => void;
+}) {
   const [reason, setReason] = useState("");
+  // Texto do mural: vazio por padrão e nunca copiado do motivo (BL7). O motivo é a nota interna.
+  const [publicText, setPublicText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorNote | null>(null);
   const reasonId = useId();
+  const publicTextId = useId();
   const name = memberName(member);
   const check = validateBanReason(reason);
   // Só reclama depois que a pessoa começou a escrever: erro em campo vazio recém-aberto é ruído.
   const fieldError = reason.trim() && !check.ok ? check.error : null;
+  const mural = counterState(publicText.length, BLACKLIST_LIMITS.publicText);
 
   async function submit() {
     if (!check.ok) return;
     setBusy(true);
     onBusy(true);
     setError(null);
+    const text = publicText.trim() || null;
     try {
-      const { ban, roleRemoval } = await banMember(member.id, check.reason);
+      const { ban, roleRemoval, blacklist } = await banMember(member.id, check.reason, text);
       // Gravado: o formulário sai da tela, e o diálogo precisa de novo poder de fechar.
       onBusy(false);
-      onBanned({ bannedAt: ban.bannedAt, reason: ban.banReason, byName: ban.bannedByName, roles: roleRemoval.roles }, roleRemoval);
+      onBanned({ bannedAt: ban.bannedAt, reason: ban.banReason, byName: ban.bannedByName, roles: roleRemoval.roles }, roleRemoval, blacklist, text);
     } catch (e) {
       // Recusa de banco: nada foi gravado, então o formulário continua preenchido e o erro recebe o foco.
       setError({ text: errorText(e, "Não foi possível banir esse membro"), id: nextId() });
@@ -216,7 +234,7 @@ function BanForm({ member, onClose, onBanned, onBusy }: { member: AdminMember; o
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor={reasonId}>Motivo do banimento</Label>
+        <Label htmlFor={reasonId}>Motivo do banimento (nota interna)</Label>
         <Textarea
           id={reasonId}
           data-initial-focus
@@ -230,7 +248,25 @@ function BanForm({ member, onClose, onBanned, onBusy }: { member: AdminMember; o
           aria-invalid={fieldError !== null}
         />
         <p id={`${reasonId}-help`} className={fieldError ? "text-xs text-destructive" : "text-xs text-muted-foreground"} role={fieldError ? "alert" : undefined}>
-          {fieldError ?? "Obrigatório. Fica no histórico do membro e é o que a staff vai ler daqui a três meses."}
+          {fieldError ?? "Obrigatório. Só a staff vê: fica no histórico do membro e na nota da blacklist, nunca no mural."}
+        </p>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor={publicTextId}>Texto do mural (opcional)</Label>
+        <Textarea
+          id={publicTextId}
+          value={publicText}
+          onChange={(e) => setPublicText(e.target.value)}
+          maxLength={BLACKLIST_LIMITS.publicText}
+          rows={2}
+          disabled={busy}
+          placeholder="Vazio: a pessoa entra na blacklist sem texto no mural."
+          aria-describedby={`${publicTextId}-help`}
+        />
+        <p id={`${publicTextId}-help`} className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
+          <span>Outras pessoas veem este texto no mural quando ele estiver ligado. O mural ainda não está ligado.</span>
+          <span className={`num shrink-0 ${mural.state === "over" ? "text-destructive" : ""}`}>{mural.text}</span>
         </p>
       </div>
 
@@ -364,6 +400,7 @@ function BannedBody({
     // Resultado de banir: relatório só quando algo ficou de fora, e "Tentar de novo" ou "Atualizar" conforme o caso.
     return (
       <>
+        {notice?.blacklist && <BlacklistReport view={notice.blacklist.view} publicText={notice.blacklist.publicText} />}
         {copy && (
           <Announce key={notice?.id} tone={copy.tone}>
             <DialogHeader className="text-left">
@@ -464,6 +501,44 @@ function BannedBody({
 }
 
 const splitRemoved = (roles: readonly BanRoleView[]) => roles.filter((r) => r.status === "removed").length;
+
+/**
+ * O que o banimento fez com a blacklist (BL2). Diz o que entrou, o que ficou de fora e por quê. O mural ainda não
+ * existe nesta versão: o texto é guardado, mas não se promete que já apareceu em canal nenhum.
+ */
+function BlacklistReport({ view, publicText }: { view: BanBlacklistView; publicText: string | null }) {
+  const copy = banBlacklistCopy(view);
+  return (
+    <section aria-labelledby="ban-blacklist-title" className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
+      <div className="flex items-start gap-2">
+        {copy.tone === "success" ? <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />}
+        <div className="min-w-0">
+          <h3 id="ban-blacklist-title" className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Blacklist
+          </h3>
+          <p className="font-semibold">{copy.title}</p>
+          <p className="text-muted-foreground">{copy.body}</p>
+        </div>
+      </div>
+      {view.leftOut.length > 0 && (
+        <div className="space-y-1.5 pl-6">
+          <p className="font-medium">Ficou de fora</p>
+          <p className="text-xs text-muted-foreground">Cada item já estava em outra entrada da blacklist, ou a entrada já tinha outro texto do mural. Nada foi sobrescrito.</p>
+          <ul className="list-inside list-disc text-xs break-words [overflow-wrap:anywhere]">
+            {view.leftOut.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {publicText && view.action !== "none" && (
+        <p className="pl-6 text-xs text-muted-foreground">
+          Texto do mural guardado: "{publicText}". O mural ainda não está ligado: o texto aparece no canal quando ele estiver ligado.
+        </p>
+      )}
+    </section>
+  );
+}
 
 /** Depois de desbanir: o que saiu, para devolver à mão. Sem cargo guardado, o texto diz isso em vez de mostrar lista vazia. */
 function UnbanDone({ member, notice, onClose }: { member: AdminMember; notice: Notice; onClose: () => void }) {

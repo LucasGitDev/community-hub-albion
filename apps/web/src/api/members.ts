@@ -1,4 +1,4 @@
-import type { BanRoleRemovalView, BanRoleView, MemberFilter, Role } from "@albion-hub/shared";
+import type { BanBlacklistView, BanRoleRemovalView, BanRoleView, MemberFilter, Role } from "@albion-hub/shared";
 import { api } from "./http";
 
 /** Lista de membros do admin (TASK-043) e disparo do import do Discord (TASK-042). */
@@ -72,9 +72,13 @@ export interface BanResponse {
   ban: { bannedAt: string; banReason: string; bannedByName: string | null };
   /** Resultado da remoção de cargos (TASK-113). Falha do Discord não vira erro: o banimento já vale. */
   roleRemoval: BanRoleRemovalView;
+  /** O que o banimento fez com a blacklist (TASK-114.01, BL2): criou, completou ou não entrou, e o que ficou de fora. */
+  blacklist: BanBlacklistView;
 }
 
-export const banMember = (userId: string, reason: string): Promise<BanResponse> => api(`/api/admin/members/${userId}/ban`, { method: "POST", body: JSON.stringify({ reason }) });
+/** `publicText` é o texto do mural, opcional (BL7). O motivo vai como nota interna e nunca vira mural sozinho. */
+export const banMember = (userId: string, reason: string, publicText: string | null): Promise<BanResponse> =>
+  api(`/api/admin/members/${userId}/ban`, { method: "POST", body: JSON.stringify({ reason, publicText }) });
 
 /** Tenta de novo tirar os cargos de um banido (TASK-113). Só repete o que não saiu; o que saiu não volta a ser tentado. */
 export const retryBanRoles = (userId: string): Promise<{ roleRemoval: BanRoleRemovalView }> => api(`/api/admin/members/${userId}/ban/roles/retry`, { method: "POST" });
