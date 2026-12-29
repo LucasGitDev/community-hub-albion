@@ -12,6 +12,8 @@ export interface UserWithRoles {
   displayName: string | null;
   avatar: string | null;
   roles: Role[];
+  /** Capacidades gravadas (TASK-052.03): a tela Acessos e o resumo de acesso leem daqui. Ordem estável. */
+  capabilities: string[];
 }
 
 /** Usuários com papéis (gestão de papéis, TASK-011). Ordem: nome exibido. */
@@ -28,10 +30,14 @@ export async function listUsersWithRoles(db: Database): Promise<UserWithRoles[]>
     .from(users)
     .leftJoin(userRoles, eq(userRoles.userId, users.id))
     .orderBy(asc(users.discordUsername));
+  // Capacidades de todas as pessoas numa consulta só, agrupadas em memória: nada de uma consulta por pessoa.
+  const capRows = await db.select({ userId: userCapabilities.userId, capability: userCapabilities.capability }).from(userCapabilities).orderBy(asc(userCapabilities.capability));
+  const capsByUser = new Map<string, string[]>();
+  for (const { userId, capability } of capRows) capsByUser.set(userId, [...(capsByUser.get(userId) ?? []), capability]);
   const order = roleEnum.enumValues;
   const byId = new Map<string, UserWithRoles>();
   for (const { role, ...user } of rows) {
-    const entry = byId.get(user.id) ?? { ...user, roles: [] };
+    const entry = byId.get(user.id) ?? { ...user, roles: [], capabilities: capsByUser.get(user.id) ?? [] };
     if (role) entry.roles.push(role);
     byId.set(user.id, entry);
   }

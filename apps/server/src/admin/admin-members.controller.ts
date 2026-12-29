@@ -17,6 +17,8 @@ interface AdminMemberDto {
   gameNick: string | null;
   guildTag: string | null;
   roles: string[];
+  /** Capacidades gravadas (TASK-052.03): base do resumo de acesso ("Staff, ajustado", "N permissões"). */
+  capabilities: string[];
   /** Alvo protegido de banir e desbanir (TASK-052.02, PF9): admin ou capacidade fora do conjunto Caller. */
   protected: boolean;
   createdAt: string;
