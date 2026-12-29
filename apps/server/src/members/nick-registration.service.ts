@@ -1,11 +1,10 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { getNickStatus, type DbHandle, type DiscordProfile, type NickRequest, type NickStatus } from "@albion-hub/db";
-import { sameNick, validateNick } from "@albion-hub/shared";
+import { officialNick, sameNick, validateNick } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
-import type { AlbionPlayerLookup } from "../domain/albion-lookup.js";
 import type { RegisterNickOutcome } from "../domain/register-nick.js";
 import { AccountService } from "./account.service.js";
-import { ALBION_PLAYER_LOOKUP } from "./albion-lookup.token.js";
+import { OfficialNickService } from "./official-nick.service.js";
 import { NickRequestService } from "./nick-request.service.js";
 
 export type NickRegistrationResult =
@@ -38,7 +37,7 @@ export function toRegisterOutcome(result: NickRegistrationResult): RegisterNickO
 export class NickRegistrationService {
   constructor(
     @Inject(DB_HANDLE) private readonly handle: DbHandle,
-    @Inject(ALBION_PLAYER_LOOKUP) private readonly albion: AlbionPlayerLookup,
+    @Inject(OfficialNickService) private readonly official: OfficialNickService,
     @Inject(NickRequestService) private readonly requests: NickRequestService,
     @Inject(AccountService) private readonly accounts: AccountService,
   ) {}
@@ -62,11 +61,11 @@ export class NickRegistrationService {
   }
 
   private async registerValid(userId: string, nick: string): Promise<NickRegistrationResult> {
+    // Consulta com prazo de 3 s antes de gravar (TASK-118): achou, grava a grafia do jogo; senão, o digitado.
+    const result = await this.official.lookupWithin(nick);
     const status = await getNickStatus(this.handle.db, userId);
     if (status.gameNick && sameNick(status.gameNick, nick)) return { kind: "same_nick", gameNick: status.gameNick };
-    const { request, created } = await this.requests.request(userId, nick);
-    // Pré-aquece o cache da consulta Albion pra fila/embed da staff (TASK-016). Sem await: nunca atrasa nem derruba o pedido.
-    this.albion.lookup(request.nick).catch(() => undefined);
+    const { request, created } = await this.requests.request(userId, result ? officialNick(nick, result) : nick);
     return { kind: "requested", created, request, status };
   }
 }

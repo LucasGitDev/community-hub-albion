@@ -76,10 +76,12 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
     return req.send(body as object);
   };
 
-  it("API Albion travada não atrasa o pedido de nick; consulta é disparada em segundo plano (TASK-016 AC#2)", async () => {
+  it("API Albion travada atrasa o pedido no máximo 3 s e não o derruba (TASK-118, item 2; TASK-016 AC#2)", async () => {
     const { cookie } = await member("600000000000000077");
-    const res = await post(cookie, { nick: "SemEspera" }).timeout(2_000);
+    const started = Date.now();
+    const res = await post(cookie, { nick: "SemEspera" }).timeout(5_000);
     expect(res.status).toBe(201);
+    expect(Date.now() - started).toBeLessThan(4_000);
     expect(albionCalls).toContain("SemEspera");
   });
 
