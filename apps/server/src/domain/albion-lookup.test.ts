@@ -19,6 +19,17 @@ describe("FetchAlbionPlayerLookup (TASK-016, Q14/Q15)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("região escolhida em Configurações liga a consulta na hora, sem reiniciar (TASK-122)", async () => {
+    let region: "americas" | null = null;
+    const fetchMock = vi.fn(async () => players({ Id: "p1", Name: "MeuNick", GuildName: "G" }));
+    const lookup = new FetchAlbionPlayerLookup({ region: () => region, fetch: fetchMock as unknown as typeof fetch, now: () => NOW });
+    expect(await lookup.lookup("meunick")).toEqual({ status: "disabled" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    region = "americas";
+    expect((await lookup.lookup("meunick")).status).toBe("found");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("found com id, grafia do jogo e guilda; URL da região com nick codificado", async () => {
     const { lookup, fetchMock } = make(async () => players({ Id: "p1", Name: "MeuNick", GuildName: "Guilda X" }));
     expect(await lookup.lookup("meunick")).toEqual({
