@@ -75,6 +75,15 @@ export {
   type RemoveEntryResult,
 } from "./blacklist-repo.js";
 export {
+  BLACKLIST_ALERT_WINDOW_MS,
+  findAlertPersonByDiscordId,
+  findAlertPersonByUserId,
+  releaseBlacklistAlert,
+  reserveBlacklistAlert,
+  type AlertPersonRow,
+  type BlacklistAlertKind,
+} from "./blacklist-alerts-repo.js";
+export {
   BAN_ROLE_PENDING_REASON,
   listBanRolesOfEpisode,
   listCurrentBanRoles,
