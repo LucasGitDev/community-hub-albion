@@ -1,9 +1,10 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
-import { blacklistCreateBodySchema, blacklistEditBodySchema, UUID_PATTERN, type AppAbility, type BlacklistEntryView } from "@albion-hub/shared";
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { blacklistCreateBodySchema, blacklistEditBodySchema, UUID_PATTERN, type AppAbility, type BlacklistEntryView, type BlacklistMuralStatusView } from "@albion-hub/shared";
 import { Authorize, CurrentAuth } from "../auth/authorize.js";
 import { SameOriginGuard } from "../auth/same-origin.guard.js";
 import type { AuthContext } from "../auth/session.service.js";
 import { BlacklistService, type ConflictDetail } from "../blacklist/blacklist.service.js";
+import { BLACKLIST_MURAL, type BlacklistMuralSource } from "../blacklist/blacklist-mural.token.js";
 
 /** Contexto autenticado com a regra CASL do pedido (o guard põe `ability`). */
 type AuthorizedAuth = AuthContext & { ability: AppAbility };
@@ -22,7 +23,20 @@ const MAX_LIMIT = 100;
  */
 @Controller("admin/blacklist")
 export class BlacklistController {
-  constructor(private readonly blacklist: BlacklistService) {}
+  constructor(
+    private readonly blacklist: BlacklistService,
+    @Inject(BLACKLIST_MURAL) private readonly mural: BlacklistMuralSource,
+  ) {}
+
+  /**
+   * Situação do mural no Discord (TASK-114.03): ligado, desligado com o motivo, ou com erro em frase. Declarada antes de
+   * `:id` de propósito: senão o Nest casaria `mural` como id de entrada. Mesma autorização da leitura da lista.
+   */
+  @Get("mural")
+  @Authorize("read", "Blacklist")
+  muralStatus(): { mural: BlacklistMuralStatusView } {
+    return { mural: this.mural.status() };
+  }
 
   /** Lista paginada. `q` busca por nome ou por qualquer identificador; `status` escolhe ativas, tiradas ou todas. */
   @Get()
