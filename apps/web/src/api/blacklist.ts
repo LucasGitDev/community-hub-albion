@@ -1,4 +1,4 @@
-import type { BlacklistEntryView, BlacklistIdentifierKind } from "@albion-hub/shared";
+import type { BlacklistEntryView, BlacklistIdentifierKind, BlacklistMuralStatusView } from "@albion-hub/shared";
 
 /**
  * Blacklist de pessoas no painel (TASK-114.02). Chamadas à API de `/api/admin/blacklist` (TASK-114.01). O erro guarda
@@ -72,6 +72,9 @@ export function fetchBlacklistPage(key: string, options: { cursor?: string | nul
 }
 
 export const fetchBlacklistEntry = (id: string): Promise<{ entry: BlacklistEntryView }> => request(`/api/admin/blacklist/${id}`);
+
+/** Situação do mural no Discord (TASK-114.03). */
+export const fetchBlacklistMural = (): Promise<{ mural: BlacklistMuralStatusView }> => request("/api/admin/blacklist/mural");
 
 export const createBlacklistEntry = (body: BlacklistCreateInput): Promise<{ entry: BlacklistEntryView }> =>
   request("/api/admin/blacklist", { method: "POST", body: JSON.stringify(body) });

@@ -6,7 +6,8 @@ import { BlacklistApiError, fetchBlacklistEntry, removeBlacklistEntry } from "@/
 import { errorText } from "@/api/http";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { identifierLabel } from "@/lib/blacklist";
+import { identifierLabel, muralRemoveHint } from "@/lib/blacklist";
+import { useBlacklistMural } from "@/lib/use-blacklist-mural";
 
 /**
  * Tirar uma entrada da blacklist (TASK-114.02, BL8). Confirma o que vai acontecer: a entrada sai da lista e fica no
@@ -28,6 +29,7 @@ export function BlacklistRemoveDialog({
   /** Outra pessoa já tirou esta entrada: fecha e atualiza a lista. */
   onAlreadyRemoved: () => void;
 }) {
+  const muralStatus = useBlacklistMural();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; id: number; kind: "error" | "removed" | "banned" } | null>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -88,7 +90,7 @@ export function BlacklistRemoveDialog({
             <li>
               {ids.length === 1 ? "1 identificador deixa" : `${ids.length} identificadores deixam`} de casar com a pessoa
             </li>
-            {muralText !== "" && <li>O texto do mural. Ele ainda não está ligado, então nada foi publicado.</li>}
+            {muralText !== "" && <li>{muralRemoveHint(muralStatus)}</li>}
           </ul>
           {ids.length > 0 && (
             <p className="text-xs break-words [overflow-wrap:anywhere] text-muted-foreground">

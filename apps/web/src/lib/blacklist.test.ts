@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { formatDateTime } from "@/lib/format";
 import {
   banBlacklistCopy,
+  muralLine,
+  muralRemoveHint,
+  muralTextHint,
   withPendingIdentifier,
   counterState,
   draftFromEntry,
@@ -143,5 +147,44 @@ describe("withPendingIdentifier", () => {
   it("inválido ou repetido devolve erro e não inclui nada", () => {
     expect(withPendingIdentifier(draft, "discord_id", "a".repeat(201))).toEqual({ ok: false, error: expect.stringMatching(/muito longo/) });
     expect(withPendingIdentifier(draft, "common_nick", "outro")).toEqual({ ok: false, error: "Esse identificador já está na lista deste formulário." });
+  });
+});
+
+describe("frases que dependem da situação do mural (TASK-114.03)", () => {
+  const iso = "2026-12-28T12:00:00.000Z";
+  const hora = formatDateTime(iso);
+
+  it("sem situação carregada, nenhuma frase afirma ligado nem desligado", () => {
+    for (const text of [muralLine(null).text, muralTextHint(null), muralRemoveHint(null)]) {
+      expect(text).not.toContain("não está ligado");
+      expect(text).not.toContain("desligado");
+    }
+    expect(muralTextHint(null)).toContain("quando ele estiver ligado");
+  });
+
+  it("desligado: diz o motivo e que nada é publicado", () => {
+    const status = { state: "off" as const, reason: "Falta configurar o canal do mural na configuração do servidor." };
+    expect(muralLine(status)).toEqual({ tone: "neutral", text: `Mural desligado. ${status.reason}` });
+    expect(muralTextHint(status)).toContain("desligado");
+    expect(muralRemoveHint(status)).toContain("nada foi publicado");
+  });
+
+  it("ligado: nome, nicks do jogo e texto aparecem mesmo sem texto escrito", () => {
+    const status = { state: "ok" as const, syncedAt: iso, count: 3 };
+    expect(muralLine(status)).toEqual({ tone: "success", text: `Mural ligado: 3 pessoas no canal, sincronizado às ${hora}.` });
+    expect(muralTextHint(status)).toContain("o nome e os nicks do jogo, mesmo sem texto");
+  });
+
+  it("erro: mostra o motivo, a última tentativa e a última vez que deu certo", () => {
+    const line = muralLine({ state: "error", reason: "O bot não tem permissão no canal do mural.", lastAttemptAt: iso, lastOkAt: iso });
+    expect(line.tone).toBe("danger");
+    expect(line.text).toContain("O bot não tem permissão no canal do mural.");
+    expect(line.text).toContain(`Última tentativa às ${hora}`);
+    expect(line.text).toContain(`última sincronização que deu certo às ${hora}`);
+    expect(muralLine({ state: "error", reason: "x", lastAttemptAt: iso, lastOkAt: null }).text).toContain("nenhuma sincronização deu certo ainda");
+  });
+
+  it("pendente: não afirma ligado", () => {
+    expect(muralLine({ state: "pending" }).text).toContain("primeira sincronização ainda não terminou");
   });
 });

@@ -17,7 +17,9 @@ import {
   summarizeEdit,
   withPendingIdentifier,
   type BlacklistDraft,
+  muralTextHint,
 } from "@/lib/blacklist";
+import { useBlacklistMural } from "@/lib/use-blacklist-mural";
 
 /**
  * Cadastrar ou editar uma entrada da blacklist (TASK-114.02, BL7 e BL8). Dois campos de texto separados: o do
@@ -70,6 +72,7 @@ export function BlacklistEntryDialog({
   /** Conflito: a tela guarda o trabalho deste diálogo e abre a entrada que já tem o identificador. */
   onOpenExisting: (entryId: string, pending: BlacklistPending) => void;
 }) {
+  const muralStatus = useBlacklistMural();
   const entry = target.mode === "edit" ? target.entry : null;
   // Linha de base da edição: só os textos da entrada como estava. O que a staff mudou é comparado contra ela.
   const [baseline] = useState<BlacklistDraft>(() => (entry ? draftFromEntry(entry) : { displayName: "", publicText: "", internalNote: "", identifiers: [] }));
@@ -233,7 +236,7 @@ export function BlacklistEntryDialog({
               {muralChange.kind !== "unchanged" && (
                 <>
                   <Antes label="Texto do mural" before={muralChange.before ?? "Nenhum"} after={muralChange.after ?? "Nenhum"} />
-                  <p className="text-xs text-muted-foreground">Outras pessoas veem o texto do mural quando ele estiver ligado. O mural ainda não está ligado nesta versão.</p>
+                  <p className="text-xs text-muted-foreground">{muralTextHint(muralStatus)}</p>
                 </>
               )}
               {draft.internalNote.trim() !== baseline.internalNote.trim() && (
@@ -429,7 +432,7 @@ export function BlacklistEntryDialog({
                 aria-describedby={`${ids.publicText}-help`}
               />
               <p id={`${ids.publicText}-help`} className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
-                <span>Outras pessoas veem este texto no mural do Discord quando ele estiver ligado. Ainda não está ligado: nada foi publicado.</span>
+                <span>{muralTextHint(muralStatus)}</span>
                 <span className={`num shrink-0 ${mural.state === "over" ? "text-destructive" : ""}`}>{mural.text}</span>
               </p>
             </div>

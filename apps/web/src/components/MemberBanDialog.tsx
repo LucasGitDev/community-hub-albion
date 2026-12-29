@@ -19,7 +19,8 @@ import {
   unbanRolesText,
 } from "@/lib/ban-roles";
 import { formatDateTime } from "@/lib/format";
-import { banBlacklistCopy, counterState } from "@/lib/blacklist";
+import { banBlacklistCopy, counterState, muralTextHint } from "@/lib/blacklist";
+import { useBlacklistMural } from "@/lib/use-blacklist-mural";
 
 /**
  * Banir e desbanir jogador (TASK-050), com o resultado da remoção de cargos no Discord (TASK-113).
@@ -184,6 +185,7 @@ function BanForm({
   onBanned: (ban: Ban, view: BanRoleRemovalView, blacklist: BanBlacklistView, publicText: string | null) => void;
   onBusy: (busy: boolean) => void;
 }) {
+  const muralStatus = useBlacklistMural();
   const [reason, setReason] = useState("");
   // Texto do mural: vazio por padrão e nunca copiado do motivo (BL7). O motivo é a nota interna.
   const [publicText, setPublicText] = useState("");
@@ -265,7 +267,7 @@ function BanForm({
           aria-describedby={`${publicTextId}-help`}
         />
         <p id={`${publicTextId}-help`} className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
-          <span>Outras pessoas veem este texto no mural quando ele estiver ligado. O mural ainda não está ligado.</span>
+          <span>{muralTextHint(muralStatus)}</span>
           <span className={`num shrink-0 ${mural.state === "over" ? "text-destructive" : ""}`}>{mural.text}</span>
         </p>
       </div>
@@ -508,6 +510,7 @@ const splitRemoved = (roles: readonly BanRoleView[]) => roles.filter((r) => r.st
  * existe nesta versão: o texto é guardado, mas não se promete que já apareceu em canal nenhum.
  */
 function BlacklistReport({ view, publicText }: { view: BanBlacklistView; publicText: string | null }) {
+  const muralStatus = useBlacklistMural();
   const copy = banBlacklistCopy(view);
   return (
     <section aria-labelledby="ban-blacklist-title" className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
@@ -534,7 +537,7 @@ function BlacklistReport({ view, publicText }: { view: BanBlacklistView; publicT
       )}
       {publicText && view.action !== "none" && (
         <p className="pl-6 text-xs text-muted-foreground">
-          Texto do mural guardado: "{publicText}". O mural ainda não está ligado: o texto aparece no canal quando ele estiver ligado.
+          Texto do mural guardado: "{publicText}". {muralTextHint(muralStatus)}
         </p>
       )}
     </section>
