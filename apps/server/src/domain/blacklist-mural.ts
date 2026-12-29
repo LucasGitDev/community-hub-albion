@@ -96,13 +96,30 @@ function oneLine(raw: string): string {
 /** Data de entrada no fuso da guilda (América/São Paulo), dd/mm/aaaa. */
 const DAY = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" });
 
+/** Título de quem não tem nada do jogo para mostrar. */
+const NO_GAME_NAME = "Pessoa sem nick do jogo";
+
+/**
+ * Nome que pode ir ao mural. O banimento de quem não tem nick do jogo grava o @ ou o id do Discord como nome da entrada,
+ * e nenhum dos dois pode aparecer no canal: nesse caso entra o primeiro identificador do jogo, ou uma frase neutra.
+ */
+function muralName(entry: MuralEntryInput, game: readonly MuralIdentifier[]): string {
+  const name = oneLine(entry.displayName);
+  const bare = (value: string) => value.trim().replace(/^@+/, "").toLowerCase();
+  const fromDiscord =
+    name.startsWith("@") ||
+    /^\d{17,20}$/.test(name) ||
+    entry.identifiers.some((i) => (i.kind === "discord_id" || i.kind === "discord_handle") && bare(i.value) === bare(name));
+  return fromDiscord ? oneLine(game[0]?.value ?? NO_GAME_NAME) : name;
+}
+
 /** Conteúdo do embed de uma entrada. Função pura: mesma entrada, mesmo conteúdo, mesmo hash. */
 export function buildMuralContent(entry: MuralEntryInput): MuralContent {
-  const title = fitMural(oneLine(entry.displayName), MURAL_LIMITS.title);
+  const game = MURAL_KINDS.flatMap((kind) => entry.identifiers.filter((i) => i.kind === kind).map((i) => ({ kind, value: i.value })));
+  const title = fitMural(muralName(entry, game), MURAL_LIMITS.title);
   const text = entry.publicText?.trim() ? entry.publicText.trim() : null;
   const description = text ? fitMural(text, MURAL_LIMITS.description) : undefined;
 
-  const game = MURAL_KINDS.flatMap((kind) => entry.identifiers.filter((i) => i.kind === kind).map((i) => ({ kind, value: i.value })));
   const fields: MuralField[] = [];
   if (game.length > 0) {
     const lines = game.map((i) => `${KIND_LABEL[i.kind]}: ${oneLine(i.value)}`).join("\n");
