@@ -13,7 +13,7 @@ import { useCurrentUser } from "@/auth/AuthProvider";
 import { useWallet } from "@/api/WalletProvider";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
-import { submitNick, useMyNick, type MyNick, type MyNickState } from "@/nick/api";
+import { NickSubmitError, submitNick, useMyNick, type MyNick, type MyNickState } from "@/nick/api";
 import { DmNoticesPanel } from "@/notifications/DmNoticesPanel";
 
 /**
@@ -224,7 +224,7 @@ function NickSection({ state, reload, set }: { state: MyNickState; reload: () =>
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">A staff confere o nick do seu personagem antes de liberar sua entrada como membro.</p>
           <div className="mt-4">
-            <NickForm submitLabel="Enviar para aprovação" onSaved={set} autoFocus />
+            <NickForm submitLabel="Enviar para aprovação" referralRequired={state.data.referralRequired} onSaved={set} autoFocus />
           </div>
         </section>
       )}
@@ -309,6 +309,7 @@ function PendingRequest({ data, onSaved }: { data: MyNick; onSaved: (d: MyNick) 
           <NickForm
             initial={pending.nick}
             submitLabel="Atualizar solicitação"
+            referralRequired={data.referralRequired}
             autoFocus
             onCancel={() => setEditing(false)}
             onSaved={(d) => {
@@ -386,31 +387,41 @@ function NickForm({
   initial = "",
   submitLabel,
   autoFocus,
+  referralRequired = false,
   onCancel,
   onSaved,
 }: {
   initial?: string;
   submitLabel: string;
   autoFocus?: boolean;
+  /** Falta dizer quem indicou (TASK-123): o campo aparece só então. */
+  referralRequired?: boolean;
   onCancel?: () => void;
   onSaved: (d: MyNick) => void;
 }) {
   const id = useId();
+  const referrerId = useId();
   const [value, setValue] = useState(initial);
+  const [referrer, setReferrer] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [referrerError, setReferrerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     const parsed = validateNick(value);
     if (!parsed.ok) return setError(parsed.error);
+    const referrerNick = referrer.trim();
+    if (referralRequired && !referrerNick) return setReferrerError("Diga quem te indicou: digite o nick de quem te chamou para a guilda.");
     setSaving(true);
     try {
-      const data = await submitNick(parsed.nick);
+      const data = await submitNick(parsed.nick, referralRequired ? referrerNick : undefined);
       toast.success("Nick enviado pra staff", { description: `${parsed.nick} fica em análise até a aprovação.` });
       onSaved(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível enviar agora. Tente de novo.");
+      // Erro do campo de indicação aparece embaixo dele; o que foi digitado fica no lugar (nada se perde).
+      if (err instanceof NickSubmitError && err.field === "referrerNick") setReferrerError(err.message);
+      else setError(err instanceof Error ? err.message : "Não foi possível enviar agora. Tente de novo.");
     } finally {
       setSaving(false);
     }
@@ -437,10 +448,12 @@ function NickForm({
           aria-describedby={`${id}-help`}
           className="h-10 text-lg font-medium sm:flex-1"
         />
-        <Button type="submit" disabled={saving} className="h-10">
-          {saving ? "Enviando…" : submitLabel}
-        </Button>
-        {onCancel && (
+        {!referralRequired && (
+          <Button type="submit" disabled={saving} className="h-10">
+            {saving ? "Enviando…" : submitLabel}
+          </Button>
+        )}
+        {onCancel && !referralRequired && (
           <Button type="button" variant="ghost" onClick={onCancel} className="h-10">
             Cancelar
           </Button>
@@ -449,6 +462,44 @@ function NickForm({
       <p id={`${id}-help`} className="mt-2 text-xs" aria-live="polite">
         {error ? <span className="text-destructive">{error}</span> : <span className="text-muted-foreground">Igual aparece no jogo: 3 a 16 letras ou números.</span>}
       </p>
+      {referralRequired && (
+        <div className="mt-4">
+          <Label htmlFor={referrerId}>Quem te indicou</Label>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <Input
+              id={referrerId}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              maxLength={NICK_MAX_LENGTH + 4}
+              placeholder="Nick de quem te chamou para a guilda"
+              value={referrer}
+              onChange={(e) => {
+                setReferrer(e.target.value);
+                setReferrerError(null);
+              }}
+              aria-invalid={!!referrerError}
+              aria-describedby={`${referrerId}-help`}
+              className="h-10 font-medium sm:flex-1"
+            />
+            <Button type="submit" disabled={saving} className="h-10">
+              {saving ? "Enviando…" : submitLabel}
+            </Button>
+            {onCancel && (
+              <Button type="button" variant="ghost" onClick={onCancel} className="h-10">
+                Cancelar
+              </Button>
+            )}
+          </div>
+          <p id={`${referrerId}-help`} className="mt-2 text-xs" aria-live="polite">
+            {referrerError ? (
+              <span className="text-destructive">{referrerError}</span>
+            ) : (
+              <span className="text-muted-foreground">Nick no jogo de quem te chamou para a guilda. A staff confere antes de aprovar, e a indicação não muda depois.</span>
+            )}
+          </p>
+        </div>
+      )}
     </form>
   );
 }

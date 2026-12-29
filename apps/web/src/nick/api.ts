@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 
 export interface MyNick {
   gameNick: string | null;
+  /** Falta dizer quem indicou para registrar o nick (TASK-123): o formulário mostra o campo só então. */
+  referralRequired: boolean;
   pending: { id: string; nick: string; status: NickRequestStatus; createdAt: string; updatedAt: string } | null;
   lastRejection: { nick: string; note: string | null; decidedAt: string } | null;
 }
@@ -18,15 +20,29 @@ async function fetchMyNick(signal?: AbortSignal): Promise<MyNick> {
   return (await res.json()) as MyNick;
 }
 
-/** Cria a solicitação ou corrige a pendente. Erro vem com a mensagem PT-BR da API. */
-export async function submitNick(nick: string): Promise<MyNick> {
+/** Erro do envio do nick. `field` diz qual campo a mensagem é de, para aparecer embaixo dele. */
+export class NickSubmitError extends Error {
+  constructor(
+    message: string,
+    readonly field?: "referrerNick",
+  ) {
+    super(message);
+  }
+}
+
+/** Cria a solicitação ou corrige a pendente. `referrerNick` vai só quando o formulário pede (TASK-123). Erro vem com a mensagem PT-BR da API. */
+export async function submitNick(nick: string, referrerNick?: string): Promise<MyNick> {
   const res = await fetch("/api/me/nick", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ nick }),
+    body: JSON.stringify(referrerNick === undefined ? { nick } : { nick, referrerNick }),
   });
-  if (!res.ok) throw new Error(await readError(res));
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { message?: unknown; field?: unknown } | null;
+    const message = typeof body?.message === "string" ? body.message : "Não foi possível enviar agora. Tente de novo em instantes.";
+    throw new NickSubmitError(message, body?.field === "referrerNick" ? "referrerNick" : undefined);
+  }
   return (await res.json()) as MyNick;
 }
 

@@ -19,7 +19,21 @@ async function snap(page: Page, name: string) {
   await test.info().attach(name, { path, contentType: "image/png" });
 }
 
-async function requestNick(page: Page, nick: string) {
+/**
+ * Membro aprovado que serve de indicador (TASK-123): quem ainda não é membro precisa dizer quem o indicou.
+ * Chamar antes do login do membro, porque o login troca a sessão da página.
+ */
+async function seedReferrer(page: Page, index: string): Promise<string> {
+  const nick = `Ind${discordId(index).slice(-8)}`;
+  const res = await page.request.post("/api/auth/dev-login", {
+    data: { discordId: discordId(index), username: `indica${index.slice(-3)}`, roles: [], gameNick: nick },
+    headers: { Origin: ORIGIN },
+  });
+  expect(res.status()).toBe(204);
+  return nick;
+}
+
+async function requestNick(page: Page, nick: string, referrerNick: string) {
   await page.goto("/perfil");
   const change = page.getByRole("button", { name: "Pedir troca de nick" });
   const submit = page.getByRole("button", { name: /^(Enviar para aprovação|Pedir troca)$/ });
@@ -27,15 +41,21 @@ async function requestNick(page: Page, nick: string) {
   await expect(change.or(page.getByLabel("Nick do personagem"))).toBeVisible();
   if (await change.isVisible()) await change.click();
   await page.getByLabel("Nick do personagem").fill(nick);
+  // Quem ainda não é membro aprovado informa quem o indicou (TASK-123); o membro aprovado não vê o campo.
+  const referrer = page.getByLabel("Quem te indicou");
+  if (await referrer.isVisible()) await referrer.fill(referrerNick);
   await submit.click();
   await expect(page.getByText("Aguardando aprovação da staff")).toBeVisible();
 }
 
 test("staff aprova nick e membro vê o nick aprovado (AC#1, AC#2)", async ({ page }) => {
+  const referrerNick = await seedReferrer(page, "71000000000000900");
   const member = await login(page, "71000000000000001", "aprovar");
   // nick único por execução: reexecutar no mesmo banco não colide com o nick já aprovado.
   const nick = `Ok${Date.now().toString(36)}${member.slice(-1)}`;
-  await requestNick(page, nick);
+  await requestNick(page, nick, referrerNick);
+  // A fila da staff é só de computador (regra de 2026-12-29): o celular para aqui, depois do pedido do membro.
+  test.skip(test.info().project.name === "mobile", "Fila da staff é conferida só no computador (1440)");
 
   await login(page, "71000000000000101", "staffa", ["staff"]);
   await page.goto("/staff/membros");
@@ -57,9 +77,12 @@ test("staff aprova nick e membro vê o nick aprovado (AC#1, AC#2)", async ({ pag
 });
 
 test("staff recusa com motivo e membro vê o motivo (AC#1, AC#2)", async ({ page }) => {
+  const referrerNick = await seedReferrer(page, "71000000000000902");
   const member = await login(page, "71000000000000002", "recusar");
   const nick = `No${Date.now().toString(36)}${member.slice(-1)}`;
-  await requestNick(page, nick);
+  await requestNick(page, nick, referrerNick);
+  // A fila da staff é só de computador (regra de 2026-12-29): o celular para aqui, depois do pedido do membro.
+  test.skip(test.info().project.name === "mobile", "Fila da staff é conferida só no computador (1440)");
 
   await login(page, "71000000000000102", "staffr", ["staff"]);
   await page.goto("/staff/membros");
@@ -81,6 +104,7 @@ test("staff recusa com motivo e membro vê o motivo (AC#1, AC#2)", async ({ page
 });
 
 test("membro sem permissão não abre a fila nem a API (AC#3)", async ({ page }) => {
+  test.skip(test.info().project.name === "mobile", "Fila da staff é conferida só no computador (1440)");
   await login(page, "71000000000000003", "curioso");
   await page.goto("/staff/membros");
   await expect(page.getByRole("heading", { name: "Acesso negado" })).toBeVisible();

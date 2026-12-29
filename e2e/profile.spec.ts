@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login, snap } from "./session";
+import { discordId, login, snap } from "./session";
 
 /**
  * Perfil do membro (TASK-041): identidade (nick, conta do Discord, papéis) + o mesmo registro e troca de
@@ -8,6 +8,9 @@ import { login, snap } from "./session";
  */
 
 test("membro novo registra nick pela carteira e corrige a pendente (AC#1, AC#2)", async ({ page }) => {
+  // Quem ainda não é membro aprovado diz quem o indicou (TASK-123): o indicador é um membro com nick aprovado.
+  const referrerNick = `Indica${discordId("209").slice(-8)}`;
+  await login(page, "209", "indicador", { gameNick: referrerNick });
   await login(page, "201", "novato");
   await page.goto("/carteira");
   await page.getByRole("link", { name: "Registrar nick" }).click();
@@ -22,7 +25,19 @@ test("membro novo registra nick pela carteira e corrige a pendente (AC#1, AC#2)"
   await expect(page.getByText("Use só letras e números")).toBeVisible();
   await snap(page, "perfil-nick-erro");
 
+  // Sem quem indicou, o formulário pede o campo e não registra (TASK-123, AC#1).
   await input.fill("NovatoUm");
+  await page.getByRole("button", { name: "Enviar para aprovação" }).click();
+  await expect(page.getByText("Diga quem te indicou")).toBeVisible();
+  await snap(page, "perfil-indicacao-obrigatoria");
+  // Nick que não é de membro ativo: a mesma frase, embaixo do campo, e o que foi digitado fica.
+  await page.getByLabel("Quem te indicou").fill("NinguemAqui");
+  await page.getByRole("button", { name: "Enviar para aprovação" }).click();
+  await expect(page.getByText("Não achei um membro ativo com esse nick")).toBeVisible();
+  await snap(page, "perfil-indicacao-recusada");
+  await expect(input).toHaveValue("NovatoUm");
+  await expect(page.getByLabel("Quem te indicou")).toHaveValue("NinguemAqui");
+  await page.getByLabel("Quem te indicou").fill(referrerNick);
   await page.getByRole("button", { name: "Enviar para aprovação" }).click();
   await expect(page.getByText("Aguardando aprovação da staff")).toBeVisible();
   await expect(page.getByText("NovatoUm", { exact: true })).toBeVisible();
