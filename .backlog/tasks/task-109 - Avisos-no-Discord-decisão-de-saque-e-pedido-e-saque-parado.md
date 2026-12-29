@@ -4,7 +4,7 @@ title: 'Avisos no Discord: decisão de saque e pedido, e saque parado'
 status: In Progress
 assignee: []
 created_date: '2026-12-28 13:51'
-updated_date: '2026-12-29 15:34'
+updated_date: '2026-12-29 16:06'
 labels: []
 milestone: m-12
 dependencies:
@@ -48,3 +48,9 @@ O usuário decidiu em 2026-12-28 que notificação é pelo Discord; central de n
 <!-- SECTION:PLAN:BEGIN -->
 1. Porta de aviso ao membro, chamada depois do commit, que nunca atrasa a operação. 2. DM em cada decisão de saque e pedido da loja. 3. Preferência em Meu perfil para desligar; convocação e boas-vindas continuam. 4. Aviso à staff de saque pendente há mais de 24 h, uma vez por saque.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Implementada e revisada; gate em andamento.
+<!-- SECTION:NOTES:END -->
