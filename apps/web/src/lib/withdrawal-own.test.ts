@@ -10,8 +10,8 @@ describe("ownWithdrawalBlock: motivo visível de quem age no próprio saque", ()
   const admin = { id: "u-admin", roles: ["member", "staff", "admin"] };
 
   it("staff não admin no próprio saque: aprovar e pagar ficam bloqueados com a frase", () => {
-    expect(ownWithdrawalBlock("u-staff", me, "approve")).toContain("ninguém aprova o próprio saque, exceto admin");
-    expect(ownWithdrawalBlock("u-staff", me, "settle")).toContain("ninguém marca como pago o próprio saque, exceto admin");
+    expect(ownWithdrawalBlock("u-staff", me, "approve")).toBe("Você não pode aprovar o próprio saque. Peça a outra pessoa da staff.");
+    expect(ownWithdrawalBlock("u-staff", me, "settle")).toBe("Você não pode marcar como entregue o próprio saque. Peça a outra pessoa da staff.");
   });
 
   it("saque de outra pessoa não bloqueia", () => {

@@ -449,9 +449,9 @@ describe.skipIf(!baseUrl)("saque HTTP (TASK-030, Q11/Q12/Q24/Q25)", () => {
   });
 
   describe("ninguém aprova nem paga o próprio saque, exceto admin (SS7, TASK-116)", () => {
-    const OWN_APPROVE = "Outra pessoa da staff precisa aprovar este saque: ninguém aprova o próprio saque, exceto admin.";
-    const OWN_SETTLE = "Outra pessoa da staff precisa pagar este saque: ninguém marca como pago o próprio saque, exceto admin.";
-    const OWN_PAID = "Outra pessoa da staff precisa registrar o pagamento deste saque: ninguém registra como pago um saque para si mesmo, exceto admin.";
+    const OWN_APPROVE = "Você não pode aprovar o próprio saque. Peça a outra pessoa da staff.";
+    const OWN_SETTLE = "Você não pode marcar como entregue o próprio saque. Peça a outra pessoa da staff.";
+    const OWN_PAID = "Você não pode registrar como pago o próprio saque. Abra sem marcar e peça a outra pessoa da staff para aprovar.";
 
     /** Pede o próprio saque pelo painel: nasce pending, reservando o saldo, e fica na fila. */
     async function ownPending(roles: Role[], silver = 500_000n) {
