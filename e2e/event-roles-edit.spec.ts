@@ -85,6 +85,23 @@ test("caller adiciona, renomeia com inscrito, recusa remover com inscrito e remo
   await page.reload();
   await page.getByRole("region", { name: "Eventos", exact: true }).getByRole("button", { name: new RegExp(eventName) }).click();
 
+  // Catálogo fora do ar: o diálogo avisa, oferece tentar de novo e o nome livre continua valendo.
+  await page.route("**/api/event-roles", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await detail.getByRole("button", { name: "Adicionar role", exact: true }).click();
+  const broken = page.getByRole("dialog");
+  await expect(broken.getByRole("alert")).toBeVisible();
+  await expect(broken.getByRole("button", { name: "Adicionar role", exact: true })).toBeEnabled();
+  // Nome repetido: a recusa da API aparece dentro do diálogo, que continua aberto.
+  await broken.getByLabel("Nome da role").fill(" tank ");
+  await broken.getByRole("button", { name: "Adicionar role", exact: true }).click();
+  await expect(broken.getByText(/Já existe uma role "tank" neste evento/)).toBeVisible();
+  await shot(page, "adicionar-erro");
+  await page.unroute("**/api/event-roles");
+  await broken.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(broken.getByRole("option", { name: "Healer" })).toHaveCount(1);
+  await broken.getByRole("button", { name: "Cancelar" }).click();
+  await expect(broken).toHaveCount(0);
+
   // 1. Adicionar com nome livre, com vagas e prêmio.
   await detail.getByRole("button", { name: "Adicionar role", exact: true }).click();
   const add = page.getByRole("dialog");

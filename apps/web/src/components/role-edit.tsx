@@ -1,4 +1,4 @@
-import { BUFFUNFA_ROLE_MAX, EVENT_PARTY_SIZE_MAX, eventRoleAddSchema, eventRoleRenameSchema, type EventRoleDto } from "@albion-hub/shared";
+import { BUFFUNFA_ROLE_MAX, EVENT_PARTY_SIZE_MAX, EVENT_ROLE_NAME_MAX, eventRoleAddSchema, eventRoleRenameSchema, type EventRoleDto } from "@albion-hub/shared";
 import { Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
@@ -75,6 +75,8 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
   const ids = { catalog: useId(), name: useId(), slots: useId(), prize: useId(), error: useId() };
   const [catalog, setCatalog] = useState<EventRoleDto[] | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  /** Sobe a cada "Tentar de novo", para buscar o catálogo outra vez. */
+  const [attempt, setAttempt] = useState(0);
   /** `""` = nome livre; id = role do catálogo. */
   const [pick, setPick] = useState("");
   const [name, setName] = useState("");
@@ -87,7 +89,12 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
     fetchEventRoles()
       .then(setCatalog)
       .catch((e: unknown) => setCatalogError(errorText(e, "Não consegui carregar o catálogo de roles.")));
-  }, []);
+  }, [attempt]);
+
+  function retryCatalog() {
+    setCatalogError(null);
+    setAttempt((n) => n + 1);
+  }
 
   const loading = catalog === null && catalogError === null;
   const freeName = pick === "";
@@ -108,7 +115,7 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
     setError(null);
     try {
       await api.addEventRole(eventId, { roleId: parsed.data.roleId, name: parsed.data.name, slots: parsed.data.slots, buffunfaValue: String(parsed.data.buffunfaValue ?? 0n) });
-      toast.success("Role adicionada ao evento");
+      toast.success(`Role adicionada: ${parsed.data.name ?? catalog?.find((r) => r.id === pick)?.name ?? ""}`);
       onChanged();
       onClose();
     } catch (e) {
@@ -139,7 +146,7 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
               value={pick}
               disabled={busy || loading || catalogError !== null}
               onChange={(e) => setPick(e.target.value)}
-              className="h-11 rounded-md border bg-background px-2.5 text-sm disabled:opacity-50 sm:h-9"
+              className="h-11 rounded-md border bg-background px-2.5 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 sm:h-9 md:text-sm"
               aria-describedby={error ? ids.error : undefined}
             >
               <option value="">Outro nome…</option>
@@ -155,13 +162,22 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
                 Carregando roles…
               </p>
             )}
-            {catalogError && <p className="text-xs font-medium text-destructive">{catalogError}</p>}
+            {catalogError && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="alert" className="min-w-0 flex-1 text-xs font-medium text-destructive">
+                  {catalogError} Dá para digitar o nome.
+                </p>
+                <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={retryCatalog}>
+                  Tentar de novo
+                </Button>
+              </div>
+            )}
           </div>
 
           {freeName && (
             <div className="grid gap-1.5">
               <Label htmlFor={ids.name}>Nome da role</Label>
-              <Input id={ids.name} autoFocus value={name} disabled={busy} maxLength={40} onChange={(e) => setName(e.target.value)} className="h-11 sm:h-9" />
+              <Input id={ids.name} autoFocus value={name} disabled={busy} maxLength={EVENT_ROLE_NAME_MAX} onChange={(e) => setName(e.target.value)} className="h-11 sm:h-9" />
             </div>
           )}
 
@@ -202,7 +218,7 @@ export function AddRoleDialog({ eventId, onClose, onChanged }: { eventId: string
             <Button type="button" variant="ghost" className="h-11 sm:h-9" disabled={busy} onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit" className="h-11 sm:h-9" disabled={busy || loading || catalogError !== null}>
+            <Button type="submit" className="h-11 sm:h-9" disabled={busy || loading}>
               {busy && <Loader2 className="animate-spin" />}
               {busy ? "Adicionando…" : "Adicionar role"}
             </Button>
@@ -261,7 +277,7 @@ export function RenameRoleDialog({ eventId, role, onClose, onChanged }: { eventI
               autoFocus
               value={name}
               disabled={busy}
-              maxLength={40}
+              maxLength={EVENT_ROLE_NAME_MAX}
               onChange={(e) => {
                 setError(null);
                 setName(e.target.value);
