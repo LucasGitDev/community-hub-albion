@@ -465,23 +465,31 @@ function NickForm({
       {referralRequired && (
         <div className="mt-4">
           <Label htmlFor={referrerId}>Quem te indicou</Label>
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-            <Input
-              id={referrerId}
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              maxLength={NICK_MAX_LENGTH + 4}
-              placeholder="Nick de quem te chamou para a guilda"
-              value={referrer}
-              onChange={(e) => {
-                setReferrer(e.target.value);
-                setReferrerError(null);
-              }}
-              aria-invalid={!!referrerError}
-              aria-describedby={`${referrerId}-help`}
-              className="h-10 font-medium sm:flex-1"
-            />
+          <Input
+            id={referrerId}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            maxLength={NICK_MAX_LENGTH + 4}
+            placeholder="Nick de quem te chamou para a guilda"
+            value={referrer}
+            onChange={(e) => {
+              setReferrer(e.target.value);
+              setReferrerError(null);
+            }}
+            aria-invalid={!!referrerError}
+            aria-describedby={`${referrerId}-help`}
+            className="mt-2 h-10 text-lg font-medium"
+          />
+          <p id={`${referrerId}-help`} className="mt-2 text-xs" aria-live="polite">
+            {referrerError ? (
+              <span className="text-destructive">{referrerError}</span>
+            ) : (
+              <span className="text-muted-foreground">Nick no jogo de quem te chamou para a guilda. A staff confere antes de aprovar, e a indicação não muda depois.</span>
+            )}
+          </p>
+          {/* Botões depois da mensagem: o erro fica colado no campo dele, inclusive no celular. */}
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <Button type="submit" disabled={saving} className="h-10">
               {saving ? "Enviando…" : submitLabel}
             </Button>
@@ -491,13 +499,6 @@ function NickForm({
               </Button>
             )}
           </div>
-          <p id={`${referrerId}-help`} className="mt-2 text-xs" aria-live="polite">
-            {referrerError ? (
-              <span className="text-destructive">{referrerError}</span>
-            ) : (
-              <span className="text-muted-foreground">Nick no jogo de quem te chamou para a guilda. A staff confere antes de aprovar, e a indicação não muda depois.</span>
-            )}
-          </p>
         </div>
       )}
     </form>

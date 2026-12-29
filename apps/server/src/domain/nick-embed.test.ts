@@ -33,7 +33,7 @@ describe("nick embed: quem indicou (TASK-123, AC#4)", () => {
   });
 
   it("pedido antigo sem indicação diz 'Não informou' e manda confirmar antes de aprovar", () => {
-    const value = field(buildNickEmbed({ ...base, referrer: null }), "Indicado por");
+    const value = field(buildNickEmbed({ ...base, currentNick: null, referrer: null }), "Indicado por");
     expect(value).toContain("**Não informou**");
     expect(value).toContain("Confirme com o membro quem o indicou antes de aprovar");
   });
@@ -44,7 +44,7 @@ describe("nick embed: quem indicou (TASK-123, AC#4)", () => {
   });
 
   it("sem o dado (chamada antiga), o campo também aparece como não informado", () => {
-    expect(field(buildNickEmbed(base), "Indicado por")).toContain("Não informou");
+    expect(field(buildNickEmbed({ ...base, currentNick: null }), "Indicado por")).toContain("Não informou");
   });
 });
 
