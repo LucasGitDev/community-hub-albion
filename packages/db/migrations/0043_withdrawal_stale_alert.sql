@@ -1,0 +1,1 @@
+ALTER TABLE "withdrawals" ADD COLUMN "stale_alert_at" timestamp with time zone;
