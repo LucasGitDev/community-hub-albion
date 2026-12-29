@@ -43,7 +43,7 @@ const EXPECTED: Record<CapabilityName, { can: Check[]; cannot: Check[] }> = {
     cannot: [["create", "Event"], ["update", "Event", "other"], ["read", "LootSplit"]],
   },
   "splits:manage": {
-    can: [["read", "LootSplit"], ["manage", "LootSplit"], ["distribute", "Event", "other"]],
+    can: [["read", "LootSplit"], ["manage", "LootSplit"], ["distribute", "Event", "other"], ["read", "Event", "other"]],
     cannot: [["update", "Event", "other"], ["create", "Event"], ["create", "InGamePayment"], ["read", "Wallet", "other"]],
   },
   "splits:paid-in-game": {

@@ -84,6 +84,8 @@ export const CAPABILITIES = catalog(
     help: "Divide o loot de qualquer evento, estorna um split já confirmado e define e paga o prêmio em Buffunfa de qualquer evento.",
     grant: (can) => {
       can("distribute", "Event");
+      // A Central lista os eventos para dividir (TASK-052.03): sem ler o evento, quem divide não chega na tela.
+      can("read", "Event");
       can("manage", "LootSplit");
     },
   },
