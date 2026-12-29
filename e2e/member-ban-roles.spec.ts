@@ -542,6 +542,9 @@ test("formulário de banir: título na margem do texto, Banir acima de Voltar no
   const motivo = dialog.getByLabel("Motivo do banimento");
   await motivo.fill("roubou");
   await motivo.focus();
+  // O texto do mural (TASK-114.02) entra entre o motivo e os botões: Tab passa por ele antes de Banir.
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Texto do mural (opcional)")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(banir).toBeFocused();
   await page.keyboard.press("Tab");
