@@ -3,7 +3,7 @@ id: doc-005
 title: Decisões v1
 type: specification
 created_date: '2026-09-15 03:22'
-updated_date: '2026-12-29 00:04'
+updated_date: '2026-12-29 03:12'
 ---
 Resultado do grill (R1–R3, 2026-09-15). Referência pra specs e tasks.
 
@@ -379,3 +379,16 @@ Pedido do usuário: banir remove todos os cargos do Discord e coloca na blacklis
 | BL6 | **Mural**: um canal do Discord mostra a lista atual, uma mensagem por pessoa, editada quando a entrada muda e apagada quando sai. O usuário cria o canal e define quem vê; sem canal configurado, o mural fica desligado e o resto funciona. |
 | BL7 | O motivo tem duas partes: o **texto do mural**, visível a quem vê o canal, e a **nota interna**, só no painel. O motivo do banimento entra como nota interna; quem bane escolhe o que vai ao mural. |
 | BL8 | Adicionar, editar e tirar é de staff e admin, pelo painel e por comando no Discord, com registro na timeline. Tirar não apaga o histórico. |
+
+## Nick do jogo e entrada no servidor (2026-12-29)
+
+Pedido do usuário: o nick no servidor tem que ser igual ao do jogo, copiar comandos do jogo com o nick, e boas-vindas no privado com botão de registro. NJ1, NJ4 e NJ5 são dele; o resto é detalhamento do agent.
+
+| # | Decisão |
+|---|---|
+| NJ1 | **O nick guardado é o do jogo, com as maiúsculas do jogo.** A pessoa digita como quiser; a grafia oficial vem da API do Albion e vale no painel, no apelido do Discord e nos comandos copiados. |
+| NJ2 | A API continua sendo ajuda, não bloqueio (Q14): fora do ar ou sem achar, vale o digitado, e uma passada diária corrige depois. Só a grafia muda sozinha; nick diferente continua exigindo pedido e aprovação. |
+| NJ3 | A correção vale também para quem já está cadastrado, e o apelido no Discord acompanha. |
+| NJ4 | **Copiar comando com o nick**: `/invite Nick` com um clique para cada inscrito, na Central de eventos. |
+| NJ5 | **Quem entra no servidor recebe no privado** um embed de boas-vindas com os primeiros passos e um botão que abre o formulário do nick. O `/registrar` fica para quem não recebeu. |
+| NJ6 | Não recebe a mensagem quem é bot, está banido ou já tem nick aprovado. Privado fechado não gera erro nem aviso público. |
