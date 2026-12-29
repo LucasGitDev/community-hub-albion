@@ -89,6 +89,10 @@ test("quem ficou na espera aparece com 0% e o selo, e o caller sobe a presença 
   await expect(linhaEspera.getByText("ficou na espera")).toBeVisible();
   await expect(linhaEspera.getByLabel(`Presença de ${esperaNick} em porcentagem`)).toHaveValue("0");
   await expect(linhaEspera.getByText("apareceu sem inscrição")).toHaveCount(0);
+  // A dica diz por que é zero, sem parecer erro, e o campo a lê junto com o selo.
+  const dica = "Não foi aceito no evento, então conta 0%. Para incluir, digite a presença.";
+  await expect(linhaEspera.getByText(dica)).toBeVisible();
+  await expect(linhaEspera.getByLabel(`Presença de ${esperaNick} em porcentagem`)).toHaveAccessibleDescription(new RegExp(`ficou na espera.*${dica.slice(0, 20)}`));
   await expect(acerto.getByRole("button", { name: "Calcular divisão" })).toBeDisabled();
 
   // O caller sobe a presença da espera na mão (100% e 50%): a prata sai dela, na mesma tela.
@@ -100,6 +104,9 @@ test("quem ficou na espera aparece com 0% e o selo, e o caller sobe a presença 
   await expect(acerto.getByText("20.001.000").first()).toBeVisible();
   await expect(acerto.getByText("9.999.000").first()).toBeVisible();
   await expect(linhaEspera.getByText("ficou na espera")).toBeVisible();
+  // Com 50% a dica some, e a descrição acessível fica só com o selo.
+  await expect(linhaEspera.getByText(dica)).toHaveCount(0);
+  await expect(linhaEspera.getByLabel(`Presença de ${esperaNick} em porcentagem`)).toHaveAccessibleDescription(/ficou na espera/);
 
   await acerto.getByRole("button", { name: "Calcular divisão" }).click();
   await expect(page.getByText("Divisão calculada").first()).toBeVisible();
