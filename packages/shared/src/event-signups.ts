@@ -47,10 +47,14 @@ export interface EventOccupancyDto {
   waitlist: number;
 }
 
-/** Nome de exibição de um inscrito (nick do Albion, com o do Discord como reserva). */
+/**
+ * Nome de exibição de um inscrito (nick do Albion, com o do Discord como reserva). `gameNick` é só o nick
+ * do Albion aprovado, nulo quando não há: é o que vai para o `/invite` copiado, nunca o nome do Discord.
+ */
 export interface EventMemberDto {
   userId: string;
   nick: string;
+  gameNick: string | null;
 }
 
 /** Contagem de uma role do evento para montar botão e embed. */

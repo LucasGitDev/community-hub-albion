@@ -259,7 +259,7 @@ describe("ações permitidas (AC#3)", () => {
 
 describe("nickOf", () => {
   it("troca o id pelo nick e cai num rótulo neutro quando não conhece a pessoa", () => {
-    expect(nickOf(OTHER, [{ userId: OTHER, nick: "Zezinho" }])).toBe("Zezinho");
+    expect(nickOf(OTHER, [{ userId: OTHER, nick: "Zezinho", gameNick: null }])).toBe("Zezinho");
     expect(nickOf(OTHER, [])).toBe("Membro");
   });
 });

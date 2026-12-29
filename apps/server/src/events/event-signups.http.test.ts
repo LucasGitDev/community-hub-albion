@@ -394,6 +394,26 @@ describe.skipIf(!baseUrl)("inscrição em evento HTTP (TASK-022, Q27)", () => {
     expect((await http().get(`/api/events/${event.id}`).set("Cookie", membro)).body.ownerNick).toBe("u001");
   });
 
+  it("lista de inscritos traz gameNick só com nick aprovado; sem nick, nulo e nunca o nome do Discord", async () => {
+    const { event, tank } = await openEvent("Nick aprovado");
+    await join(membro, event.id, tank.id);
+    await join(outro, event.id, tank.id); // Tank tem 1 vaga: entra na espera.
+    // Só o membro tem nick aprovado: o campo novo leva a grafia do jogo, e o outro segue sem ele.
+    await handle.db.execute(sql`update users set game_nick = 'Grafia Do Jogo' where id = ${membroId}`);
+    try {
+      const res = await http().get(`/api/events/${event.id}/signups`).set("Cookie", caller);
+      const members = res.body.members as { userId: string; nick: string; gameNick: string | null }[];
+      expect(members.find((m) => m.userId === membroId)).toEqual({ userId: membroId, nick: "Grafia Do Jogo", gameNick: "Grafia Do Jogo" });
+      expect(members.find((m) => m.userId === outroId)).toEqual({ userId: outroId, nick: "u004", gameNick: null });
+      // Quem só lê a lista (membro comum) recebe o mesmo campo, sem nada a mais do que o `nick` já mostrava.
+      const comoMembro = await http().get(`/api/events/${event.id}/signups`).set("Cookie", membro);
+      expect(comoMembro.status).toBe(200);
+      expect(comoMembro.body.members as typeof members).toEqual(members);
+    } finally {
+      await handle.db.execute(sql`update users set game_nick = null where id = ${membroId}`);
+    }
+  });
+
   it("caller de outro evento não mexe na lista alheia", async () => {
     const { event, tank } = await openEvent("Evento do outro caller");
     await join(membro, event.id, tank.id);
