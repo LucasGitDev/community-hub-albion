@@ -2,6 +2,7 @@ import { escapeLike, type MemberFilter, type Role } from "@albion-hub/shared";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { alias } from "drizzle-orm/pg-core";
+import { protectedUserIds } from "./capabilities-repo.js";
 import { memberNick } from "./member-nick.js";
 import { roleEnum, userRoles, users } from "./schema.js";
 
@@ -14,6 +15,11 @@ export interface AdminMember {
   gameNick: string | null;
   guildTag: string | null;
   roles: Role[];
+  /**
+   * Alvo protegido de banir e desbanir (TASK-052.02, PF9): admin, ou com capacidade fora do conjunto Caller.
+   * A tela usa isto no lugar de olhar papel: quem não é admin não vê o botão de banir protegido.
+   */
+  protected: boolean;
   createdAt: Date;
   /** Última conferência do nick na API do Albion (TASK-042). `status` null = nunca conferido. */
   albion: { status: string | null; playerId: string | null; guildName: string | null; checkedAt: Date | null };
@@ -158,9 +164,11 @@ export async function listAdminMembers(db: Database, query: AdminMembersQuery): 
   const rolesByUser = new Map<string, Role[]>();
   for (const { userId, role } of roleRows) rolesByUser.set(userId, [...(rolesByUser.get(userId) ?? []), role]);
 
+  const protectedIds = await protectedUserIds(db, ids);
   const members = rows.map(({ albionStatus, albionPlayerId, albionGuildName, albionCheckedAt, bannedAt, banReason, bannedByName, ...user }) => ({
     ...user,
     roles: (rolesByUser.get(user.id) ?? []).sort((a, b) => order.indexOf(a) - order.indexOf(b)),
+    protected: protectedIds.has(user.id),
     albion: { status: albionStatus, playerId: albionPlayerId, guildName: albionGuildName, checkedAt: albionCheckedAt },
     ban: bannedAt ? { bannedAt, reason: banReason ?? "", byName: bannedByName } : null,
   }));

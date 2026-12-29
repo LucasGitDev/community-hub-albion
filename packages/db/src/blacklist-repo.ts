@@ -10,6 +10,7 @@ import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import type { Database } from "./client.js";
+import { isProtectedTarget } from "./capabilities-repo.js";
 import * as schema from "./schema.js";
 import { blacklistEntries, blacklistIdentifiers, userRoles, users } from "./schema.js";
 
@@ -254,15 +255,15 @@ export type RemoveEntryResult =
   | { ok: false; reason: "not_found" | "already_removed" | "protected_target" | "still_banned" };
 
 /**
- * Hierarquia da blacklist (TASK-114.01): entrada vinculada a alguém da staff ou admin só é mexida por admin.
+ * Hierarquia da blacklist (TASK-114.01, PF9): entrada vinculada a alguém protegido (admin ou com capacidade
+ * fora do conjunto Caller) só é mexida por admin.
  * Vale para qualquer origem, e é lida depois de travar a entrada. Sem vínculo, não há proteção.
  */
 async function protectedFromActor(tx: BlacklistTx, actorId: string, linkedUserId: string | null): Promise<boolean> {
   if (!linkedUserId) return false;
   const [actorIsAdmin] = await tx.select({ userId: userRoles.userId }).from(userRoles).where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "admin")));
   if (actorIsAdmin) return false;
-  const targetRoles = await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, linkedUserId));
-  return targetRoles.some((r) => r.role === "staff" || r.role === "admin");
+  return isProtectedTarget(tx, linkedUserId);
 }
 
 /**

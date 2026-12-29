@@ -8,6 +8,7 @@ export {
   findUserIdByDiscordId,
   findValidSession,
   grantRole,
+  grantRoleDetailed,
   listRoles,
   revokeRole,
   revokeSession,
@@ -27,7 +28,30 @@ export {
   type OpenVoiceSessionInput,
   type VoiceSession,
 } from "./voice-repo.js";
-export { listUsersWithRoles, revokeRoleGuarded, userExists, type RevokeRoleResult, type UserWithRoles } from "./admin-roles-repo.js";
+export {
+  grantRoleWithCapabilities,
+  listUsersWithRoles,
+  revokeRoleDetailed,
+  revokeRoleGuarded,
+  userExists,
+  type RevokeRoleResult,
+  type RoleCapabilityChange,
+  type UserWithRoles,
+} from "./admin-roles-repo.js";
+export {
+  CAPABILITY_ROLES,
+  CALLER_CAPABILITIES,
+  isCapabilityRole,
+  isProtectedTarget,
+  loadAccess,
+  protectedUserIds,
+  readCapabilityNames,
+  replaceCapabilities,
+  type Access,
+  type CapabilityRole,
+  type Reader,
+  type ReplaceCapabilitiesResult,
+} from "./capabilities-repo.js";
 export {
   getAdminMemberProfile,
   listAdminMembers,

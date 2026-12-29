@@ -1,18 +1,18 @@
 import { assessGuildCleanup, type Role } from "@albion-hub/shared";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Database } from "./client.js";
-import { sessions, userRoles, users } from "./schema.js";
+import { sessions, userCapabilities, userRoles, users } from "./schema.js";
 
 /**
  * Limpeza diária de quem saiu do servidor do Discord (TASK-049, G6).
  *
- * O que uma passada faz com quem não está mais na guild: derruba as sessões, remove os papéis e marca
- * `left_guild_at`. Só isso.
+ * O que uma passada faz com quem não está mais na guild: derruba as sessões, remove os papéis e as
+ * capacidades gravadas (PF8) e marca `left_guild_at`. Só isso.
  *
  * O que ela **nunca** faz, e é o ponto todo da decisão G6: nenhum `INSERT`, `UPDATE` ou `DELETE` em
  * `ledger_entries`, `withdrawals` ou qualquer coisa de saldo. Prata é dívida da comunidade com a pessoa
  * — ela sair do Discord não cancela a dívida, e um job apagando saldo de madrugada seria calote
- * automatizado. Este arquivo só toca `users` (uma coluna), `sessions` e `user_roles`.
+ * automatizado. Este arquivo só toca `users` (uma coluna), `sessions`, `user_roles` e `user_capabilities`.
  *
  * Banimento é marca independente: nada aqui lê ou escreve `banned_at`/`ban_reason`/`banned_by`, então um
  * banido que também saiu fica com as duas marcas e nenhuma sobrescreve a outra (TASK-050).
@@ -29,6 +29,8 @@ export interface DeactivatedMember {
   discordId: string;
   sessionsRevoked: number;
   rolesRemoved: Role[];
+  /** Capacidades apagadas junto dos papéis (PF8, TASK-052.02 AC7). Voltar não as devolve. */
+  capabilitiesRemoved: string[];
 }
 
 export type GuildCleanupResult =
@@ -92,11 +94,18 @@ export async function runGuildCleanup(db: Database, input: GuildCleanupInput): P
       if (skipped.has(user.id)) continue;
       const revoked = await tx.delete(sessions).where(eq(sessions.userId, user.id)).returning({ id: sessions.id });
       const removed = await tx.delete(userRoles).where(eq(userRoles.userId, user.id)).returning({ role: userRoles.role });
+      const capabilities = await tx.delete(userCapabilities).where(eq(userCapabilities.userId, user.id)).returning({ capability: userCapabilities.capability });
       await tx
         .update(users)
         .set({ leftGuildAt: input.now, updatedAt: input.now })
         .where(and(eq(users.id, user.id), isNull(users.leftGuildAt)));
-      deactivated.push({ userId: user.id, discordId: user.discordId, sessionsRevoked: revoked.length, rolesRemoved: removed.map((r) => r.role) });
+      deactivated.push({
+        userId: user.id,
+        discordId: user.discordId,
+        sessionsRevoked: revoked.length,
+        rolesRemoved: removed.map((r) => r.role),
+        capabilitiesRemoved: capabilities.map((c) => c.capability).sort(),
+      });
     }
 
     // Quem voltou perde a marca de inatividade — e só ela. Papéis não voltam sozinhos: devolver acesso
