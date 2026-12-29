@@ -25,6 +25,24 @@ const base: NickEmbedInput = {
 };
 const field = (view: ReturnType<typeof buildNickEmbed>, name: string) => view.fields.find((f) => f.name === name)?.value;
 
+describe("nick embed: quem indicou (TASK-123, AC#4)", () => {
+  it("pedido com indicação mostra a menção e o nick de quem indicou, em qualquer status", () => {
+    const referrer = { discordId: "400000000000000050", gameNick: "Kestrel" };
+    expect(field(buildNickEmbed({ ...base, referrer }), "Indicado por")).toBe("<@400000000000000050> (Kestrel)");
+    expect(field(buildNickEmbed({ ...base, status: "approved", deciderDiscordId: "400000000000000060", decidedAt: new Date(), referrer: { ...referrer, gameNick: null } }), "Indicado por")).toBe("<@400000000000000050>");
+  });
+
+  it("pedido antigo sem indicação diz 'Não informou' e manda confirmar antes de aprovar", () => {
+    const value = field(buildNickEmbed({ ...base, referrer: null }), "Indicado por");
+    expect(value).toContain("**Não informou**");
+    expect(value).toContain("Confirme com o membro quem o indicou antes de aprovar");
+  });
+
+  it("sem o dado (chamada antiga), o campo também aparece como não informado", () => {
+    expect(field(buildNickEmbed(base), "Indicado por")).toContain("Não informou");
+  });
+});
+
 describe("nick embed (TASK-015)", () => {
   it("customIds carregam o uuid do pedido e só uuid é aceito", () => {
     expect(approveButtonId(ID)).toBe(`nick/approve/${ID}`);

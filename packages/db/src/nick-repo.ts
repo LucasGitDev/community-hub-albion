@@ -1,7 +1,16 @@
 import { and, asc, desc, eq, getTableColumns, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import { alias } from "drizzle-orm/pg-core";
+import { memberNick } from "./member-nick.js";
 import { nickRequests, users } from "./schema.js";
+
+/** Quem indicou o membro que pediu o nick (TASK-123). Null quando a indicação não foi informada (pedido antigo). */
+export interface NickRequestReferrer {
+  id: string;
+  discordId: string;
+  name: string | null;
+  gameNick: string | null;
+}
 
 export type NickRequest = typeof nickRequests.$inferSelect;
 
@@ -53,15 +62,19 @@ export async function requestNick(db: Database, userId: string, nick: string): P
 
 /** Fila da staff (TASK-013): pendentes, mais antigas primeiro, com o usuário. */
 export async function listPendingNickRequests(db: Database) {
-  return db
+  const referrer = alias(users, "referrer");
+  const rows = await db
     .select({
       request: nickRequests,
       user: { id: users.id, discordId: users.discordId, discordUsername: users.discordUsername, displayName: users.displayName, gameNick: users.gameNick },
+      referrer: { id: referrer.id, discordId: referrer.discordId, name: memberNick(referrer), gameNick: referrer.gameNick },
     })
     .from(nickRequests)
     .innerJoin(users, eq(users.id, nickRequests.userId))
+    .leftJoin(referrer, eq(referrer.id, users.referredBy))
     .where(eq(nickRequests.status, "pending"))
     .orderBy(asc(nickRequests.createdAt));
+  return rows.map(({ referrer: ref, ...rest }) => ({ ...rest, referrer: toReferrer(ref) }));
 }
 
 /** Grava o nick vigente sem passar pela fila (seed de dev/e2e). Aprovação real é da TASK-013. */
@@ -136,6 +149,7 @@ export interface NickRequestEmbedData {
   request: NickRequest;
   requester: { discordId: string; gameNick: string | null };
   decider: { discordId: string } | null;
+  referrer: NickRequestReferrer | null;
 }
 
 /** Pedido pelo id, sem travar (a decisão de nick consulta a grafia oficial antes da transação, TASK-118). */
@@ -147,18 +161,32 @@ export async function getNickRequest(db: Database, requestId: string): Promise<N
 /** Pedido com Discord id de quem pediu e de quem decidiu (montar/atualizar o embed da staff, TASK-015). */
 export async function getNickRequestEmbedData(db: Database, requestId: string): Promise<NickRequestEmbedData | null> {
   const decider = alias(users, "decider");
+  const referrer = alias(users, "referrer");
   const [row] = await db
     .select({
       request: nickRequests,
       requester: { discordId: users.discordId, gameNick: users.gameNick },
       deciderDiscordId: decider.discordId,
+      referrer: { id: referrer.id, discordId: referrer.discordId, name: memberNick(referrer), gameNick: referrer.gameNick },
     })
     .from(nickRequests)
     .innerJoin(users, eq(users.id, nickRequests.userId))
     .leftJoin(decider, eq(decider.id, nickRequests.decidedBy))
+    .leftJoin(referrer, eq(referrer.id, users.referredBy))
     .where(eq(nickRequests.id, requestId));
   if (!row) return null;
-  return { request: row.request, requester: row.requester, decider: row.deciderDiscordId ? { discordId: row.deciderDiscordId } : null };
+  return {
+    request: row.request,
+    requester: row.requester,
+    decider: row.deciderDiscordId ? { discordId: row.deciderDiscordId } : null,
+    referrer: toReferrer(row.referrer),
+  };
+}
+
+/** Quem indicou, ou null quando não há indicação gravada (o left join volta sem id). */
+function toReferrer(row: { id: string | null; discordId: string | null; name: string | null; gameNick: string | null } | null): NickRequestReferrer | null {
+  if (!row?.id || !row.discordId) return null;
+  return { id: row.id, discordId: row.discordId, name: row.name, gameNick: row.gameNick };
 }
 
 export interface GameNickCorrection {
