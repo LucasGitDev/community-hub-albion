@@ -32,3 +32,4 @@ export * from "./guild-cleanup.js";
 export * from "./referral.js";
 export * from "./version.js";
 export * from "./access-summary.js";
+export * from "./app-settings.js";
