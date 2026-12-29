@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, KeyRound } from "lucide-react";
 import { Link, useBlocker, useLocation, useSearchParams } from "react-router";
 import { api, errorText } from "@/api/http";
@@ -33,6 +33,7 @@ export function AdminAccess() {
       .catch((e: unknown) => setError(errorText(e, "Não foi possível carregar as pessoas.")));
   }, []);
   useEffect(load, [load]);
+  const refocusRef = useRef(false);
 
   // Mudança não salva: sair da tela ou trocar de pessoa passa por aqui (AC3). A troca é uma navegação para a mesma
   // rota com outra `?pessoa`, então a diferença entre os dois textos é só o caminho.
@@ -58,7 +59,7 @@ export function AdminAccess() {
         description="Escolha uma pessoa e marque o que ela pode fazer no painel. Admin tem acesso total e é o único que concede ou tira permissões."
       />
       <div className="grid items-start gap-4 md:grid-cols-[18rem_1fr] lg:grid-cols-[22rem_1fr]">
-        <div className={cn(selectedId && "hidden md:block")}>
+        <div className={cn("md:sticky md:top-20", selectedId && "hidden md:block")}>
           <AccessList
             people={visible}
             error={error}
@@ -82,7 +83,7 @@ export function AdminAccess() {
           {!selectedId && (
             <EmptyState icon={<KeyRound />} title="Escolha uma pessoa" description="Na lista ao lado, abra quem você quer ajustar. O que ela pode fazer aparece aqui." />
           )}
-          {selectedId && !people && !error && <p className="text-sm text-muted-foreground">Carregando a pessoa…</p>}
+          {selectedId && !people && !error && <p role="status" className="text-sm text-muted-foreground">Carregando a pessoa…</p>}
           {selectedId && people && !selectedPerson && (
             <EmptyState icon={<KeyRound />} title="Essa pessoa não está na lista." description="Volte para a lista e escolha outra." />
           )}
@@ -94,7 +95,11 @@ export function AdminAccess() {
               adminCount={adminCount}
               isMe={selectedPerson.id === me.id}
               onDirtyChange={setDirty}
-              onChanged={load}
+              onChanged={() => {
+                refocusRef.current = true;
+                load();
+              }}
+              refocusRef={refocusRef}
             />
           )}
         </div>

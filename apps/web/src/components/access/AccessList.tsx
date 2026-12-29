@@ -41,7 +41,7 @@ export function AccessList({ people, error, query, onQuery, selectedId, meId, hr
             onChange={(e) => onQuery(e.target.value)}
             placeholder="Nick ou usuário do Discord"
             aria-label="Buscar pessoa por nick ou usuário do Discord"
-            className="h-11 pl-9 md:h-9"
+            className="h-11 pl-9 md:h-9 [&::-webkit-search-cancel-button]:appearance-none"
           />
         </div>
       </div>
@@ -56,7 +56,8 @@ export function AccessList({ people, error, query, onQuery, selectedId, meId, hr
       )}
 
       {!people && !error && (
-        <div className="space-y-2 p-4" aria-label="Carregando pessoas…">
+        <div role="status" className="space-y-2 p-4">
+          <span className="sr-only">Carregando pessoas…</span>
           <Skeleton className="h-11 w-full" />
           <Skeleton className="h-11 w-full" />
           <Skeleton className="h-11 w-full" />
@@ -86,7 +87,7 @@ export function AccessList({ people, error, query, onQuery, selectedId, meId, hr
       )}
 
       {people && people.length > 0 && (
-        <ul className="divide-y" aria-labelledby="access-list-title">
+        <ul className="divide-y md:max-h-[calc(100dvh-13rem)] md:overflow-y-auto" aria-labelledby="access-list-title">
           {people.map((p) => {
             const active = p.id === selectedId;
             const summary = accessSummary({ roles: p.roles, capabilities: p.capabilities });
@@ -96,7 +97,7 @@ export function AccessList({ people, error, query, onQuery, selectedId, meId, hr
                   to={hrefFor(p.id)}
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "press flex min-h-11 items-center gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-accent motion-reduce:transition-none",
+                    "press flex min-h-11 items-center gap-3 px-4 py-2.5 transition-colors duration-150 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset motion-reduce:transition-none",
                     active && "bg-accent",
                   )}
                 >

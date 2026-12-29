@@ -1,6 +1,6 @@
 import { accessSummary } from "@albion-hub/shared";
 import { Info } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 import { api, errorText } from "@/api/http";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,8 @@ interface AccessDetailProps {
   onDirtyChange: (dirty: boolean) => void;
   /** Depois de salvar ou mudar admin: a lista recarrega e a tela desta pessoa volta do servidor. */
   onChanged: () => void;
+  /** Ligado pela página depois de uma gravação: a tela remonta, e o foco volta para o nome da pessoa em vez de se perder. */
+  refocusRef: RefObject<boolean>;
 }
 
 const sentence = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -39,7 +41,7 @@ const sentence = (n: number, one: string, many: string) => `${n} ${n === 1 ? one
  * Detalhe de uma pessoa (TASK-052.03): caixas por área, conjuntos prontos, barra de salvar e o papel de admin.
  * O rascunho vive aqui: a página remonta esta tela quando o servidor muda a pessoa, então nada fica velho.
  */
-export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChanged }: AccessDetailProps) {
+export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChanged, refocusRef }: AccessDetailProps) {
   const name = personName(person);
   const isAdmin = person.roles.includes("admin");
   const uid = useId();
@@ -52,6 +54,13 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
   const [selfConfirmed, setSelfConfirmed] = useState(false);
+
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!refocusRef.current) return;
+    refocusRef.current = false;
+    titleRef.current?.focus();
+  }, [refocusRef]);
 
   const { enter, leave } = diffSets(saved, draft);
   const dirty = enter.length + leave.length > 0;
@@ -94,6 +103,8 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
     setDraft(new Set(saved));
     setSaveError(null);
     setNotice(null);
+    // A barra some junto com o botão que tinha o foco.
+    titleRef.current?.focus();
   }
 
   async function save() {
@@ -107,7 +118,7 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
       setSaved(res.capabilities);
       setDraft(new Set(res.capabilities));
       setNotice(null);
-      toast.success(`Permissões de ${name} salvas: ${sentence(enter.length, "entra", "entram")}, ${sentence(leave.length, "sai", "saem")}.`);
+      toast.success(`Permissões de ${name} salvas: ${sentence(enter.length, "entrou", "entraram")}, ${sentence(leave.length, "saiu", "saíram")}.`);
       onChanged();
     } catch (e) {
       // A marca fica como estava: o que a pessoa escolheu não se perde por causa da API.
@@ -137,10 +148,10 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
   const sectionId = `${uid}-detail`;
 
   return (
-    <section aria-labelledby={sectionId} className="min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground">
+    <section aria-labelledby={sectionId} className="min-w-0 overflow-clip rounded-xl border bg-card text-card-foreground">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3">
         <div className="min-w-0">
-          <h2 id={sectionId} className="truncate text-lg font-semibold">
+          <h2 id={sectionId} ref={titleRef} tabIndex={-1} className="truncate text-lg font-semibold outline-none">
             {name}
           </h2>
           <p className="truncate text-sm text-muted-foreground">
@@ -154,16 +165,25 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
           <p className="text-sm">
             <span className="font-medium">Acesso total.</span> Admin passa por todas as regras, não tem caixas para marcar e é o único que concede ou tira permissões.
           </p>
-          {lastAdmin && <p className="text-sm text-muted-foreground">É o último admin. A comunidade precisa de pelo menos um: dê o papel a outra pessoa antes de tirar o dela.</p>}
+          {lastAdmin && <p id={`${uid}-last-admin`} className="text-sm text-muted-foreground">É o último admin. A comunidade precisa de pelo menos um: dê o papel a outra pessoa antes de tirar o dela.</p>}
           {adminError && (
             <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
               {adminError}
             </p>
           )}
-          <Button variant="destructive" disabled={lastAdmin || adminBusy || dirty} onClick={() => setAdminAsk("revoke")}>
+          {/* aria-disabled, não disabled: segue focável e o motivo chega ao teclado. O onClick barra de novo. */}
+          <Button
+            variant="destructive"
+            disabled={adminBusy}
+            aria-disabled={lastAdmin || undefined}
+            aria-describedby={lastAdmin ? `${uid}-last-admin` : undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            onClick={() => {
+              if (!lastAdmin) setAdminAsk("revoke");
+            }}
+          >
             Tirar admin
           </Button>
-          {dirty && <p className="text-xs text-muted-foreground">Admin não tem caixas, então não há o que salvar aqui.</p>}
         </div>
       ) : (
         <>
@@ -181,13 +201,6 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
               Os conjuntos somam às caixas já marcadas e não salvam nada. Ajuste à vontade e depois salve.
             </p>
           </div>
-
-          {notice && (
-            <p role="status" className="flex items-start gap-2 border-b px-4 py-2.5 text-sm">
-              <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-              {notice}
-            </p>
-          )}
 
           <div className="pb-2">
             {groups.map((group) => (
@@ -219,7 +232,7 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
                             </span>
                             {requires.length > 0 && (
                               <span id={`${id}-requires`} className="block text-xs text-muted-foreground">
-                                Exige {listLabels(requires)}: marcar esta marca essa junto.
+                                Precisa de {listLabels(requires)}, que é marcada junto.
                               </span>
                             )}
                             {c.name === "splits:paid-in-game" && on && dividerNeeded && (
@@ -246,29 +259,53 @@ export function AccessDetail({ person, adminCount, isMe, onDirtyChange, onChange
                 {adminError}
               </p>
             )}
-            <Button variant="outline" disabled={dirty || adminBusy} onClick={() => setAdminAsk("grant")}>
+            <Button
+              variant="outline"
+              disabled={adminBusy}
+              aria-disabled={dirty || undefined}
+              aria-describedby={dirty ? `${uid}-admin-dirty` : undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              onClick={() => {
+                if (!dirty) setAdminAsk("grant");
+              }}
+            >
               Tornar admin
             </Button>
-            {dirty && <p className="text-xs text-muted-foreground">Salve ou descarte as caixas antes de mudar o papel de admin.</p>}
+            {dirty && <p id={`${uid}-admin-dirty`} className="text-xs text-muted-foreground">Salve ou descarte as caixas antes de mudar o papel de admin.</p>}
           </div>
 
+          {/* Sempre montado: o leitor de tela só anuncia o que muda dentro de uma região que já existia. */}
+          <p role="status" className="sr-only">
+            {notice}
+          </p>
           {dirty && (
             <div
               role="region"
               aria-label="Mudanças pendentes"
-              className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center justify-between gap-3 border-t bg-card px-4 py-3 md:bottom-0"
+              className="sticky bottom-0 z-10 flex items-center justify-between gap-4 border-t bg-card px-4 py-3"
             >
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1">
                 <p className="text-sm font-medium" aria-live="polite">
-                  {sentence(enter.length, "entra", "entram")}, {sentence(leave.length, "sai", "saem")}
+                  {sentence(enter.length, "permissão entra", "permissões entram")}, {sentence(leave.length, "sai", "saem")}
                 </p>
+                {leave.length > 0 && (
+                  <p className="text-sm">
+                    <span className="font-medium text-destructive">Sai:</span> {listLabels(leave)}
+                  </p>
+                )}
+                {notice && (
+                  <p aria-hidden className="flex items-start gap-2 text-sm text-muted-foreground">
+                    <Info className="mt-0.5 size-4 shrink-0" />
+                    {notice}
+                  </p>
+                )}
                 {saveError && (
                   <p role="alert" className="text-sm text-destructive">
                     {saveError}
                   </p>
                 )}
               </div>
-              <div className="flex gap-2">
+              <div className="flex shrink-0 gap-2">
                 <Button variant="ghost" onClick={discard} disabled={saving}>
                   Descartar
                 </Button>
