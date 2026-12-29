@@ -36,6 +36,7 @@ export interface WelcomeModalLike {
 /** Payload do modal no formato da API do Discord: um campo de nick com os limites da regra do jogo. */
 function toModalPayload() {
   const field = WELCOME_NICK_MODAL.field;
+  const referrer = WELCOME_NICK_MODAL.referrerField;
   return {
     custom_id: WELCOME_NICK_MODAL.customId,
     title: WELCOME_NICK_MODAL.title,
@@ -51,6 +52,21 @@ function toModalPayload() {
             style: TextInputStyle.Short,
             min_length: field.minLength,
             max_length: field.maxLength,
+            required: true,
+          },
+        ],
+      },
+      {
+        type: ComponentType.ActionRow,
+        components: [
+          {
+            type: ComponentType.TextInput,
+            custom_id: referrer.customId,
+            label: referrer.label,
+            placeholder: referrer.placeholder,
+            style: TextInputStyle.Short,
+            min_length: referrer.minLength,
+            max_length: referrer.maxLength,
             required: true,
           },
         ],
@@ -92,11 +108,13 @@ export class WelcomeInteractions {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       deferred = true;
       const nick = interaction.fields.getTextInputValue(WELCOME_NICK_MODAL.field.customId);
+      // Modal enviado antes de o campo de indicação existir não traz o campo: vira a recusa clara, não erro.
+      const referrerNick = readReferrerNick(interaction);
       // Quem não está no servidor não cria conta: a checagem vem antes de qualquer escrita.
       const inGuild = await this.isInGuild(interaction.user.id);
       if (inGuild === null) return void (await interaction.editReply({ content: WELCOME_REPLIES.memberCheckFailed }));
       if (!inGuild) return void (await interaction.editReply({ content: WELCOME_REPLIES.notMember }));
-      const outcome = await registerNickFromDiscord(this.handle, this.registration, toProfile(interaction.user), nick);
+      const outcome = await registerNickFromDiscord(this.handle, this.registration, toProfile(interaction.user), nick, referrerNick ? { nick: referrerNick } : null, "welcome");
       if (outcome.banned) return void (await interaction.editReply({ content: BOT_BANNED_REPLY }));
       // Sem conta é porque o nick era inválido (nada foi gravado): a resposta aponta o botão para tentar de novo.
       const content = outcome.userId === null ? `${outcome.reply}\n\n${WELCOME_REPLIES.retryHint}` : outcome.reply;
@@ -124,6 +142,16 @@ export class WelcomeInteractions {
     } catch (error) {
       this.logger.error(`Não consegui responder o formulário do nick: ${String(error)}`);
     }
+  }
+}
+
+/** Quem te indicou, digitado no modal (TASK-123). Campo ausente ou vazio vira null: a regra recusa quando precisa. */
+function readReferrerNick(interaction: WelcomeModalLike): string | null {
+  try {
+    const value = interaction.fields.getTextInputValue(WELCOME_NICK_MODAL.referrerField.customId).trim();
+    return value || null;
+  } catch {
+    return null;
   }
 }
 

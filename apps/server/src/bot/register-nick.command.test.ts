@@ -13,14 +13,17 @@ import { parseEnv } from "../config/env.js";
 import { ALBION_PLAYER_LOOKUP } from "../members/albion-lookup.token.js";
 import { NickRegistrationService } from "../members/nick-registration.service.js";
 import { NickRequestService, type NickRequestedEvent } from "../members/nick-request.service.js";
-import { ReferralService } from "../members/referral.service.js";
 import { RegisterNickCommand, type SlashInteractionLike } from "./register-nick.command.js";
+import type { ReferrerPick } from "./referral.command.js";
 
 const baseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: testes do /registrar não podem ser pulados");
 
 const GUILD = "123456789012345678";
 const BOOTSTRAP_ADMIN = "700000000000000099";
+/** Membro aprovado que indica nos testes (TASK-123): é o @ escolhido por padrão no comando. */
+const REFERRER_DISCORD_ID = "700000000000000500";
+const REFERRER_PICK: ReferrerPick = { id: REFERRER_DISCORD_ID, username: "indicador", globalName: "Indicador" };
 const PUBLIC_URL = "http://localhost:3000";
 const albionCalls: string[] = [];
 /** Responde na hora: a espera de até 3 s pela API travada é provada em nick.http.test.ts, e somada aqui estourava o limite do teste. */
@@ -91,7 +94,10 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
     await app.listen(0, "127.0.0.1");
     // Hook do embed da staff (TASK-015) assina o mesmo serviço: aqui um listener registra o disparo.
     app.get(NickRequestService).onRequested((e) => void events.push(e));
-    command = new RegisterNickCommand(app.get(NickRegistrationService), app.get(ReferralService), handle, GUILD);
+    const referrer = await upsertUserByDiscordId(handle.db, { discordId: REFERRER_DISCORD_ID, discordUsername: "indicador" });
+    await grantRole(handle.db, referrer.id, "member");
+    await setGameNick(handle.db, referrer.id, "Indicador");
+    command = new RegisterNickCommand(app.get(NickRegistrationService), handle, GUILD);
   }, 60_000);
 
   afterAll(async () => {
@@ -103,10 +109,15 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
     events.length = 0;
   });
 
-  const run = async (discordId: string, nick: string, guildId: string | null = GUILD) => {
+  /** Registra pelo comando. Sem o último argumento, o indicador é o membro de teste; `null` simula quem não preenche. */
+  const run = async (discordId: string, nick: string, guildId: string | null = GUILD, referrer: ReferrerPick | null = REFERRER_PICK) => {
     const fake = fakeInteraction(discordId, guildId);
-    await command.onRegister([fake.interaction], { nick });
+    await command.onRegister([fake.interaction], { nick, indicado_por: referrer ?? undefined });
     return fake;
+  };
+  const referredByOf = async (discordId: string) => {
+    const userId = await findUserIdByDiscordId(handle.db, discordId);
+    return (await handle.db.select().from(schema.users).where(eq(schema.users.id, userId!)))[0]!.referredBy;
   };
   const requestsOf = async (userId: string) =>
     (await handle.db.select().from(schema.nickRequests).where(eq(schema.nickRequests.userId, userId))).map((r) => [r.nick, r.status]);
@@ -124,11 +135,65 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
     expect(await requestsOf(userId!)).toEqual([["Ravenmoor", "pending"]]);
     expect(events.map((e) => [e.created, e.request.nick, e.request.userId])).toEqual([[true, "Ravenmoor", userId]]);
     expect(albionCalls).toContain("Ravenmoor");
+    // A indicação entra antes do pedido (TASK-123): a conta nova já sai com quem indicou.
+    expect(await referredByOf("700000000000000001")).toBe(await findUserIdByDiscordId(handle.db, REFERRER_DISCORD_ID));
   });
 
-  it("segundo comando corrige a pendência sem duplicar (AC#3, AC#4)", async () => {
+  it("quem precisa de indicação e não preenche: recusa com a frase de repetir o comando, sem conta, pedido nem indicação (TASK-123, AC#1 e AC#3)", async () => {
+    const { interaction, replies } = await run("700000000000000010", "SemIndicador", GUILD, null);
+    expect(interaction.deferReply).toHaveBeenCalled();
+    expect(replies).toEqual([expect.stringContaining("Falta dizer quem te indicou. Repita o /registrar e escolha quem te indicou na opção indicado_por.")]);
+    expect(replies[0]).toContain("Nada foi registrado.");
+    expect(await findUserIdByDiscordId(handle.db, "700000000000000010")).toBeNull();
+    expect(events).toEqual([]);
+  });
+
+  it("indicador que não é membro ativo: a mesma frase para quem nunca entrou, banido e que saiu, sem nada gravado (TASK-123, AC#2 e AC#3)", async () => {
+    const banido = await upsertUserByDiscordId(handle.db, { discordId: "700000000000000011", discordUsername: "banido" });
+    await setGameNick(handle.db, banido.id, "Banidao");
+    await handle.db.update(schema.users).set({ bannedAt: new Date(), banReason: "teste" }).where(eq(schema.users.id, banido.id));
+    const saiu = await upsertUserByDiscordId(handle.db, { discordId: "700000000000000012", discordUsername: "saiu" });
+    await setGameNick(handle.db, saiu.id, "SaiuDaGuilda");
+    await handle.db.update(schema.users).set({ leftGuildAt: new Date() }).where(eq(schema.users.id, saiu.id));
+    const fora = { id: "700000000000000013", username: "fora", globalName: "Fulano" };
+    const replies = await Promise.all([banido, saiu].map(async (u) => (await run("700000000000000014", "NovoRuim", GUILD, { id: u.discordId, username: u.discordUsername, globalName: null })).replies[0]));
+    replies.push((await run("700000000000000014", "NovoRuim", GUILD, fora)).replies[0]);
+    expect(replies).toEqual([
+      expect.stringContaining("Não achei **banido** como membro ativo. Confira com quem te chamou."),
+      expect.stringContaining("Não achei **saiu** como membro ativo. Confira com quem te chamou."),
+      expect.stringContaining("Não achei **Fulano** como membro ativo. Confira com quem te chamou."),
+    ]);
+    expect(replies.every((r) => r!.includes("Nada foi registrado."))).toBe(true);
+    expect(await findUserIdByDiscordId(handle.db, "700000000000000014")).toBeNull();
+    expect(events).toEqual([]);
+  });
+
+  it("dois envios ao mesmo tempo para quem ainda não tem conta: uma indicação só e um pedido só (TASK-123)", async () => {
+    const other = await upsertUserByDiscordId(handle.db, { discordId: "700000000000000520", discordUsername: "outro" });
+    await grantRole(handle.db, other.id, "member");
+    await setGameNick(handle.db, other.id, "OutroMembro");
+    const pick = (id: string): ReferrerPick => ({ id, username: `u${id.slice(-3)}`, globalName: null });
+    await Promise.all([run("700000000000000015", "Corrida", GUILD, pick(REFERRER_DISCORD_ID)), run("700000000000000015", "Corrida", GUILD, pick("700000000000000520"))]);
+    const userId = (await findUserIdByDiscordId(handle.db, "700000000000000015"))!;
+    expect(await requestsOf(userId)).toEqual([["Corrida", "pending"]]);
+    const referredBy = await referredByOf("700000000000000015");
+    expect([await findUserIdByDiscordId(handle.db, REFERRER_DISCORD_ID), await findUserIdByDiscordId(handle.db, "700000000000000520")]).toContain(referredBy);
+  });
+
+  it("quem indica a si mesmo é recusado com a mensagem de autoindicação, sem gravar nada (TASK-123, AC#2)", async () => {
+    const eu = await upsertUserByDiscordId(handle.db, { discordId: "700000000000000016", discordUsername: "eu" });
+    await grantRole(handle.db, eu.id, "member");
+    const { replies } = await run("700000000000000016", "EuMesmo", GUILD, { id: "700000000000000016", username: "eu", globalName: null });
+    expect(replies).toEqual([expect.stringContaining("Você não pode indicar a si mesmo")]);
+    expect(await referredByOf("700000000000000016")).toBeNull();
+    expect(await requestsOf(eu.id)).toEqual([]);
+  });
+
+  it("segundo comando corrige a pendência sem duplicar, e quem já declarou não é perguntado de novo (AC#3, AC#4, AC#5)", async () => {
     await run("700000000000000002", "Thalya");
-    const { replies } = await run("700000000000000002", "ThalyaReal");
+    const referredBefore = await referredByOf("700000000000000002");
+    const { replies } = await run("700000000000000002", "ThalyaReal", GUILD, null);
+    expect(await referredByOf("700000000000000002")).toBe(referredBefore);
     expect(replies[0]).toContain("pedido pendente foi corrigido para **ThalyaReal**");
     const userId = (await findUserIdByDiscordId(handle.db, "700000000000000002"))!;
     expect(await requestsOf(userId)).toEqual([["ThalyaReal", "pending"]]);
@@ -143,7 +208,8 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
     expect(same.replies).toEqual(["**Grimwald** já é o seu nick atual. Nada foi enviado."]);
     expect(await requestsOf(user.id)).toEqual([]);
     expect(events).toEqual([]);
-    const change = await run("700000000000000003", "GrimwaldII");
+    // Membro aprovado troca de nick sem ser perguntado de novo sobre a indicação (TASK-123, AC#5).
+    const change = await run("700000000000000003", "GrimwaldII", GUILD, null);
     expect(change.replies[0]).toContain("continua como **Grimwald**, com o mesmo acesso");
     const [row] = await handle.db.select().from(schema.users).where(eq(schema.users.id, user.id));
     expect(row!.gameNick).toBe("Grimwald");
@@ -168,12 +234,14 @@ describe.skipIf(!baseUrl)("/registrar nick pelo Discord (TASK-035, Postgres real
   });
 
   it("id do BOOTSTRAP_ADMIN_DISCORD_IDS recebe admin como no login; ninguém mais ganha papel acima de member", async () => {
-    await run(BOOTSTRAP_ADMIN, "ChefeDaGuilda");
+    // Admin de BOOTSTRAP_ADMIN_DISCORD_IDS não precisa de indicação, então passa sem indicador (TASK-123).
+    const chefe = await run(BOOTSTRAP_ADMIN, "ChefeDaGuilda", GUILD, null);
+    expect(chefe.replies[0]).toContain("enviado para aprovação");
     expect(await listRoles(handle.db, (await findUserIdByDiscordId(handle.db, BOOTSTRAP_ADMIN))!)).toEqual(["member", "admin"]);
   });
 
   it("erro inesperado: loga e responde efêmero sem vazar detalhe; falha ao responder não lança", async () => {
-    const broken = new RegisterNickCommand({ registerFromDiscord: () => Promise.reject(new Error("db down")) } as never, {} as never, handle, GUILD);
+    const broken = new RegisterNickCommand({ registerFromDiscord: () => Promise.reject(new Error("db down")) } as never, handle, GUILD);
     const log = vi.spyOn((broken as unknown as { logger: { error: (m: string) => void } }).logger, "error").mockImplementation(() => {});
     const fake = fakeInteraction("700000000000000006");
     await broken.onRegister([fake.interaction], { nick: "Qualquer" });

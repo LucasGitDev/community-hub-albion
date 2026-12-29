@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { getNickStatus, type DbHandle, type DiscordProfile, type NickRequest, type NickStatus } from "@albion-hub/db";
-import { officialNick, sameNick, validateNick } from "@albion-hub/shared";
+import { findUserIdByDiscordId, getNickStatus, getReferrerOf, loadAccess, type DbHandle, type DiscordProfile, type NickRequest, type NickStatus } from "@albion-hub/db";
+import { officialNick, sameNick, validateNick, type ReferralDeclarationOutcome } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import type { RegisterNickOutcome } from "../domain/register-nick.js";
 import { AccountService } from "./account.service.js";
@@ -8,6 +8,7 @@ import { NickCorrectionService } from "./nick-correction.service.js";
 import { OfficialNickService } from "./official-nick.service.js";
 import { ListenerSet, type Listener } from "./listener-set.js";
 import { NickRequestService } from "./nick-request.service.js";
+import { ReferralService, type ReferrerInput, type ReferrerPerson } from "./referral.service.js";
 
 /** Pedido de nick gravado pelo registro (painel, `/registrar` ou modal). Emitido depois do commit. */
 export interface NickRegisteredEvent {
@@ -21,14 +22,28 @@ export type NickRegistrationResult =
   | { kind: "requested"; created: boolean; request: NickRequest; status: NickStatus };
 
 /**
- * Registro vindo do Discord: o resultado mais o id da conta garantida na interação. O id sai daqui porque
- * o `/registrar` também declara a indicação (TASK-074, AC#1), e a indicação é gravada por id de usuário —
- * sem isso o comando teria que redescobrir a conta que este serviço acabou de garantir.
+ * Registro vindo do Discord: o resultado mais o id da conta, quando existe. Recusa por indicação não cria
+ * conta, então `userId` pode ser null mesmo com o resultado sendo uma recusa de indicação (TASK-123).
  */
 export interface DiscordRegistration {
   result: NickRegistrationResult;
   /** null só quando o nick era inválido: nesse caso nenhuma conta foi criada. */
   userId: string | null;
+}
+
+/** Recusa antes de qualquer escrita: tudo que não é o pedido gravado. */
+type Refusal = Exclude<RegisterNickOutcome, { kind: "requested" }>;
+
+/** Traduz a recusa da conferência de indicador para o resultado do registro. */
+function toRefusal(outcome: ReferralDeclarationOutcome): Refusal {
+  switch (outcome.kind) {
+    case "invalid":
+      return { kind: "invalid", error: outcome.error };
+    case "self":
+      return { kind: "referrer_self" };
+    default:
+      return { kind: "referrer_invalid", name: outcome.kind === "referrer_invalid" ? outcome.name : null };
+  }
 }
 
 /** Converte para o resultado plano usado nas respostas do comando. */
@@ -53,6 +68,7 @@ export class NickRegistrationService {
     @Inject(NickRequestService) private readonly requests: NickRequestService,
     @Inject(AccountService) private readonly accounts: AccountService,
     @Inject(NickCorrectionService) private readonly corrections: NickCorrectionService,
+    @Inject(ReferralService) private readonly referrals: ReferralService,
   ) {}
 
   /** Registra um ouvinte do pedido gravado (aviso da blacklist, TASK-114.04). Retorna a função que o remove. */
@@ -60,22 +76,60 @@ export class NickRegistrationService {
     return this.listeners.add(listener);
   }
 
-  async register(userId: string, input: unknown): Promise<NickRegistrationResult> {
+  /**
+   * Quem precisa dizer quem indicou (TASK-123, AC#1 e AC#5): sem nick aprovado, sem indicação gravada e sem
+   * papel de admin. Membro aprovado que troca de nick e quem já declarou não são perguntados de novo.
+   */
+  async referralRequiredFor(userId: string): Promise<boolean> {
+    const db = this.handle.db;
+    const status = await getNickStatus(db, userId);
+    if (status.gameNick) return false;
+    if (await getReferrerOf(db, userId)) return false;
+    return !(await loadAccess(db, userId)).roles.includes("admin");
+  }
+
+  /**
+   * Registro/troca pelo painel. Ordem: valida o nick, vê se precisa de indicação, confere o indicador, e só
+   * então grava a indicação e o pedido. Recusa não deixa rastro (AC#3): nada é gravado antes da conferência.
+   */
+  async register(userId: string, input: unknown, referrer: ReferrerInput | null = null): Promise<NickRegistrationResult> {
     const parsed = validateNick(input);
     if (!parsed.ok) return { kind: "invalid", error: parsed.error };
+    const vetted = await this.vetReferral(userId, await this.referralRequiredFor(userId), referrer);
+    if (vetted.refusal) return vetted.refusal;
+    if (vetted.referrer) await this.referrals.recordReferral(userId, vetted.referrer);
     return this.registerValid(userId, parsed.nick);
   }
 
   /**
-   * Comando do bot: identidade vem da interação na guild configurada (o chamador confere a guild). Valida antes de
-   * criar o usuário e concede os mesmos papéis do login OAuth (`member`, `admin` só para BOOTSTRAP_ADMIN_DISCORD_IDS).
+   * Comando do bot e formulário do privado: identidade vem da interação na guild configurada (o chamador
+   * confere a guild). Quem não tem conta ainda só ganha uma depois de a indicação ser conferida: recusa não
+   * cria conta. Admin de BOOTSTRAP_ADMIN_DISCORD_IDS nunca precisa de indicação.
    */
-  async registerFromDiscord(profile: DiscordProfile, input: unknown): Promise<DiscordRegistration> {
+  async registerFromDiscord(profile: DiscordProfile, input: unknown, referrer: ReferrerInput | null = null): Promise<DiscordRegistration> {
     const parsed = validateNick(input);
     // Nick inválido nem cria conta: não há usuário para devolver, e nada foi gravado.
     if (!parsed.ok) return { result: { kind: "invalid", error: parsed.error }, userId: null };
+    const existingId = await findUserIdByDiscordId(this.handle.db, profile.discordId);
+    const needed = !this.accounts.isBootstrapAdmin(profile.discordId) && (existingId ? await this.referralRequiredFor(existingId) : true);
+    const vetted = await this.vetReferral(existingId, needed, referrer);
+    if (vetted.refusal) return { result: vetted.refusal, userId: existingId };
     const { user } = await this.accounts.ensureFromDiscord(profile);
+    if (vetted.referrer) await this.referrals.recordReferral(user.id, vetted.referrer);
     return { result: await this.registerValid(user.id, parsed.nick), userId: user.id };
+  }
+
+  /** Confere a indicação antes de qualquer escrita. Sem exigência, não olha o indicador (quem já declarou não é perguntado). */
+  private async vetReferral(
+    userId: string | null,
+    needed: boolean,
+    referrer: ReferrerInput | null,
+  ): Promise<{ refusal: Refusal; referrer?: undefined } | { refusal: null; referrer: ReferrerPerson | null }> {
+    if (!needed) return { refusal: null, referrer: null };
+    if (!referrer) return { refusal: { kind: "referral_required" } };
+    const found = await this.referrals.findReferrer(userId, referrer);
+    if (!found.ok) return { refusal: toRefusal(found.outcome) };
+    return { refusal: null, referrer: found.referrer };
   }
 
   private async registerValid(userId: string, nick: string): Promise<NickRegistrationResult> {

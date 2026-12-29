@@ -6,6 +6,17 @@ import { TIMELINE_PUBLISHER, type TimelinePublisher } from "../domain/timeline.j
 import { loadTimelinePeople, publishAfterCommit, TIMELINE_LOGGER } from "../timeline/timeline-people.js";
 import { NickDecisionService } from "./nick-decision.service.js";
 
+/** Indicador como o chamador o conhece: nick digitado, ou a escolha do seletor de membros (com o nome que o Discord mostrou). */
+export type ReferrerInput = { nick: string } | { discordId: string; label: string };
+
+export interface ReferrerPerson {
+  id: string;
+  name: string;
+  gameNick: string | null;
+}
+
+export type ReferrerLookup = { ok: true; referrer: ReferrerPerson } | { ok: false; outcome: ReferralDeclarationOutcome };
+
 /**
  * Serviço interno único da indicação (TASK-074). Bot (`/registrar` e `/indicacao`) e painel só chamam
  * daqui — é regra do projeto, e aqui ela paga: declarar e pagar têm duas corridas de dinheiro (duas
@@ -39,39 +50,63 @@ export class ReferralService implements OnModuleInit {
   }
 
   /**
-   * Declara quem indicou. Recusas dizem o que fazer: autoindicação, quem já declarou (com o nome gravado)
-   * e nick sem conta no painel. A recusa de autoindicação também existe no banco (check), mas a mensagem
-   * boa é esta — o check é a rede, não a porta.
+   * Declara quem indicou, pelo nick digitado. Mesmas regras do indicador por @: ver {@link findReferrer}.
    */
   async declare(referredUserId: string, input: unknown): Promise<ReferralDeclarationOutcome> {
     const parsed = validateNick(input);
     if (!parsed.ok) return { kind: "invalid", error: parsed.error };
     const existing = await getReferrerOf(this.handle.db, referredUserId);
     if (existing) return { kind: "already_declared", referrerNick: existing.gameNick ?? existing.name };
-    const referrer = await findUserByGameNick(this.handle.db, parsed.nick);
-    if (!referrer) return { kind: "referrer_not_found", nick: parsed.nick };
-    return this.declareTo(referredUserId, referrer);
+    return this.declareWith(referredUserId, { nick: parsed.nick });
   }
 
   /**
-   * Mesma declaração, com o indicador escolhido pelo seletor de membros do Discord (TASK-075). O ID não
-   * tem grafia, então a recusa possível deixa de ser "nick errado" e passa a ser "essa pessoa nunca
-   * entrou no painel" — `label` é o nome que o Discord mostrou, para a mensagem dizer de quem se trata.
+   * Mesma declaração, com o indicador escolhido pelo seletor de membros do Discord (TASK-075). O `label`
+   * é o nome que o Discord mostrou, para a recusa dizer de quem se trata.
    */
   async declareByDiscordId(referredUserId: string, referrerDiscordId: string, label: string): Promise<ReferralDeclarationOutcome> {
     const existing = await getReferrerOf(this.handle.db, referredUserId);
     if (existing) return { kind: "already_declared", referrerNick: existing.gameNick ?? existing.name };
-    const referrer = await findUserByDiscordId(this.handle.db, referrerDiscordId);
-    if (!referrer) return { kind: "referrer_not_registered", name: label };
-    return this.declareTo(referredUserId, referrer);
+    return this.declareWith(referredUserId, { discordId: referrerDiscordId, label });
   }
 
-  /** O que as duas portas têm em comum, depois que o indicador já foi achado. */
-  private async declareTo(referredUserId: string, referrer: { id: string; gameNick: string | null; name: string }): Promise<ReferralDeclarationOutcome> {
-    if (referrer.id === referredUserId) return { kind: "self" };
+  /**
+   * Confere o indicador **sem gravar nada** (TASK-123, AC#2 e AC#3). Único critério de quem pode indicar:
+   * membro ativo, com nick aprovado, sem banimento e que não saiu do servidor, e que não seja a própria
+   * pessoa. Toda falha dessas vira a mesma recusa (`referrer_invalid`), sem dizer qual foi. `referredUserId`
+   * é null quando a conta ainda não existe (registro novo): aí não há como ser a própria pessoa.
+   */
+  async findReferrer(referredUserId: string | null, pick: ReferrerInput): Promise<ReferrerLookup> {
+    const db = this.handle.db;
+    let parsedNick: string | null = null;
+    if ("nick" in pick) {
+      const parsed = validateNick(pick.nick);
+      if (!parsed.ok) return { ok: false, outcome: { kind: "invalid", error: parsed.error } };
+      parsedNick = parsed.nick;
+    }
+    const row = parsedNick !== null ? await findUserByGameNick(db, parsedNick) : await findUserByDiscordId(db, (pick as { discordId: string }).discordId);
+    const name = "label" in pick ? pick.label : null;
+    if (row && referredUserId && row.id === referredUserId) return { ok: false, outcome: { kind: "self" } };
+    const active = row && row.gameNick && row.bannedAt === null && row.leftGuildAt === null;
+    if (!row || !active) return { ok: false, outcome: { kind: "referrer_invalid", name } };
+    return { ok: true, referrer: { id: row.id, name: row.name, gameNick: row.gameNick } };
+  }
+
+  /** Declara com o indicador já conferido por {@link findReferrer} (ou recusa a conferência). */
+  private async declareWith(referredUserId: string, pick: ReferrerInput): Promise<ReferralDeclarationOutcome> {
+    const found = await this.findReferrer(referredUserId, pick);
+    if (!found.ok) return found.outcome;
+    return this.recordReferral(referredUserId, found.referrer);
+  }
+
+  /**
+   * Grava a indicação já conferida e liquida o que puder. Único ponto de gravação da indicação: o registro
+   * de nick chama daqui depois de criar a conta, e os comandos e o painel chegam por `declare*`.
+   * Perder a corrida para outra declaração da mesma pessoa devolve `already_declared`: a que venceu vale.
+   */
+  async recordReferral(referredUserId: string, referrer: ReferrerPerson): Promise<ReferralDeclarationOutcome> {
     const db = this.handle.db;
     const declared = await declareReferral(db, referredUserId, referrer.id);
-    // Perdeu a corrida para outra declaração da mesma pessoa: a que venceu é a que vale, e não se troca.
     if (!declared.ok) return { kind: "already_declared", referrerNick: declared.referrer?.gameNick ?? declared.referrer?.name ?? null };
     await this.publishDeclared(referredUserId, referrer.id);
 

@@ -15,6 +15,8 @@ const baseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: testes HTTP de nick não podem ser pulados");
 
 const PUBLIC_URL = "http://localhost:3000";
+/** Membro aprovado que todo registro de teste indica (TASK-123): quem precisa de indicação manda este nick. */
+const REFERRER_NICK = "Indicador";
 const timeline = new FakeTimelinePublisher();
 /** Só este nick trava a consulta Albion: prova que o pedido espera no máximo 3 s (TASK-016 AC#2). Os outros respondem na hora. */
 const HANGING_NICK = "SemEspera";
@@ -61,6 +63,7 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
       .compile();
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
     await app.listen(0, "127.0.0.1");
+    await member("600000000000000990", REFERRER_NICK);
   }, 60_000);
 
   afterAll(async () => {
@@ -79,7 +82,7 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
   const post = (cookie: string | null, body: unknown, origin = PUBLIC_URL) => {
     const req = request(app.getHttpServer()).post("/api/me/nick").set("Origin", origin);
     if (cookie) req.set("Cookie", cookie);
-    return req.send(body as object);
+    return req.send({ referrerNick: REFERRER_NICK, ...(body as object) });
   };
 
   it("API Albion travada atrasa o pedido no máximo 3 s e não o derruba (TASK-118, item 2; TASK-016 AC#2)", async () => {
@@ -107,7 +110,7 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
     const { cookie } = await member("600000000000000001");
     const empty = await request(app.getHttpServer()).get("/api/me/nick").set("Cookie", cookie);
     expect(empty.status).toBe(200);
-    expect(empty.body).toEqual({ gameNick: null, pending: null, lastRejection: null });
+    expect(empty.body).toEqual({ gameNick: null, referralRequired: true, pending: null, lastRejection: null });
 
     const res = await post(cookie, { nick: "  Ravenmoor " });
     expect(res.status).toBe(201);
@@ -125,7 +128,7 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
     const second = await post(cookie, { nick: "ThalyaReal" });
     expect(second.status).toBe(200);
     // Timeline (TASK-077): o membro é ator e alvo; a correção da pendência também aparece.
-    expect(timeline.entries).toEqual([
+    expect(timeline.entries.filter((e) => e.action === "account.nick_requested")).toEqual([
       {
         action: "account.nick_requested",
         summary: "Nick pedido: Thalya",
@@ -137,6 +140,8 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
       expect.objectContaining({ action: "account.nick_requested", summary: "Pedido de nick corrigido: ThalyaReal", recordId: first.body.pending.id }),
     ]);
     expect(second.body.pending.id).toBe(first.body.pending.id);
+    // A indicação gravada também cai na timeline (referral.declared); aqui só interessa a da pendência.
+    expect(timeline.entries.filter((e) => e.action === "account.nick_requested")).toHaveLength(2);
     const rows = await handle.db.select().from(schema.nickRequests).where(eq(schema.nickRequests.userId, user.id));
     expect(rows.map((r) => [r.nick, r.status])).toEqual([["ThalyaReal", "pending"]]);
   });
@@ -151,6 +156,47 @@ describe.skipIf(!baseUrl)("nick do usuário HTTP (TASK-012, Q14/Q31)", () => {
     expect(me.status).toBe(200);
     const status = await request(app.getHttpServer()).get("/api/me/nick").set("Cookie", cookie);
     expect(status.body.gameNick).toBe("Grimwald");
+  });
+
+  it("registro com indicação grava a indicação antes do pedido e publica referral.declared depois do commit (TASK-123, AC#7)", async () => {
+    const { user, cookie } = await member("600000000000000996");
+    timeline.clear();
+    const res = await post(cookie, { nick: "ComIndicacao" });
+    expect(res.status).toBe(201);
+    const [referrer] = await handle.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.gameNick, REFERRER_NICK));
+    const [row] = await handle.db.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(row!.referredBy).toBe(referrer!.id);
+    expect(timeline.ofAction("referral.declared")).toEqual([expect.objectContaining({ action: "referral.declared", summary: expect.stringContaining("indicado por Indicador") })]);
+    expect(timeline.ofAction("account.nick_requested")).toHaveLength(1);
+  });
+
+  it("quem precisa de indicação e não manda o indicador: 400 no campo, sem conta nova, pedido nem indicação (TASK-123, AC#1 e AC#3)", async () => {
+    const discordId = "600000000000000991";
+    const { user, cookie } = await member(discordId);
+    timeline.clear();
+    const res = await post(cookie, { nick: "SemIndicacao", referrerNick: "" });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ field: "referrerNick", message: expect.stringContaining("Diga quem te indicou") });
+    expect(res.body.message).toContain("Nada foi registrado");
+    expect(await handle.db.select().from(schema.nickRequests).where(eq(schema.nickRequests.userId, user.id))).toEqual([]);
+    expect((await handle.db.select().from(schema.users).where(eq(schema.users.id, user.id)))[0]!.referredBy).toBeNull();
+    expect(timeline.entries).toEqual([]);
+  });
+
+  it("indicador que não é membro ativo: 400 com a mesma frase para inexistente, banido e que saiu (TASK-123, AC#2 e AC#3)", async () => {
+    const { user, cookie } = await member("600000000000000992");
+    const banned = await member("600000000000000993", "Banidinho");
+    await handle.db.update(schema.users).set({ bannedAt: new Date(), banReason: "teste" }).where(eq(schema.users.id, banned.user.id));
+    const left = await member("600000000000000994", "Saiu");
+    await handle.db.update(schema.users).set({ leftGuildAt: new Date() }).where(eq(schema.users.id, left.user.id));
+    const unknown = await post(cookie, { nick: "Fantasma", referrerNick: "NinguemAqui" });
+    const ofBanned = await post(cookie, { nick: "Fantasma", referrerNick: "Banidinho" });
+    const ofLeft = await post(cookie, { nick: "Fantasma", referrerNick: "Saiu" });
+    expect([unknown.status, ofBanned.status, ofLeft.status]).toEqual([400, 400, 400]);
+    expect(ofBanned.body.message).toBe(unknown.body.message);
+    expect(ofLeft.body.message).toBe(unknown.body.message);
+    expect(unknown.body.message).toContain("Não achei um membro ativo com esse nick");
+    expect(await handle.db.select().from(schema.nickRequests).where(eq(schema.nickRequests.userId, user.id))).toEqual([]);
   });
 
   it("recusa nick inválido (400), igual ao vigente (409) e outra origem (403)", async () => {

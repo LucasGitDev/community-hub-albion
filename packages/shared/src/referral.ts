@@ -52,9 +52,12 @@ export type ReferralDeclarationOutcome =
   | { kind: "invalid"; error: string }
   | { kind: "self" }
   | { kind: "already_declared"; referrerNick: string | null }
-  | { kind: "referrer_not_found"; nick: string }
-  /** Escolheu pelo @ alguém que existe no Discord mas nunca entrou no painel (TASK-075). */
-  | { kind: "referrer_not_registered"; name: string }
+  /**
+   * Indicador que não é membro ativo: nick inexistente, banido, que saiu do servidor, sem nick aprovado,
+   * ou quem nunca entrou no painel (TASK-123, AC#2). A recusa é uma só, para não revelar quem está banido.
+   * `name` é quem foi escolhido pelo @ (nada para o nick digitado, que já diz a grafia).
+   */
+  | { kind: "referrer_invalid"; name: string | null }
   | { kind: "declared"; referrerNick: string; reward: ReferralReward };
 
 const buf = (value: bigint) => formatAmount(value, "buffunfa");
@@ -80,6 +83,16 @@ function rewardLine(reward: ReferralReward): string {
   }
 }
 
+/**
+ * A mesma recusa para qualquer indicador que não é membro ativo (TASK-123, AC#2). Não diz se a pessoa
+ * está banida, saiu ou nunca registrou nick: quem usa o formulário não descobre quem está banido.
+ */
+export function referrerInvalidText(name: string | null): string {
+  return name
+    ? `Não achei **${name}** como membro ativo. Confira com quem te chamou.`
+    : "Não achei um membro ativo com esse nick. Confira a grafia com quem te chamou.";
+}
+
 /** Texto da resposta efêmera da declaração (bot). Toda recusa diz o que fazer a seguir (Q18). */
 export function buildReferralReply(outcome: ReferralDeclarationOutcome): string {
   switch (outcome.kind) {
@@ -91,10 +104,8 @@ export function buildReferralReply(outcome: ReferralDeclarationOutcome): string 
       return outcome.referrerNick
         ? `Você já declarou **${outcome.referrerNick}** como quem te indicou, e isso não muda mais. Se estiver errado, fale com a staff.`
         : "Você já declarou quem te indicou, e isso não muda mais. Se estiver errado, fale com a staff.";
-    case "referrer_not_found":
-      return `Não achei ninguém com o nick **${outcome.nick}** no painel. Confira a grafia e peça para essa pessoa registrar o nick dela com \`/registrar\` — depois disso você declara de novo.`;
-    case "referrer_not_registered":
-      return `**${outcome.name}** ainda não entrou no painel, então não dá para registrar a indicação. Peça para essa pessoa entrar no painel ou usar \`/registrar\` — depois disso você declara de novo.`;
+    case "referrer_invalid":
+      return referrerInvalidText(outcome.name);
     case "declared":
       return `Indicação registrada: **${outcome.referrerNick}** te indicou. ${rewardLine(outcome.reward)}`;
   }

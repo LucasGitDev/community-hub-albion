@@ -2,7 +2,7 @@ import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Logger } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { banUser, createDb, findUserIdByDiscordId, getNickStatus, listRoles, runMigrations, schema, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { banUser, createDb, findUserIdByDiscordId, getNickStatus, grantRole, listRoles, runMigrations, schema, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import { MessageFlags } from "discord.js";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,6 @@ import { REGISTER_REPLIES } from "../domain/register-nick.js";
 import { WELCOME_NICK_MODAL, WELCOME_REGISTER_BUTTON, WELCOME_REPLIES } from "../domain/welcome-dm.js";
 import { ALBION_PLAYER_LOOKUP } from "../members/albion-lookup.token.js";
 import { NickRegistrationService } from "../members/nick-registration.service.js";
-import { ReferralService } from "../members/referral.service.js";
 import { RegisterNickCommand, type SlashInteractionLike } from "./register-nick.command.js";
 import type { WelcomeGateway } from "./welcome-dm.gateway.js";
 import { WelcomeInteractions } from "./welcome-dm.interactions.js";
@@ -57,12 +56,23 @@ function buttonInteraction(discordId: string) {
   return { interaction, showModal };
 }
 
-function modalInteraction(discordId: string, nick: string, guildId: string | null = null) {
+/** Membro aprovado que indica nos testes (TASK-123). */
+const REFERRER_NICK = "Indicador";
+const REFERRER_DISCORD_ID = "800000000000000900";
+
+/** `referrerNick` null simula modal enviado antes do campo existir: o Discord não traz o campo. */
+function modalInteraction(discordId: string, nick: string, guildId: string | null = null, referrerNick: string | null = REFERRER_NICK) {
   const replies: string[] = [];
   const interaction = {
     user: userOf(discordId),
     guildId,
-    fields: { getTextInputValue: (customId: string) => (customId === WELCOME_NICK_MODAL.field.customId ? nick : "") },
+    fields: {
+      getTextInputValue: (customId: string) => {
+        if (customId === WELCOME_NICK_MODAL.field.customId) return nick;
+        if (customId === WELCOME_NICK_MODAL.referrerField.customId && referrerNick !== null) return referrerNick;
+        throw new Error(`campo ausente: ${customId}`);
+      },
+    },
     reply: vi.fn(async (o: { content: string }) => void replies.push(o.content)),
     deferReply: vi.fn(async (_o: { flags: MessageFlags.Ephemeral }) => undefined),
     editReply: vi.fn(async (o: { content: string }) => void replies.push(o.content)),
@@ -141,7 +151,10 @@ describe.skipIf(!baseUrl)("boas-vindas com Postgres real (TASK-120)", () => {
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
     await app.listen(0, "127.0.0.1");
     registration = app.get(NickRegistrationService);
-    command = new RegisterNickCommand(registration, app.get(ReferralService), handle, GUILD);
+    command = new RegisterNickCommand(registration, handle, GUILD);
+    const referrer = await upsertUserByDiscordId(handle.db, profileOf(REFERRER_DISCORD_ID));
+    await grantRole(handle.db, referrer.id, "member");
+    await setGameNick(handle.db, referrer.id, REFERRER_NICK);
   }, 60_000);
 
   afterAll(async () => {
@@ -193,7 +206,7 @@ describe.skipIf(!baseUrl)("boas-vindas com Postgres real (TASK-120)", () => {
 
     it("quem tem pedido pendente não recebe", async () => {
       const gateway = fakeGateway();
-      await registration.registerFromDiscord(profileOf("800000000000000013"), "Ravenmoor");
+      await registration.registerFromDiscord(profileOf("800000000000000013"), "Ravenmoor", { nick: REFERRER_NICK });
       await new WelcomeListener(handle, gateway, GUILD, PUBLIC_URL).onMemberAdd([member("800000000000000013")] as never);
       expect(gateway.sendDirect).not.toHaveBeenCalled();
     });
@@ -214,13 +227,35 @@ describe.skipIf(!baseUrl)("boas-vindas com Postgres real (TASK-120)", () => {
       const welcome = modalInteraction("800000000000000020", "Ravenmoor");
       await build(gateway).onNickSubmit([welcome.interaction as never]);
       const slash = slashInteraction("800000000000000021");
-      await command.onRegister([slash.interaction], { nick: "Ravenmoor" });
+      await command.onRegister([slash.interaction], { nick: "Ravenmoor", indicado_por: { id: REFERRER_DISCORD_ID, username: "indicador", globalName: null } });
       expect(welcome.replies).toEqual(slash.replies);
       expect(welcome.replies[0]).toContain("**Ravenmoor** enviado para aprovação");
       expect(welcome.interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
       expect(await requestsOf("800000000000000020")).toEqual([["Ravenmoor", "pending"]]);
       expect(await requestsOf("800000000000000020")).toEqual(await requestsOf("800000000000000021"));
       expect(await rolesOf("800000000000000020")).toEqual(await rolesOf("800000000000000021"));
+    });
+
+    it("sem quem indicou (campo vazio ou modal antigo sem o campo): recusa clara, sem conta, pedido nem indicação (TASK-123, AC#1 e AC#3)", async () => {
+      const gateway = fakeGateway(["800000000000000030", "800000000000000031"]);
+      const vazio = modalInteraction("800000000000000030", "Ravenmoor", null, "");
+      await build(gateway).onNickSubmit([vazio.interaction as never]);
+      const antigo = modalInteraction("800000000000000031", "Ravenmoor", null, null);
+      await build(gateway).onNickSubmit([antigo.interaction as never]);
+      for (const r of [vazio.replies, antigo.replies]) {
+        expect(r).toEqual([expect.stringContaining("Preencha o campo Quem te indicou e envie de novo.")]);
+        expect(r[0]).toContain("Nada foi registrado.");
+      }
+      expect(await findUserIdByDiscordId(handle.db, "800000000000000030")).toBeNull();
+      expect(await findUserIdByDiscordId(handle.db, "800000000000000031")).toBeNull();
+    });
+
+    it("indicador que não é membro ativo no formulário: a mesma frase do comando, sem nada gravado (TASK-123, AC#2)", async () => {
+      const gateway = fakeGateway(["800000000000000032"]);
+      const { interaction, replies } = modalInteraction("800000000000000032", "Ravenmoor", null, "NinguemAqui");
+      await build(gateway).onNickSubmit([interaction as never]);
+      expect(replies).toEqual([expect.stringContaining("Não achei um membro ativo com esse nick. Confira a grafia com quem te chamou.")]);
+      expect(await findUserIdByDiscordId(handle.db, "800000000000000032")).toBeNull();
     });
 
     it("o mesmo formulário dentro do servidor também funciona", async () => {
