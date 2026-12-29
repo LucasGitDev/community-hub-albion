@@ -1,9 +1,10 @@
 ---
 id: TASK-116
 title: 'Ninguém aprova nem paga o próprio saque, exceto admin'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29 00:04'
+updated_date: '2026-12-29 00:05'
 labels: []
 dependencies: []
 priority: high
@@ -38,3 +39,9 @@ Hoje quem é da staff pode aprovar e pagar o próprio saque, sem outra pessoa co
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Regra única no repositório de saques, lida dentro da transação com o papel atual do ator, para aprovar, liquidar e abrir para si já pago. Recusa própria 403 com frase clara. Na fila, o item próprio explica por que aprovar e pagar estão desligados; recusar segue. Sem migration.
+<!-- SECTION:PLAN:END -->
