@@ -13,6 +13,7 @@ import { AdminMembers } from "./pages/AdminMembers";
 import { AdminAccess } from "./pages/AdminAccess";
 import { AdminSettings } from "./pages/AdminSettings";
 import { Events } from "./pages/Events";
+import { EventPage } from "./pages/EventPage";
 import { WalletProvider } from "./api/WalletProvider";
 import { QueueProvider } from "./api/QueueProvider";
 import { ShopQueueProvider } from "./api/ShopQueueProvider";
@@ -66,6 +67,8 @@ const router = createBrowserRouter(
             <Route path="/loja" element={<Shop />} />
             {/* Eventos: qualquer membro vê e se inscreve (TASK-023). */}
             <Route path="/eventos" element={<Events />} />
+            {/* Página própria do evento (TASK-110): o endereço que a mensagem do Discord e a lista apontam. */}
+            <Route path="/eventos/:id" element={<EventPage />} />
             {/* Gate de UI com as mesmas regras CASL da API; a API é a autoridade (TASK-009). */}
             {/* Quem aprova, recusa ou paga vê a fila (AC7, TASK-052.03); cada botão confere a própria ação. */}
             <Route

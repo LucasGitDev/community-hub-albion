@@ -1,4 +1,5 @@
 import {
+  NO_ENTRY_FEE,
   ALLOWED_EVENT_TRANSITIONS,
   EVENT_TRANSITIONS,
   EVENT_TRANSITION_ACTIONS,
@@ -196,4 +197,35 @@ export function nextPollDelay(options: { visible: boolean; failures?: number }):
   if (!options.visible) return null;
   const failures = options.failures ?? 0;
   return Math.min(POLL_INTERVAL_MS * 2 ** failures, 60_000);
+}
+
+/** Endereço da página de um evento (TASK-110). Quem chama manda o id, nunca texto livre. */
+export const eventPagePath = (eventId: string): string => `/eventos/${eventId}`;
+
+const EVENT_PAGE_PATH = /^\/eventos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Destino de login vindo do `state` do roteador: só a página de um evento. Qualquer outra coisa vira null e
+ * o login segue para a carteira. A API valida de novo; isto só evita mandar lixo para ela.
+ */
+export const safeEventPagePath = (value: unknown): string | null => (typeof value === "string" && EVENT_PAGE_PATH.test(value) ? value : null);
+
+const relativeFmt = new Intl.RelativeTimeFormat("pt-BR", { numeric: "always" });
+
+/** "em 2 horas" / "há 3 dias" de um horário em relação a `now`. Passa de hora em hora e de dia em dia. */
+export function relativeStart(iso: string, now: number): string {
+  const minutes = Math.round((new Date(iso).getTime() - now) / 60_000);
+  const abs = Math.abs(minutes);
+  if (abs < 60) return relativeFmt.format(minutes, "minute");
+  if (abs < 60 * 24) return relativeFmt.format(Math.round(minutes / 60), "hour");
+  return relativeFmt.format(Math.round(minutes / (60 * 24)), "day");
+}
+
+/**
+ * Quanto falta em Buffunfa para entrar agora (null = não falta, ou a carteira ainda não respondeu). Quem já
+ * está inscrito já pagou, então não entra nessa conta. Usado pela lista e pela página do evento.
+ */
+export function missingBuffunfaFor(event: EventDto, signup: EventSignupDto | null, buffunfa: bigint | null): bigint | null {
+  const entryFee = BigInt(event.entryFee);
+  return entryFee > NO_ENTRY_FEE && !signup && buffunfa !== null && buffunfa < entryFee ? entryFee - buffunfa : null;
 }
