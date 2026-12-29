@@ -22,7 +22,7 @@ import {
   type RemoveEventSignupResult,
   type SignupPrevious,
 } from "@albion-hub/db";
-import { canManageAnyEvent, defineAbilityFor, ENTRY_FEE_REFUND_REASONS, formatAmount, type EventMemberDto, type EventOccupancyDto, type EventSignupCandidateDto, type EventSignupDto } from "@albion-hub/shared";
+import { canManageAnyEvent, defineAbilityFor, ENTRY_FEE_REFUND_REASONS, formatAmount, type EventDto, type EventMemberDto, type EventOccupancyDto, type EventSignupCandidateDto, type EventSignupDto, type EventSignupListItemDto } from "@albion-hub/shared";
 import { DB_HANDLE } from "../db/db.module.js";
 import { TIMELINE_PUBLISHER, type TimelineAction, type TimelineEntry, type TimelinePublisher } from "../domain/timeline.js";
 import { loadTimelinePeople, publishAfterCommit, TIMELINE_LOGGER } from "../timeline/timeline-people.js";
@@ -89,6 +89,20 @@ export class EventSignupsService {
   /** Nome de exibição de cada pessoa citada na tela (inscritos e owner). */
   members(userIds: readonly string[]): Promise<EventMemberDto[]> {
     return listMemberNicks(this.handle.db, userIds);
+  }
+
+  /**
+   * Lista do evento como a tela de inscritos a mostra: as inscrições, o nome de quem aparece (inscritos e
+   * owner) e, para quem edita (`canEdit`), se aceitar agora cobra a taxa na espera (TASK-093). Compartilhada
+   * pela lista de inscritos e pela página do evento, para que as duas digam a mesma coisa.
+   */
+  async roster(event: Pick<EventDto, "id" | "ownerUserId">, canEdit: boolean): Promise<{ signups: EventSignupListItemDto[]; members: EventMemberDto[] }> {
+    const signups = await this.list(event.id);
+    const members = await this.members([event.ownerUserId, ...signups.map((s) => s.userId)]);
+    if (!canEdit) return { signups, members };
+    // `chargeOnAccept` só para quem edita e só na espera: diz se aceitar agora cobra a taxa, para a tela avisar antes (TASK-093).
+    const charging = new Set(await this.acceptCharges(event.id));
+    return { signups: signups.map((s) => (s.status === "waitlist" ? { ...s, chargeOnAccept: charging.has(s.id) } : s)), members };
   }
 
   /** Entra numa role ou troca de role (AC#2/AC#3). Fora de `open` é recusado (AC#5). */

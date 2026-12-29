@@ -78,12 +78,7 @@ export class EventSignupsController {
   async list(@Param("id") id: string, @Res({ passthrough: true }) res: Response, @CurrentAuth() auth: Auth): Promise<{ signups: EventSignupListItemDto[]; members: EventMemberDto[] }> {
     const event = await this.load(id);
     res.setHeader("Cache-Control", "no-store");
-    const signups = await this.signups.list(event.id);
-    const members = await this.signups.members([event.ownerUserId, ...signups.map((s) => s.userId)]);
-    if (!this.canEdit(event, auth)) return { signups, members };
-    // `chargeOnAccept` só para quem edita e só na espera: diz se aceitar agora cobra a taxa, para a tela avisar antes (TASK-093).
-    const charging = new Set(await this.signups.acceptCharges(event.id));
-    return { signups: signups.map((s) => (s.status === "waitlist" ? { ...s, chargeOnAccept: charging.has(s.id) } : s)), members };
+    return this.signups.roster(event, this.canEdit(event, auth));
   }
 
   /** Entra na role (ou troca). Quem entra é sempre a sessão, nunca um id vindo do corpo (AC#3). */
