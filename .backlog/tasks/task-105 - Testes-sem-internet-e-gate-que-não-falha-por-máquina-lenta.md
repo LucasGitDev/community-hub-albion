@@ -1,10 +1,10 @@
 ---
 id: TASK-105
 title: Testes sem internet e gate que não falha por máquina lenta
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28 13:50'
-updated_date: '2026-12-28 15:40'
+updated_date: '2026-12-29 13:37'
 labels: []
 milestone: m-12
 dependencies: []
@@ -46,6 +46,12 @@ Trazido da albion-tesouraria (scripts/vitest-block-network.mjs, scripts/quality-
 - [ ] #8 Notas e final summary com evidências; commits Conventional atômicos sem co-autor
 - [ ] #9 PR merged na main com quality gate verde; branch e worktree removidos
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Bloquear fetch e sockets externos nos dois projetos do vitest. 2. caffeinate só no Mac. 3. Smoke da imagem espera até 90 s. 4. Teste de fiação dos serviços opcionais do bot. 5. Lançador do e2e com banco próprio, reaproveitando startTestRun. 6. Resumo recusa relatório de rodada anterior. 7. Investigar o 404 pontual do teste de versão.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
