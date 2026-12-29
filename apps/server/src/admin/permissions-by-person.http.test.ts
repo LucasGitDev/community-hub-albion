@@ -234,6 +234,22 @@ describe.skipIf(!baseUrl)("permissões por pessoa valem na API (TASK-052.02)", (
     expect(banidoCaller.status).toBe(200);
   });
 
+  it("item 1: texto do mural de quem não gere a blacklist recebe 403 antes de banir, e a pessoa segue ativa", async () => {
+    const boss = await session(["admin"]);
+    const banidor = await session();
+    await setCapabilities(boss, banidor.id, ["bans:manage", "members:view"]);
+    const alvo = await session(["member"]);
+    const recusado = await http()
+      .post(`/api/admin/members/${alvo.id}/ban`)
+      .set("Cookie", banidor.cookie)
+      .set("Origin", PUBLIC_URL)
+      .send({ reason: "teste", publicText: "texto que não devia entrar" });
+    expect(recusado.status).toBe(403);
+    expect(recusado.body.message).toMatch(/blacklist/i);
+    const [depois] = await handle.db.select().from(schema.users).where(eq(schema.users.id, alvo.id));
+    expect(depois!.bannedAt).toBeNull();
+  });
+
   it("item 10: a resposta de banir não traz a blacklist sem blacklist:manage", async () => {
     const boss = await session(["admin"]);
     const banidor = await session();
