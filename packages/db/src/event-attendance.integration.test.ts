@@ -5,10 +5,12 @@ import {
   applyEventTransition,
   createDb,
   createEvent,
+  createLootSplit,
   getEvent,
   getLedgerBalance,
   joinEventRole,
   listEventRoleBuffunfa,
+  listEventPresence,
   listEventRoles,
   listLedgerEntriesByReference,
   openVoiceSession,
@@ -17,6 +19,7 @@ import {
   runMigrations,
   saveEventTemplate,
   schema,
+  setEventPresence,
   setEventRoleBuffunfa,
   setEventVoiceChannelId,
   upsertUserByDiscordId,
@@ -92,6 +95,9 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     return { event: (await getEvent(handle.db, id))!, startedAt, finishedAt };
   };
 
+  /** Recibo de uma linha por usuário, para comparar sem depender da ordem da lista. */
+  const byUser = (rows: { userId: string | null; amount: bigint; skip: string | null; presenceEditedAfterPayment: boolean }[]) =>
+    Object.fromEntries(rows.map((r) => [r.userId!, { amount: r.amount, skip: r.skip, edited: r.presenceEditedAfterPayment }]));
 
   const voice = async (discordUserId: string, channelId: string, from: Date, to: Date) => {
     const session = await openVoiceSession(handle.db, { discordUserId, channelId, at: from });
@@ -377,5 +383,74 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     expect(await listLedgerEntriesByReference(handle.db, "event", id)).toHaveLength(0);
     expect((await getEvent(handle.db, id))!.buffunfaPaidAt).toBeNull();
     expect(await getLedgerBalance(handle.db, membro.id, "buffunfa")).toBe(0n);
+  });
+
+  it("recibo congelado: editar a presença depois de pago não muda quem recebe nem quanto, e o ledger fica igual (fix)", async () => {
+    const owner = await nextUser();
+    const cheio = await nextUser();
+    const falto = await nextUser();
+    const { event, startedAt } = await finishedEvent(owner.id, "chan-recibo", [
+      { userId: cheio.id, roleName: "Tank" },
+      { userId: falto.id, roleName: "Tank" },
+    ]);
+    await voice(cheio.discordId, "chan-recibo", startedAt, new Date(startedAt.getTime() + HOUR));
+    await voice(falto.discordId, "chan-recibo", startedAt, new Date(startedAt.getTime() + HOUR * 0.5));
+    await setEventRoleBuffunfa(handle.db, event.id, await slotIdOf(event.id, "Tank"), 25n);
+    expect(await payEventAttendance(handle.db, event.id, { actorUserId: owner.id })).toMatchObject({ ok: true, alreadyPaid: false });
+
+    const antes = byUser((await previewEventAttendance(handle.db, event.id))!.rows);
+    expect(antes[cheio.id]).toEqual({ amount: 25n, skip: null, edited: false });
+    expect(antes[falto.id]).toEqual({ amount: 0n, skip: "below_presence", edited: false });
+
+    // O caller zera quem recebeu e sobe quem ficou de fora: a presença do evento muda de verdade...
+    const edit = await setEventPresence(handle.db, event.id, {
+      entries: [
+        { discordUserId: cheio.discordId, presenceBp: 0 },
+        { discordUserId: falto.discordId, presenceBp: 10_000 },
+      ],
+      actorUserId: owner.id,
+    });
+    expect(edit.ok).toBe(true);
+    expect((await listEventPresence(handle.db, event.id)).find((c) => c.userId === falto.id)!.presenceBp).toBe(10_000);
+
+    // ...mas o recibo continua com as mesmas pessoas e os mesmos valores, marcando a edição.
+    const depois = await previewEventAttendance(handle.db, event.id);
+    expect(depois).toMatchObject({ total: 25n, paidAt: expect.any(Date) });
+    expect(byUser(depois!.rows)).toEqual({
+      [cheio.id]: { amount: 25n, skip: null, edited: true },
+      [falto.id]: { amount: 0n, skip: "not_paid", edited: true },
+    });
+    expect(await getLedgerBalance(handle.db, cheio.id, "buffunfa")).toBe(25n);
+    expect(await getLedgerBalance(handle.db, falto.id, "buffunfa")).toBe(0n);
+    expect(await listLedgerEntriesByReference(handle.db, "event", event.id)).toHaveLength(1);
+  });
+
+  it("depois de pago, segunda chamada continua idempotente e devolve o recibo, mesmo com presença editada (fix)", async () => {
+    const owner = await nextUser();
+    const membro = await nextUser();
+    const { event, startedAt } = await finishedEvent(owner.id, "chan-idem-edit", [{ userId: membro.id, roleName: "Tank" }]);
+    await voice(membro.discordId, "chan-idem-edit", startedAt, new Date(startedAt.getTime() + HOUR));
+    await setEventRoleBuffunfa(handle.db, event.id, await slotIdOf(event.id, "Tank"), 14n);
+    expect(await payEventAttendance(handle.db, event.id, { actorUserId: owner.id })).toMatchObject({ ok: true, alreadyPaid: false });
+    await setEventPresence(handle.db, event.id, { entries: [{ discordUserId: membro.discordId, presenceBp: 0 }], actorUserId: owner.id });
+
+    const again = await payEventAttendance(handle.db, event.id, { actorUserId: owner.id });
+    expect(again).toMatchObject({ ok: true, alreadyPaid: true, preview: { total: 14n } });
+    expect(await getLedgerBalance(handle.db, membro.id, "buffunfa")).toBe(14n);
+    expect(await listLedgerEntriesByReference(handle.db, "event", event.id)).toHaveLength(1);
+  });
+
+  it("rascunho de split criado depois do pagamento usa a presença editada (fix)", async () => {
+    const owner = await nextUser();
+    const membro = await nextUser();
+    const { event, startedAt } = await finishedEvent(owner.id, "chan-split-edit", [{ userId: membro.id, roleName: "Tank" }]);
+    await voice(membro.discordId, "chan-split-edit", startedAt, new Date(startedAt.getTime() + HOUR));
+    await setEventRoleBuffunfa(handle.db, event.id, await slotIdOf(event.id, "Tank"), 9n);
+    expect(await payEventAttendance(handle.db, event.id, { actorUserId: owner.id })).toMatchObject({ ok: true, alreadyPaid: false });
+
+    expect((await setEventPresence(handle.db, event.id, { entries: [{ discordUserId: membro.discordId, presenceBp: 5_000 }], actorUserId: owner.id })).ok).toBe(true);
+    const created = await createLootSplit(handle.db, { eventId: event.id, totalSilver: 1_000n, fee: { type: "percent", value: 0n }, createdBy: owner.id });
+    if (!created.ok) throw new Error(created.reason);
+    expect(created.split.lines.find((l) => l.discordUserId === membro.discordId)).toMatchObject({ presenceBp: 5_000 });
   });
 });

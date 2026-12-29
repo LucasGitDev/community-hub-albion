@@ -1,18 +1,22 @@
 import {
   attendanceMemo,
+  attendanceReceiptRows,
+  attendanceRoleFromMemo,
   attendanceRows,
   attendanceTotal,
   isBuffunfaValue,
   type AttendanceRow,
   type BuffunfaRange,
+  type ReceiptCredit,
   type SplitPresenceDto,
 } from "@albion-hub/shared";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "./client.js";
 import type { EventTx } from "./events-repo.js";
 import { insertLedgerEntry } from "./ledger-repo.js";
 import { eventCallWindowMs, listEventPresence } from "./loot-split-repo.js";
-import { eventRoleSlots, events } from "./schema.js";
+import { memberNick } from "./member-nick.js";
+import { eventPresenceOverrides, eventRoleSlots, events, ledgerEntries, users } from "./schema.js";
 
 /**
  * Buffunfa por participação em evento (TASK-057, F6-8 a F6-11).
@@ -117,10 +121,10 @@ const toPresence = (c: Awaited<ReturnType<typeof listEventPresence>>[number]): S
  * medição aqui, e é isso que impede o caller de ajustar a presença de um lado e não entender por que
  * o outro não mudou.
  *
- * Depois do pagamento os valores por role estão congelados, então recalcular devolve exatamente o que
- * foi lançado. Editar a presença depois de pago não muda lançamento nenhum (o ledger é imutável), mas
- * mudaria a tela — por isso `setEventRoleBuffunfa` já recusa depois de pago, e o recibo vive do
- * `buffunfa_paid_at`.
+ * Depois do pagamento (`buffunfa_paid_at`) a tela não recalcula: quem recebeu e quanto vêm dos
+ * lançamentos `event_attendance` gravados, e a presença editada depois só aparece marcada na linha.
+ * Editar a presença depois de pago não muda lançamento nenhum (o ledger é imutável) e não muda o
+ * recibo; vale para as próximas levas de prata (PE4).
  */
 export async function previewEventAttendance(db: Database, eventId: string): Promise<EventAttendancePreview | null> {
   const [event] = await db
@@ -135,13 +139,63 @@ export async function previewEventAttendance(db: Database, eventId: string): Pro
     .where(eq(events.id, eventId));
   if (!event) return null;
   const [present, slots, windowMs] = await Promise.all([listEventPresence(db, eventId), listEventRoleBuffunfa(db, eventId), eventCallWindowMs(db, eventId)]);
-  const rows = attendanceRows(present.map(toPresence), {
+  const input = {
     windowMs,
     measured: event.channelId !== null,
     valueByRole: new Map(slots.map((s) => [s.name, s.value])),
     waitlistZeroes: !event.waitlistPresenceCounts,
-  });
+  };
+  const rows = event.paidAt
+    ? attendanceReceiptRows(present.map(toPresence), {
+        ...input,
+        ...(await receiptSources(db, eventId)),
+      })
+    : attendanceRows(present.map(toPresence), input);
   return { windowMs, measured: event.channelId !== null, paidAt: event.paidAt, rows, total: attendanceTotal(rows) };
+}
+
+/** O que o recibo lê do banco além da presença: os lançamentos gravados e quem editou depois do pagamento. */
+async function receiptSources(db: Reader, eventId: string): Promise<{ credits: ReceiptCredit[]; editedAfterPayment: Set<string> }> {
+  const [credits, editedAfterPayment] = await Promise.all([listAttendanceCredits(db, eventId), listEditedAfterPayment(db, eventId)]);
+  return { credits, editedAfterPayment };
+}
+
+/** Lançamentos `event_attendance` em Buffunfa deste evento: um por pessoa paga, na ordem em que saíram. */
+async function listAttendanceCredits(db: Reader, eventId: string): Promise<ReceiptCredit[]> {
+  const rows = await db
+    .select({
+      userId: ledgerEntries.userId,
+      discordUserId: users.discordId,
+      nick: memberNick(users),
+      memo: ledgerEntries.memo,
+      amount: ledgerEntries.amount,
+    })
+    .from(ledgerEntries)
+    .innerJoin(users, eq(users.id, ledgerEntries.userId))
+    .where(
+      and(
+        eq(ledgerEntries.kind, "event_attendance"),
+        eq(ledgerEntries.currency, "buffunfa"),
+        eq(ledgerEntries.referenceType, "event"),
+        eq(ledgerEntries.referenceId, eventId),
+      ),
+    )
+    .orderBy(asc(ledgerEntries.createdAt), asc(ledgerEntries.id));
+  return rows.map((r) => ({ userId: r.userId, discordUserId: r.discordUserId, nick: r.nick, roleName: attendanceRoleFromMemo(r.memo), amount: r.amount }));
+}
+
+/**
+ * Quem teve a presença editada depois do `buffunfa_paid_at`. A comparação é no banco, e os dois
+ * carimbos vêm de `clock_timestamp()` tirados sob a trava do evento: a ordem de edição e de pagamento
+ * é a ordem em que aconteceram.
+ */
+async function listEditedAfterPayment(db: Reader, eventId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ discordUserId: eventPresenceOverrides.discordUserId })
+    .from(eventPresenceOverrides)
+    .innerJoin(events, eq(events.id, eventPresenceOverrides.eventId))
+    .where(and(eq(eventPresenceOverrides.eventId, eventId), sql`${eventPresenceOverrides.updatedAt} > ${events.buffunfaPaidAt}`));
+  return new Set(rows.map((r) => r.discordUserId));
 }
 
 export type PayEventAttendanceResult =
@@ -203,7 +257,7 @@ export async function payEventAttendance(db: Database, eventId: string, options:
     // O carimbo fecha o pagamento na mesma transação dos lançamentos: ou tudo existe, ou nada existe.
     const updated = await tx
       .update(events)
-      .set({ buffunfaPaidAt: sql`now()`, updatedAt: sql`now()` })
+      .set({ buffunfaPaidAt: sql`clock_timestamp()`, updatedAt: sql`now()` })
       .where(and(eq(events.id, eventId), isNull(events.buffunfaPaidAt)))
       .returning({ id: events.id });
     if (updated.length === 0) return { ok: false as const, reason: "not_found" as const };

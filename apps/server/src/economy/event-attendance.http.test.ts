@@ -327,6 +327,26 @@ describe.skipIf(!baseUrl)("Buffunfa por presença HTTP (TASK-057)", () => {
     });
   });
 
+  describe("recibo depois de pago (fix)", () => {
+    it("editar a presença depois do pagamento não muda o recibo, e a linha marca a edição", async () => {
+      const event = await finishedEvent();
+      expect((await send("patch", `/api/events/${event.id}/attendance/roles/${event.roles[0]!.id}`, caller, { value: 22 })).status).toBe(200);
+      const before = await getLedgerBalance(handle.db, membroId, "buffunfa");
+      expect((await send("post", `/api/events/${event.id}/attendance/payout`, caller)).status).toBe(201);
+      const paid = (await attendance(caller, event.id)).body as EventAttendanceDto;
+      expect(paid).toMatchObject({ total: "22", lines: [{ key: membroDiscordId, amount: "22", skip: null, presenceEditedAfterPayment: false }] });
+
+      // O caller zera a presença de quem recebeu: a edição vale para as próximas levas, não para esta.
+      const edit = await send("put", `/api/events/${event.id}/presence`, caller, { entries: [{ discordUserId: membroDiscordId, presenceBp: 0 }] });
+      expect(edit.status).toBe(200);
+
+      const receipt = (await attendance(caller, event.id)).body as EventAttendanceDto;
+      expect(receipt).toMatchObject({ total: "22", paidAt: paid.paidAt });
+      expect(receipt.lines).toEqual([expect.objectContaining({ key: membroDiscordId, amount: "22", skip: null, presenceBp: 0, presenceEditedAfterPayment: true })]);
+      expect(await getLedgerBalance(handle.db, membroId, "buffunfa")).toBe(before + 22n);
+    });
+  });
+
   /**
    * Fica por último de propósito: este teste **credita** o mesmo membro dos outros, e o extrato
    * deles é conferido em valor absoluto.

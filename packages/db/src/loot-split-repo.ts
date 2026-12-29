@@ -247,13 +247,15 @@ export async function setEventPresence(db: Database, eventId: string, input: Set
     if (!event) return { ok: false as const, reason: "not_found" as const };
     if (event.status !== "finished") return { ok: false as const, reason: "event_not_editable" as const, status: event.status };
 
+    // `clock_timestamp()` e não `now()`: o recibo compara este instante com `buffunfa_paid_at` (ver
+    // `listEditedAfterPayment`), e `now()` seria o início desta transação, não o momento da edição.
     if (input.entries.length > 0)
       await tx
         .insert(eventPresenceOverrides)
-        .values(input.entries.map((e) => ({ eventId, discordUserId: e.discordUserId, presenceBp: e.presenceBp, updatedBy: input.actorUserId })))
+        .values(input.entries.map((e) => ({ eventId, discordUserId: e.discordUserId, presenceBp: e.presenceBp, updatedBy: input.actorUserId, updatedAt: sql`clock_timestamp()` })))
         .onConflictDoUpdate({
           target: [eventPresenceOverrides.eventId, eventPresenceOverrides.discordUserId],
-          set: { presenceBp: sql`excluded.presence_bp`, updatedBy: input.actorUserId, updatedAt: sql`now()` },
+          set: { presenceBp: sql`excluded.presence_bp`, updatedBy: input.actorUserId, updatedAt: sql`clock_timestamp()` },
         });
 
     // **Todos** os rascunhos, não só o primeiro: a tela abre um de cada vez, mas a API permite N levas
