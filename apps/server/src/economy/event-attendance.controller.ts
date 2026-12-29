@@ -114,8 +114,9 @@ export class EventAttendanceController {
    * Fecha a Buffunfa do evento: cria os lançamentos de quem bateu os 90% (AC#6). Idempotente — a
    * segunda chamada devolve o mesmo recibo sem creditar nada de novo.
    *
-   * Evento sem canal de presença carimbado leva 409 com a frase da F6-11, e nada é escrito: sem
-   * medição não existe comparecimento provado.
+   * Evento que não está finalizado (em andamento, ou cancelado depois de iniciado) leva 409 com a
+   * frase de `not_finished`: a presença ainda não fechou. Evento sem canal de presença carimbado leva
+   * 409 com a frase da F6-11. Nos dois casos nada é escrito e nada é publicado na timeline.
    */
   @Post("payout")
   @UseGuards(SameOriginGuard)
@@ -126,6 +127,7 @@ export class EventAttendanceController {
     const result = await this.attendance.pay(event, auth.user.id);
     if (!result.ok) {
       if (result.reason === "not_found") throw new NotFoundException("Evento não encontrado.");
+      if (result.reason === "not_finished") throw new ConflictException("Só dá para pagar a Buffunfa de evento finalizado.");
       throw new ConflictException("Este evento não teve canal de voz carimbado: sem presença medida, ninguém recebe Buffunfa.");
     }
     return attendanceToDto(result.preview);

@@ -61,7 +61,10 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
    * Evento finalizado com janela de uma hora. `channelId` null = evento sem canal carimbado, que é o
    * caso da F6-11 (o bot nunca gravou o canal, então não houve medição).
    */
-  const finishedEvent = async (owner: string, channelId: string | null, signUps: { userId: string; roleName: string }[] = []): Promise<{ event: EventDto; startedAt: Date; finishedAt: Date }> => {
+  const FIXED_START = new Date("2026-03-01T20:00:00.000Z");
+
+  /** Evento criado, aberto, com as inscrições e **em andamento**: a presença ainda não fechou. */
+  const runningEvent = async (owner: string, channelId: string | null, signUps: { userId: string; roleName: string }[] = []): Promise<{ id: string; startedAt: Date }> => {
     const created = await createEvent(handle.db, {
       templateId,
       name: `Evento ${++seq}`,
@@ -77,12 +80,18 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     for (const s of signUps) await signUp(id, s.userId, s.roleName);
     if (!(await applyEventTransition(handle.db, id, "running")).ok) throw new Error("não iniciou");
     if (channelId) await setEventVoiceChannelId(handle.db, id, channelId);
-    const startedAt = new Date("2026-03-01T20:00:00.000Z");
+    await handle.db.update(schema.events).set({ startedAt: FIXED_START }).where(eq(schema.events.id, id));
+    return { id, startedAt: FIXED_START };
+  };
+
+  /** Evento finalizado com janela de uma hora. Ver `runningEvent` para o `channelId` nulo. */
+  const finishedEvent = async (owner: string, channelId: string | null, signUps: { userId: string; roleName: string }[] = []): Promise<{ event: EventDto; startedAt: Date; finishedAt: Date }> => {
+    const { id, startedAt } = await runningEvent(owner, channelId, signUps);
     const finishedAt = new Date(startedAt.getTime() + HOUR);
-    await handle.db.update(schema.events).set({ startedAt }).where(eq(schema.events.id, id));
     if (!(await applyEventTransition(handle.db, id, "finished", { at: finishedAt })).ok) throw new Error("não finalizou");
     return { event: (await getEvent(handle.db, id))!, startedAt, finishedAt };
   };
+
 
   const voice = async (discordUserId: string, channelId: string, from: Date, to: Date) => {
     const session = await openVoiceSession(handle.db, { discordUserId, channelId, at: from });
@@ -338,5 +347,35 @@ describe.skipIf(!baseUrl)("Buffunfa por presença em evento (TASK-057, Postgres 
     expect(paid).toMatchObject({ ok: true, alreadyPaid: false });
     expect(await listLedgerEntriesByReference(handle.db, "event", event.id)).toHaveLength(0);
     expect(await getLedgerBalance(handle.db, healer.id, "buffunfa")).toBe(0n);
+  });
+
+  it("pagar com o evento em andamento recusa, sem lançamento e sem carimbo; finalizado, paga (fix)", async () => {
+    const owner = await nextUser();
+    const membro = await nextUser();
+    const { id, startedAt } = await runningEvent(owner.id, "chan-andamento", [{ userId: membro.id, roleName: "Tank" }]);
+    await voice(membro.discordId, "chan-andamento", startedAt, new Date(startedAt.getTime() + HOUR));
+    await setEventRoleBuffunfa(handle.db, id, await slotIdOf(id, "Tank"), 20n);
+
+    expect(await payEventAttendance(handle.db, id, { actorUserId: owner.id })).toEqual({ ok: false, reason: "not_finished" });
+    expect(await listLedgerEntriesByReference(handle.db, "event", id)).toHaveLength(0);
+    expect((await getEvent(handle.db, id))!.buffunfaPaidAt).toBeNull();
+
+    expect((await applyEventTransition(handle.db, id, "finished", { at: new Date(startedAt.getTime() + HOUR) })).ok).toBe(true);
+    expect(await payEventAttendance(handle.db, id, { actorUserId: owner.id })).toMatchObject({ ok: true, alreadyPaid: false });
+    expect(await getLedgerBalance(handle.db, membro.id, "buffunfa")).toBe(20n);
+  });
+
+  it("pagar Buffunfa de evento cancelado depois de iniciado recusa, sem lançamento e sem carimbo (fix)", async () => {
+    const owner = await nextUser();
+    const membro = await nextUser();
+    const { id, startedAt } = await runningEvent(owner.id, "chan-cancelado", [{ userId: membro.id, roleName: "Tank" }]);
+    await voice(membro.discordId, "chan-cancelado", startedAt, new Date(startedAt.getTime() + HOUR));
+    await setEventRoleBuffunfa(handle.db, id, await slotIdOf(id, "Tank"), 20n);
+    expect((await applyEventTransition(handle.db, id, "cancelled", { reason: "a call caiu" })).ok).toBe(true);
+
+    expect(await payEventAttendance(handle.db, id, { actorUserId: owner.id })).toEqual({ ok: false, reason: "not_finished" });
+    expect(await listLedgerEntriesByReference(handle.db, "event", id)).toHaveLength(0);
+    expect((await getEvent(handle.db, id))!.buffunfaPaidAt).toBeNull();
+    expect(await getLedgerBalance(handle.db, membro.id, "buffunfa")).toBe(0n);
   });
 });
