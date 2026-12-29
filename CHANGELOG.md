@@ -33,7 +33,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 - O nick no painel é igual ao do jogo, com as maiúsculas certas.
 - Boas-vindas no privado, com botão para registrar o seu nick.
-- Na indicação, basta marcar o @ do membro, sem digitar o nick.
+- Quem se registra pela primeira vez diz quem o indicou. No `/registrar`, basta marcar o @ da pessoa.
 
 ### Gestão (staff e admin)
 
@@ -42,6 +42,7 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - Tela Acessos: escolha o que cada pessoa pode fazer no painel, uma permissão por vez ou pelos conjuntos Caller e Staff.
 - Botão que copia `/invite` com o nick de cada inscrito, para montar o grupo no jogo.
 - Saque parado há mais de 24 horas gera um aviso no canal da staff.
+- O pedido de nick mostra quem indicou a pessoa, no canal da staff e na fila do painel.
 - Extrato da guilda com todos os lançamentos num lugar só.
 - Central de eventos: adicionar, renomear e tirar roles de um evento já criado, e gerir inscritos com o evento em andamento.
 - Prêmio em Buffunfa por role, visível no evento e editável no painel desde o rascunho.
