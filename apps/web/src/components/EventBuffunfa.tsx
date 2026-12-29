@@ -359,7 +359,14 @@ function AttendanceTable({ dto }: { dto: EventAttendanceDto }) {
                 <TableCell className="w-full whitespace-normal">
                   <span className="font-medium">{line.nick}</span>
                   {line.roleName && <span className="ml-2 text-xs text-muted-foreground">{line.roleName}</span>}
-                  {skip && <span className="ml-2 inline-flex align-middle"><Pill tone="neutral">{skip}</Pill></span>}
+                  {skip && (
+                    <span className="ml-2 inline-flex max-w-full align-middle">
+                      {/* Quebra linha: o motivo longo não pode empurrar a coluna de Buffunfa para fora da tela no celular. */}
+                      <Pill tone="neutral" className="h-auto whitespace-normal py-0.5 text-left">
+                        {skip}
+                      </Pill>
+                    </span>
+                  )}
                   {line.presenceEditedAfterPayment && <span className="block text-xs text-muted-foreground">presença editada depois do pagamento</span>}
                   <span className="num block text-xs text-muted-foreground sm:hidden">
                     {line.presenceMs > 0 ? `${formatPresence(line.presenceMs)} na call` : "não entrou na call"}
