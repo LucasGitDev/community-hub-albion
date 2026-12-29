@@ -1,7 +1,7 @@
-import { type DynamicModule, Module } from "@nestjs/common";
-import { IntentsBitField } from "discord.js";
+import { type DynamicModule, Logger, Module } from "@nestjs/common";
 import { NecordModule } from "necord";
 import type { Env } from "../config/env.js";
+import { type ApplicationFlagsReader, readApplicationFlags, resolveGatewayIntents } from "./bot-intents.js";
 import { DISCORD_GUILD_GATEWAY, DISCORD_GUILD_ID, DiscordJsGuildGateway } from "./discord-guild.gateway.js";
 import { DISCORD_GUILD_MEMBERS_GATEWAY, DiscordJsGuildMembersGateway } from "./discord-guild-members.gateway.js";
 import { BUFFUNFA_EMOJI_FILE, BUFFUNFA_EMOJI_GATEWAY, BUFFUNFA_EMOJI_ID, BuffunfaEmojiService, DiscordJsGuildEmojiGateway } from "./buffunfa-emoji.service.js";
@@ -57,6 +57,8 @@ export class BotModule {
       | "BUFFUNFA_EMOJI_FILE"
       | "DISCORD_BLACKLIST_CHANNEL_ID"
     >,
+    // Dublê da leitura das flags da aplicação (TASK-120): só testes passam; em produção lê o Discord.
+    options: { readApplicationFlags?: ApplicationFlagsReader } = {},
   ): DynamicModule {
     if (!env.DISCORD_MEMBER_ROLE_ID) throw new Error("DISCORD_MEMBER_ROLE_ID obrigatória com o bot ligado");
     if (!env.DISCORD_STAFF_CHANNEL_ID) throw new Error("DISCORD_STAFF_CHANNEL_ID obrigatória com o bot ligado");
@@ -68,12 +70,19 @@ export class BotModule {
       // Global só por causa do MEMBER_IMPORTER: o controller de admin (AuthModule) usa o mesmo serviço do comando.
       global: true,
       imports: [
-        NecordModule.forRoot({
-          token: env.DISCORD_TOKEN,
-          // GuildVoiceStates: join/leave/move em voz (TASK-018).
-          intents: [IntentsBitField.Flags.Guilds, IntentsBitField.Flags.GuildVoiceStates],
-          // Single guild (Q4): comandos registrados só na GUILD_ID, nunca globais.
-          development: [env.GUILD_ID],
+        // GuildVoiceStates: join/leave/move em voz (TASK-018). GuildMembers (boas-vindas, TASK-120) só se a
+        // permissão Server Members Intent estiver ligada no portal: senão o login falha. Decidido no boot.
+        NecordModule.forRootAsync({
+          useFactory: async () => ({
+            token: env.DISCORD_TOKEN,
+            intents: await resolveGatewayIntents({
+              token: env.DISCORD_TOKEN,
+              readFlags: options.readApplicationFlags ?? readApplicationFlags,
+              logger: new Logger("BotModule"),
+            }),
+            // Single guild (Q4): comandos registrados só na GUILD_ID, nunca globais.
+            development: [env.GUILD_ID],
+          }),
         }),
       ],
       providers: [
