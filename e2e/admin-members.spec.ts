@@ -55,6 +55,8 @@ test("admin vê a lista, busca e filtra por sem nick (AC#1, AC#2, AC#4)", async 
   await expect(page.getByText("Nenhum membro com esse filtro.")).toBeVisible();
   await snap(page, "admin-membros-filtro-vazio");
   await page.getByRole("button", { name: "Limpar filtros" }).click();
+  // "Limpar filtros" não zera a busca: a conta do admin volta pela própria busca, sem depender da página.
+  await page.getByLabel("Buscar por nick ou usuário do Discord").fill(admin);
   await expect(page.getByRole("row").filter({ hasText: `@${admin}` })).toBeVisible();
 });
 
