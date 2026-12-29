@@ -214,7 +214,7 @@ describe.skipIf(!baseUrl)("banido não age pelo bot (TASK-112)", () => {
     const actor = await userWith("member");
     const fx = fakeEffects(actor.id);
     await ban(actor.id);
-    const command = new RegisterNickCommand(fx.registration as never, fx.referrals as never, handle, GUILD);
+    const command = new RegisterNickCommand(fx.registration as never, handle, GUILD);
     const { interaction, replies } = fakeInteraction(actor.discordId);
     await command.onRegister([interaction as never], { nick: "NovoNick", indicado_por: undefined });
     expect(fx.registration.registerFromDiscord).not.toHaveBeenCalled();

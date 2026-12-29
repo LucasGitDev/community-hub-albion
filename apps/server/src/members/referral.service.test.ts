@@ -1,16 +1,15 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { createDb, createSession, getLedgerBalance, grantRole, runMigrations, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
+import { createDb, createSession, getLedgerBalance, getReferrerOf, grantRole, requestNick, runMigrations, schema, setGameNick, upsertUserByDiscordId, type DbHandle } from "@albion-hub/db";
 import { REFERRAL_BONUS, REFERRAL_MONTHLY_REWARD_CAP } from "@albion-hub/shared";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AppModule, configureApp } from "../app.module.js";
 import { parseEnv } from "../config/env.js";
 import { ALBION_PLAYER_LOOKUP } from "./albion-lookup.token.js";
 import { NickDecisionService } from "./nick-decision.service.js";
-import { NickRegistrationService } from "./nick-registration.service.js";
 import { ReferralService } from "./referral.service.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 
@@ -30,7 +29,6 @@ describe.skipIf(!baseUrl)("Indicação: serviço e rota da staff (TASK-074, Post
   let app: INestApplication;
   let handle: DbHandle;
   let referrals: ReferralService;
-  let registration: NickRegistrationService;
   let decisions: NickDecisionService;
   let seq = 0;
   const timeline = new FakeTimelinePublisher();
@@ -46,11 +44,13 @@ describe.skipIf(!baseUrl)("Indicação: serviço e rota da staff (TASK-074, Post
 
   const buffunfa = (id: string) => getLedgerBalance(handle.db, id, "buffunfa");
 
-  /** Registro + aprovação pelo caminho real: é a aprovação que libera o dinheiro (F11). */
+  /**
+   * Pedido + aprovação: é a aprovação que libera o dinheiro (F11). O pedido vai direto ao repositório porque o
+   * registro agora exige quem indicou (TASK-123): estes testes medem o pagamento, não a porta do registro.
+   */
   const approveNickFor = async (userId: string, nick: string, staffId: string) => {
-    const result = await registration.register(userId, nick);
-    if (result.kind !== "requested") throw new Error(`registro inesperado: ${result.kind}`);
-    const decided = await decisions.approve(result.request.id, staffId);
+    const { request } = await requestNick(handle.db, userId, nick);
+    const decided = await decisions.approve(request.id, staffId);
     if (!decided.ok) throw new Error(decided.reason);
   };
 
@@ -86,7 +86,6 @@ describe.skipIf(!baseUrl)("Indicação: serviço e rota da staff (TASK-074, Post
     app = configureApp(moduleRef.createNestApplication({ logger: false }));
     await app.listen(0, "127.0.0.1");
     referrals = app.get(ReferralService);
-    registration = app.get(NickRegistrationService);
     decisions = app.get(NickDecisionService);
   }, 120_000);
 
@@ -103,7 +102,7 @@ describe.skipIf(!baseUrl)("Indicação: serviço e rota da staff (TASK-074, Post
 
   it("recusa indicar quem não tem conta no painel, dizendo como resolver (AC#5)", async () => {
     const quem = await newUser("QuemDeclara");
-    expect(await referrals.declare(quem.id, "NickSemConta")).toEqual({ kind: "referrer_not_found", nick: "NickSemConta" });
+    expect(await referrals.declare(quem.id, "NickSemConta")).toEqual({ kind: "referrer_invalid", name: null });
   });
 
   describe("pelo @ do membro (TASK-075)", () => {
@@ -118,7 +117,25 @@ describe.skipIf(!baseUrl)("Indicação: serviço e rota da staff (TASK-074, Post
 
     it("quem existe no Discord mas nunca entrou no painel é recusado pelo nome que o Discord mostrou", async () => {
       const referred = await newUser("IndicadoDeFantasma");
-      expect(await referrals.declareByDiscordId(referred.id, "999999999999999999", "Fulano")).toEqual({ kind: "referrer_not_registered", name: "Fulano" });
+      expect(await referrals.declareByDiscordId(referred.id, "999999999999999999", "Fulano")).toEqual({ kind: "referrer_invalid", name: "Fulano" });
+    });
+
+    // TASK-123, AC#2: banido, quem saiu e quem nunca aprovou nick recebem a mesma recusa, sem dizer qual é o caso.
+    it("banido, quem saiu e sem nick aprovado são recusados pelo @ com a mesma frase", async () => {
+      const referred = await newUser("IndicadoPeloArrobaInvalido");
+      const banido = await newUser("BanidoPeloArroba");
+      await handle.db.update(schema.users).set({ bannedAt: new Date(), banReason: "teste" }).where(eq(schema.users.id, banido.id));
+      const saiu = await newUser("SaiuPeloArroba");
+      await handle.db.update(schema.users).set({ leftGuildAt: new Date() }).where(eq(schema.users.id, saiu.id));
+      const semNick = await upsertUserByDiscordId(handle.db, { discordId: "742000000000009999", discordUsername: "semnick" });
+      const outcomes = [
+        await referrals.declareByDiscordId(referred.id, banido.discordId, "Banido"),
+        await referrals.declareByDiscordId(referred.id, saiu.discordId, "Saiu"),
+        await referrals.declareByDiscordId(referred.id, semNick.discordId, "Sem nick"),
+      ];
+      expect(outcomes.map((o) => o.kind)).toEqual(["referrer_invalid", "referrer_invalid", "referrer_invalid"]);
+      expect(outcomes.map((o) => (o.kind === "referrer_invalid" ? o.name : null))).toEqual(["Banido", "Saiu", "Sem nick"]);
+      expect(await getReferrerOf(handle.db, referred.id)).toBeNull();
     });
 
     it("autoindicação pelo @ continua recusada", async () => {

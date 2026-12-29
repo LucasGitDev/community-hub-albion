@@ -24,6 +24,11 @@ export class AccountService {
     @Inject(AUTH_ENV) private readonly env: Env,
   ) {}
 
+  /** Quem entra como admin já no primeiro login (BOOTSTRAP_ADMIN_DISCORD_IDS). Nunca precisa de indicação (TASK-123). */
+  isBootstrapAdmin(discordId: string): boolean {
+    return rolesForLogin(discordId, this.env.BOOTSTRAP_ADMIN_DISCORD_IDS).includes("admin");
+  }
+
   async ensureFromDiscord(profile: DiscordProfile): Promise<EnsuredAccount> {
     const db = this.handle.db;
     const before = await db.query.users.findFirst({ where: (u, { eq }) => eq(u.discordId, profile.discordId), columns: { id: true } });

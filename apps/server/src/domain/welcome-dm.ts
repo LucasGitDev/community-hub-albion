@@ -19,6 +19,14 @@ export const WELCOME_NICK_MODAL = {
     minLength: NICK_MIN_LENGTH,
     maxLength: NICK_MAX_LENGTH,
   },
+  /** Quem te indicou (TASK-123): obrigatório para quem ainda não é membro aprovado. Digitado, porque o seletor de membros não enxerga o servidor daqui. */
+  referrerField: {
+    customId: "indicado_por",
+    label: "Quem te indicou",
+    placeholder: "Nick no jogo de quem te chamou para a guilda",
+    minLength: NICK_MIN_LENGTH,
+    maxLength: NICK_MAX_LENGTH,
+  },
 } as const;
 
 export const WELCOME_REPLIES = {
@@ -42,13 +50,14 @@ export function buildWelcomeEmbed(input: { guildName: string; publicUrl: string 
   const panel = input.publicUrl ? `: ${input.publicUrl}` : ".";
   return {
     title: `Boas-vindas a ${guild}`,
-    description: "Antes de tudo, registre o nick do seu personagem do Albion. É com ele que o painel e os eventos reconhecem você.",
+    description: "Antes de tudo, registre o nick do seu personagem do Albion e diga quem te indicou. É com o nick que o painel e os eventos reconhecem você.",
     color: 0x3498db,
     fields: [
-      { name: "O que fazer agora", value: `Clique em **Registrar meu nick** e digite o nick do seu personagem. Só leva alguns segundos.` },
+      { name: "O que fazer agora", value: "Clique em **Registrar meu nick**, digite o nick do seu personagem e o nick de quem te indicou. Só leva alguns segundos." },
+      { name: "Por que pedimos quem te indicou", value: "A staff precisa saber quem trouxe você para a guilda antes de aprovar o nick. Sem isso o registro não é feito." },
       { name: "Depois do registro", value: "A staff aprova o pedido. Seu apelido no servidor vira o nick do jogo, e o cargo Membro libera o acesso." },
       { name: "Próximos passos", value: `Inscreva-se nos eventos pelo canal de eventos no Discord e acompanhe sua prata no painel${panel}` },
-      { name: "Pelo servidor", value: "O comando /registrar no servidor faz o mesmo." },
+      { name: "Pelo servidor", value: "O comando /registrar no servidor faz o mesmo, com quem te indicou na opção indicado_por." },
     ],
     buttons: [{ customId: WELCOME_REGISTER_BUTTON, label: "Registrar meu nick", style: "primary" }],
   };

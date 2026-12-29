@@ -15,6 +15,7 @@ import { NickDecisionService } from "./nick-decision.service.js";
 import { NickRegistrationService } from "./nick-registration.service.js";
 import { NickRequestService } from "./nick-request.service.js";
 import { NickCorrectionService } from "./nick-correction.service.js";
+import { ReferralService } from "./referral.service.js";
 
 const baseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!baseUrl && process.env.CI) throw new Error("CI sem TEST_DATABASE_URL: testes da grafia oficial não podem ser pulados");
@@ -29,6 +30,8 @@ const neverAnswers = () => new Promise<AlbionLookupResult>(() => undefined);
 /** Relógio falso: o prazo passa na hora, sem esperar 3 s de verdade. */
 const deadlinePassed = async () => undefined;
 const neverPasses = () => new Promise<void>(() => undefined);
+/** Indicador de todo registro de teste (TASK-123): membro ativo com nick aprovado. */
+const REFERRER = { nick: "Indicador" } as const;
 
 describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (TASK-118, itens 2 e 3)", () => {
   let handle: DbHandle;
@@ -58,6 +61,7 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
         NickDecisionService,
         NickRegistrationService,
         NickCorrectionService,
+        ReferralService,
         OfficialNickService,
         { provide: AUTH_ENV, useValue: { BOOTSTRAP_ADMIN_DISCORD_IDS: [] } },
         { provide: DB_HANDLE, useValue: handle },
@@ -68,6 +72,8 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
     }).compile();
     moduleRef.useLogger(false);
     const app = await moduleRef.init();
+    // Indicador membro ativo: todo registro de teste de quem ainda não é membro indica este nick (TASK-123).
+    await user(REFERRER.nick);
     registration = moduleRef.get(NickRegistrationService);
     requests = moduleRef.get(NickRequestService);
     decisions = moduleRef.get(NickDecisionService);
@@ -99,7 +105,7 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
     it("achou o jogador: o pedido leva a grafia do jogo, mesmo digitado em outra caixa", async () => {
       albion.lookup.mockResolvedValue(found("Erijj"));
       const u = await user();
-      const result = await registration.register(u.id, "erijj");
+      const result = await registration.register(u.id, "erijj", REFERRER);
       expect(result).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
       expect(albion.lookup).toHaveBeenCalledWith("erijj");
       expect(wait).toHaveBeenCalledWith(3_000);
@@ -108,26 +114,26 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
     it("não achou: grava o digitado", async () => {
       albion.lookup.mockResolvedValue(notFound);
       const u = await user();
-      expect(await registration.register(u.id, "Erijj")).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
+      expect(await registration.register(u.id, "Erijj", REFERRER)).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
     });
 
     it("API fora do ar: grava o digitado", async () => {
       albion.lookup.mockResolvedValue(down);
       const u = await user();
-      expect(await registration.register(u.id, "Erijj")).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
+      expect(await registration.register(u.id, "Erijj", REFERRER)).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
     });
 
     it("consulta desligada: grava o digitado", async () => {
       albion.lookup.mockResolvedValue(off);
       const u = await user();
-      expect(await registration.register(u.id, "Erijj")).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
+      expect(await registration.register(u.id, "Erijj", REFERRER)).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
     });
 
     it("consulta lenta: passado o prazo de 3 s, grava o digitado sem esperar a resposta", async () => {
       albion.lookup.mockImplementation(neverAnswers);
       wait.mockImplementation(deadlinePassed);
       const u = await user();
-      const result = await registration.register(u.id, "erijj");
+      const result = await registration.register(u.id, "erijj", REFERRER);
       expect(result).toMatchObject({ kind: "requested", request: { nick: "erijj" } });
       expect(wait).toHaveBeenCalledWith(3_000);
     });
@@ -135,13 +141,13 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
     it("consulta que lança erro não faz o registro falhar", async () => {
       albion.lookup.mockRejectedValue(new Error("boom"));
       const u = await user();
-      expect(await registration.register(u.id, "Erijj")).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
+      expect(await registration.register(u.id, "Erijj", REFERRER)).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
     });
 
     it("quem já tem o mesmo nick em outra grafia recebe 'já é o seu nick' com a grafia do jogo, e o banco é corrigido", async () => {
       albion.lookup.mockResolvedValue(found("Corrigido7"));
       const u = await user("corrigido7");
-      const result = await registration.register(u.id, "CORRIGIDO7");
+      const result = await registration.register(u.id, "CORRIGIDO7", REFERRER);
       expect(result).toEqual({ kind: "same_nick", gameNick: "Corrigido7" });
       expect(await storedNick(u.id)).toBe("Corrigido7");
       expect(timeline.only("account.nick_corrected").details).toEqual([
@@ -153,13 +159,13 @@ describe.skipIf(!baseUrl)("grafia oficial do nick na registro e na aprovação (
     it("mesmo nick sem confirmação do Albion: responde com o vigente e não muda nada", async () => {
       albion.lookup.mockResolvedValue(notFound);
       const u = await user("Semconfirma7");
-      expect(await registration.register(u.id, "semconfirma7")).toEqual({ kind: "same_nick", gameNick: "Semconfirma7" });
+      expect(await registration.register(u.id, "semconfirma7", REFERRER)).toEqual({ kind: "same_nick", gameNick: "Semconfirma7" });
       expect(timeline.ofAction("account.nick_corrected")).toHaveLength(0);
     });
 
     it("registro do Discord (/registrar) passa pela mesma regra", async () => {
       albion.lookup.mockResolvedValue(found("Erijj"));
-      const r = await registration.registerFromDiscord({ discordId: "540000000000009999", discordUsername: "dsc", displayName: null, avatar: null }, "erijj");
+      const r = await registration.registerFromDiscord({ discordId: "540000000000009999", discordUsername: "dsc", displayName: null, avatar: null }, "erijj", REFERRER);
       expect(r.result).toMatchObject({ kind: "requested", request: { nick: "Erijj" } });
     });
   });

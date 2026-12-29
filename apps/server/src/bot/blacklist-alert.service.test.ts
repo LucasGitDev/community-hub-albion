@@ -16,6 +16,7 @@ import { NickRequestService } from "../members/nick-request.service.js";
 import { OfficialNickService } from "../members/official-nick.service.js";
 import { AccountService } from "../members/account.service.js";
 import { NickCorrectionService } from "../members/nick-correction.service.js";
+import type { ReferralService } from "../members/referral.service.js";
 import { EventSignupsService, type EventSignupChangedEvent } from "../events/event-signups.service.js";
 import { FakeTimelinePublisher } from "../timeline/fake-timeline.publisher.js";
 import { BlacklistAlertService } from "./blacklist-alert.service.js";
@@ -199,13 +200,15 @@ describe.skipIf(!baseUrl)("aviso da blacklist à staff (TASK-114.04, Postgres re
       requests,
       { ensureFromDiscord: async () => null } as unknown as AccountService,
       {} as unknown as NickCorrectionService,
+      // Indicação conferida e gravada por fora: este teste é sobre a blacklist, não sobre quem indicou (TASK-123).
+      { findReferrer: async () => ({ ok: true, referrer: { id: "indicador", name: "Indicador", gameNick: "Indicador" } }), recordReferral: async () => ({ kind: "declared" }) } as unknown as ReferralService,
     );
     const alerts = new BlacklistAlertService(handle, gateway, clock, "https://painel.exemplo.com", registration, { onSignupChanged: () => () => {} } as unknown as EventSignupsService);
     alerts.onModuleInit();
     const a = await upsertUserByDiscordId(handle.db, { discordId: nextDiscordId(), discordUsername: "a" });
     const b = await upsertUserByDiscordId(handle.db, { discordId: nextDiscordId(), discordUsername: "b" });
-    const withMatch = await registration.register(a.id, "NickIgualAlvo");
-    const withoutMatch = await registration.register(b.id, "NickLivreOutro");
+    const withMatch = await registration.register(a.id, "NickIgualAlvo", { nick: "Indicador" });
+    const withoutMatch = await registration.register(b.id, "NickLivreOutro", { nick: "Indicador" });
     const shape = (r: typeof withMatch) => (r.kind === "requested" ? { kind: r.kind, created: r.created, nick: r.request.nick } : r);
     expect(shape(withMatch)).toEqual({ kind: "requested", created: true, nick: "NickIgualAlvo" });
     expect(shape(withoutMatch)).toEqual({ kind: "requested", created: true, nick: "NickLivreOutro" });

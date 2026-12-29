@@ -8,6 +8,7 @@ import { AUTH_ENV } from "../auth/auth.controller.js";
 import { Authorize, CurrentAuth, type AuthorizedRequest } from "../auth/authorize.js";
 import { isSameOriginRequest } from "../domain/auth.js";
 import { NickRegistrationService } from "../members/nick-registration.service.js";
+import { referralRefusalText } from "../domain/register-nick.js";
 
 interface NickRequestDto {
   id: string;
@@ -19,6 +20,8 @@ interface NickRequestDto {
 
 export interface MyNickResponse {
   gameNick: string | null;
+  /** Falta dizer quem indicou para registrar o nick (TASK-123): o painel mostra o campo só quando true. */
+  referralRequired: boolean;
   pending: NickRequestDto | null;
   /** Última decisão foi recusa: nick recusado, motivo e quando (TASK-013). Não expõe quem recusou. */
   lastRejection: { nick: string; note: string | null; decidedAt: string } | null;
@@ -51,7 +54,7 @@ export class NickController {
   async status(@CurrentAuth() auth: AuthorizedRequest["auth"], @Res({ passthrough: true }) res: Response): Promise<MyNickResponse> {
     res.setHeader("Cache-Control", "no-store");
     const { gameNick, pending, lastRejected } = await getNickStatus(this.handle.db, auth.user.id);
-    return { gameNick, pending: pending ? toDto(pending) : null, lastRejection: toRejection(lastRejected) };
+    return { gameNick, referralRequired: await this.registration.referralRequiredFor(auth.user.id), pending: pending ? toDto(pending) : null, lastRejection: toRejection(lastRejected) };
   }
 
   /**
@@ -68,13 +71,19 @@ export class NickController {
   ): Promise<MyNickResponse> {
     if (!isSameOriginRequest({ origin: header(req.headers.origin), secFetchSite: header(req.headers["sec-fetch-site"]) }, this.env.PUBLIC_URL))
       throw new ForbiddenException("Requisição de outra origem recusada.");
+    const input = (body as { nick?: unknown; referrerNick?: unknown } | null) ?? {};
+    const referrerNick = typeof input.referrerNick === "string" ? input.referrerNick.trim() : "";
     // Mesmo caminho do /registrar no Discord (TASK-035): regra única no NickRegistrationService.
-    const result = await this.registration.register(auth.user.id, (body as { nick?: unknown } | null)?.nick);
+    const result = await this.registration.register(auth.user.id, input.nick, referrerNick ? { nick: referrerNick } : null);
     if (result.kind === "invalid") throw new BadRequestException(result.error);
     if (result.kind === "same_nick") throw new ConflictException("Esse já é o seu nick atual.");
+    if (result.kind === "referral_required" || result.kind === "referrer_invalid" || result.kind === "referrer_self") {
+      // Erro no campo de indicação: o painel mantém o que foi digitado e mostra a frase embaixo dele.
+      throw new BadRequestException({ message: referralRefusalText(result, "panel"), field: "referrerNick" });
+    }
     const { request, created, status: current } = result;
     res.status(created ? 201 : 200);
     res.setHeader("Cache-Control", "no-store");
-    return { gameNick: current.gameNick, pending: toDto(request), lastRejection: toRejection(current.lastRejected) };
+    return { gameNick: current.gameNick, referralRequired: await this.registration.referralRequiredFor(auth.user.id), pending: toDto(request), lastRejection: toRejection(current.lastRejected) };
   }
 }
