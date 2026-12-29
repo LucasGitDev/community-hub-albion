@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
-import { checkWithdrawalRequest, formatAmount, formatAmountShort, parseAmount, type WithdrawalDto } from "@albion-hub/shared";
+import { checkWithdrawalRequest, formatAmount, formatAmountShort, ownWithdrawalMessage, parseAmount, type WithdrawalDto } from "@albion-hub/shared";
+import { useCurrentUser } from "@/auth/AuthProvider";
 import { errorText } from "@/api/http";
 import { fetchAdminMembers, type AdminMember } from "@/api/members";
 import { fetchMemberLedger } from "@/api/member-ledger";
@@ -59,6 +60,7 @@ export function StaffWithdrawDialog({
 }
 
 function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdrawTarget | null; onClose: () => void; onOpened: (withdrawal: WithdrawalDto) => void }) {
+  const { user } = useCurrentUser();
   const [picked, setPicked] = useState<StaffWithdrawTarget | null>(member);
   /** `undefined` = ainda lendo do servidor; `null` = não deu para ler. */
   const [balance, setBalance] = useState<Balance | null | undefined>(member ? undefined : null);
@@ -83,6 +85,10 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
   const loadingBalance = balance === undefined;
   const available = balance?.available ?? 0n;
   const amount = parseAmount(input, "silver");
+  // SS7 (TASK-116): escolher a si mesma para o saque e não ser admin trava "já paguei no jogo". O motivo fica
+  // escrito na tela; o servidor recusa do mesmo jeito se alguém tentar mandar o atalho assim mesmo.
+  const ownPaidBlock = picked && picked.id === user.id && !user.roles.includes("admin") ? ownWithdrawalMessage("open_paid") : null;
+  const payNow = paidInGame && !ownPaidBlock;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -100,10 +106,10 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
       );
     setSending(true);
     try {
-      const withdrawal = await openWithdrawalForMember({ userId: picked.id, amount, reason: reason.trim(), paidInGame });
+      const withdrawal = await openWithdrawalForMember({ userId: picked.id, amount, reason: reason.trim(), paidInGame: payNow });
       onOpened(withdrawal);
-      toast.success(paidInGame ? "Saque registrado como pago" : "Saque aberto", {
-        description: paidInGame
+      toast.success(payNow ? "Saque registrado como pago" : "Saque aberto", {
+        description: payNow
           ? `${formatAmount(amount, "silver")} debitados de ${picked.name}. Não entra na fila.`
           : `${formatAmount(amount, "silver")} de ${picked.name} reservados até alguém aprovar.`,
       });
@@ -209,14 +215,17 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
           {/* Atalho de SS2: a prata já saiu no jogo, então o saque nasce liquidado e pula a fila. */}
           <label
             className={cn(
-              "press flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm",
-              paidInGame ? "border-warning/60 bg-warning/10" : "hover:bg-accent",
+              "press flex items-start gap-3 rounded-lg border p-3 text-sm",
+              ownPaidBlock ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+              payNow ? "border-warning/60 bg-warning/10" : !ownPaidBlock && "hover:bg-accent",
             )}
           >
             <input
               type="checkbox"
-              checked={paidInGame}
+              checked={payNow}
+              disabled={!!ownPaidBlock}
               onChange={(e) => setPaidInGame(e.target.checked)}
+              aria-describedby={ownPaidBlock ? "staff-withdraw-own-paid" : undefined}
               className="mt-0.5 size-4 accent-[var(--primary)]"
             />
             <span>
@@ -224,6 +233,11 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
               <span className="mt-0.5 block text-xs text-muted-foreground">
                 A prata já mudou de mão: o saque nasce entregue, debita na hora e não passa pela fila. Sem aprovação de ninguém — confira o valor.
               </span>
+              {ownPaidBlock && (
+                <span id="staff-withdraw-own-paid" className="mt-2 block border-l-2 border-warning pl-3 text-xs text-foreground">
+                  {ownPaidBlock}
+                </span>
+              )}
             </span>
           </label>
 
@@ -238,7 +252,7 @@ function StaffWithdrawBody({ member, onClose, onOpened }: { member: StaffWithdra
               Cancelar
             </Button>
             <Button type="submit" disabled={sending || !reason.trim() || !input.trim()}>
-              {sending ? "Enviando…" : paidInGame ? "Registrar saque pago" : "Abrir saque"}
+              {sending ? "Enviando…" : payNow ? "Registrar saque pago" : "Abrir saque"}
             </Button>
           </div>
         </form>
