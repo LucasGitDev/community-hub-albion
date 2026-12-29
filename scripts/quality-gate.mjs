@@ -11,6 +11,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { buildArgs, currentBuildInfo } from "./build-info.mjs";
+import { keepAwake } from "./keep-awake.mjs";
+
+// TASK-105: o Mac não dorme no meio do gate (no-op fora do macOS e sem o binário).
+keepAwake();
 
 const OUT = ".quality";
 const cfg = JSON.parse(readFileSync("quality.config.json", "utf8"));
