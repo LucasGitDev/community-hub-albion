@@ -322,8 +322,12 @@ export async function listUserEventSignups(db: Database, userId: string, eventId
 export async function listMemberNicks(db: Database, userIds: readonly string[]): Promise<EventMemberDto[]> {
   const unique = [...new Set(userIds)];
   if (unique.length === 0) return [];
-  const rows = await db.select({ userId: users.id, nick: memberNick(users) }).from(users).where(inArray(users.id, unique));
-  return rows.map((r) => ({ userId: r.userId, nick: r.nick ?? "Membro" }));
+  // `gameNick` vai junto só para a tela copiar o `/invite` com o nick aprovado; vazio conta como nulo.
+  const rows = await db
+    .select({ userId: users.id, nick: memberNick(users), gameNick: sql<string | null>`nullif(${users.gameNick}, '')` })
+    .from(users)
+    .where(inArray(users.id, unique));
+  return rows.map((r) => ({ userId: r.userId, nick: r.nick ?? "Membro", gameNick: r.gameNick }));
 }
 
 /** Vaga do evento pelo id do botão: descobre a que evento ela pertence sem confiar no custom id (TASK-022). */
