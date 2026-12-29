@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { amountSchema } from "./currency.js";
 import { BUFFUNFA_ROLE_MAX, type BuffunfaRange } from "./event-templates.js";
+import { eventStatusLabel, type EventStatus } from "./events.js";
 import { measuredPresenceBp, type SplitPresenceDto } from "./loot-split.js";
 
 /**
@@ -298,3 +299,21 @@ export const attendanceLineFromDto = (dto: EventAttendanceLineDto): AttendanceRo
 
 /** Faixa da role do evento, já em bigint, para a tela e o servidor checarem a mesma coisa. */
 export const roleBuffunfaRange = (role: { buffunfaMin: string; buffunfaMax: string }): BuffunfaRange => ({ min: BigInt(role.buffunfaMin), max: BigInt(role.buffunfaMax) });
+
+/**
+ * Prêmio por role muda até a Buffunfa ser paga, em qualquer estado aceito: rascunho, aberto, fechado,
+ * em andamento e finalizado (TASK-090, ME1). Cancelado e arquivado recusam, com o mesmo 409 nos dois
+ * lados (API e painel). Pago é outra recusa, dita pelo repo sob trava.
+ */
+export const ROLE_BUFFUNFA_EDITABLE_STATUSES: readonly EventStatus[] = ["draft", "open", "closed", "running", "finished"];
+
+export const roleBuffunfaEditable = (status: EventStatus): boolean => ROLE_BUFFUNFA_EDITABLE_STATUSES.includes(status);
+
+/** 409 de quem muda o prêmio em cancelado ou arquivado. Uma frase só, API e painel. */
+export const roleBuffunfaFrozenError = (status: EventStatus): string => `O evento está ${eventStatusLabel(status)}: o prêmio por role não muda mais.`;
+
+/** Percentual do corte, lido da constante (ATTENDANCE_MIN_PRESENCE_BP), para embed e painel dizerem o mesmo número. */
+export const ATTENDANCE_MIN_PERCENT = ATTENDANCE_MIN_PRESENCE_BP / 100;
+
+/** A condição do prêmio, dita uma vez por evento (embed e lista do membro). */
+export const attendancePrizeNotice = (): string => `Prêmio em Buffunfa: precisa de ${ATTENDANCE_MIN_PERCENT}% de presença na call.`;
