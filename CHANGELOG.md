@@ -7,6 +7,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-29
+
 ### Eventos e inscrição
 
 - Cada evento tem página própria, com horário, roles, quem está em cada uma e a sua situação. O botão "Abrir no painel" na mensagem do Discord leva direto para ela.
