@@ -115,7 +115,8 @@ test("admin concede e remove caller pelo painel (TASK-011 AC#1, TASK-052.03)", a
   await expect(page.getByRole("button", { name: "Salvar" })).toBeVisible();
   await page.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByText(`Permissões de ${who} salvas`)).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(`@${who}`) })).toContainText("Caller");
+  // No celular a lista some com a pessoa aberta: o resumo confere no detalhe, que aparece nos dois tamanhos.
+  await expect(page.getByText(`@${who} · Caller`)).toBeVisible();
   await snap(page, "admin-acessos");
 
   await loginAs(page, who);
