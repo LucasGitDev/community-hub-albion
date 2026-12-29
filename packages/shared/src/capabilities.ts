@@ -227,20 +227,6 @@ export function capabilityRequirementErrors(names: readonly string[]): string[] 
   return errors;
 }
 
-/** O maior subconjunto de `names` que cumpre todos os `requires`: o que cai é o que depende de algo que saiu. */
-export function closeRequirements(names: readonly string[]): string[] {
-  let kept = [...new Set(names)];
-  for (;;) {
-    const held = new Set(kept);
-    const next = kept.filter((name) => {
-      const requires = CAPABILITY_BY_NAME.get(name)?.requires ?? [];
-      return requires.every((r) => held.has(r));
-    });
-    if (next.length === kept.length) return next;
-    kept = next;
-  }
-}
-
 /** Por nome, para ler o que vem de fora. `Map` de propósito: `"toString"` num objeto acharia o protótipo. */
 export const CAPABILITY_BY_NAME: ReadonlyMap<string, CapabilityDefinition> = new Map(CAPABILITIES.map((c) => [c.name, c]));
 

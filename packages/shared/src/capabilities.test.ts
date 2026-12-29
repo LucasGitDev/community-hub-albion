@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPABILITIES, CAPABILITY_AREAS, CAPABILITY_SETS, capabilityRequirementErrors, closeRequirements, type CapabilityName } from "./capabilities.js";
+import { CAPABILITIES, CAPABILITY_AREAS, CAPABILITY_SETS, capabilityRequirementErrors, type CapabilityName } from "./capabilities.js";
 import { asSubject, canMarkPaidInGame, canReadAnyWithdrawal, defineAbilityFor, type Action, type AppAbility, type SubjectType } from "./permissions.js";
 import { SHOP_CAPABILITIES } from "./shop.js";
 
@@ -242,8 +242,4 @@ describe("capacidades que dependem de outra (requires, TASK-052.02 item 4)", () 
     expect(capabilityRequirementErrors(["bans:manage", "members:view"])).toEqual([]);
   });
 
-  it("fecha o conjunto: tirar Ver membros derruba quem depende dele, nunca concede nada novo", () => {
-    expect(closeRequirements(["bans:manage", "members:view", "shop:fulfill"]).sort()).toEqual(["bans:manage", "members:view", "shop:fulfill"]);
-    expect(closeRequirements(["bans:manage", "shop:fulfill"]).sort()).toEqual(["shop:fulfill"]);
-  });
 });
